@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CalendarHeart, Heart, Images, NotebookPen, Stars, Laugh, Video, MessageCircleHeart } from "lucide-react";
+import { Activity, CalendarHeart, Heart, Images, NotebookPen, Stars, Laugh, Video, HandHeart } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
@@ -167,18 +167,18 @@ function Panel() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="rounded-2xl bg-primary/15 p-3">
-              <MessageCircleHeart className="size-6 text-primary" />
+              <HandHeart className="size-6 text-primary" />
             </div>
             <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-primary">Consejo del día</p>
-              <h2 className="mt-1 font-display text-xl font-semibold">Habla con el Consejero</h2>
+              <p className="text-xs uppercase tracking-[0.2em] text-primary">Cuidarnos mejor</p>
+              <h2 className="mt-1 font-display text-xl font-semibold">Compartan lo que les hace bien</h2>
               <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-                Cuéntale cómo te sientes, qué pasó entre ustedes o qué quieres mejorar. Te responderá teniendo en cuenta su relación.
+                Guarden sus necesidades, límites y pequeñas formas de acompañarse.
               </p>
             </div>
           </div>
           <Button asChild className="rounded-full shrink-0">
-            <Link to="/consejero">Pedir consejo</Link>
+            <Link to="/cuidarnos">Abrir Cuidarnos</Link>
           </Button>
         </div>
       </section>

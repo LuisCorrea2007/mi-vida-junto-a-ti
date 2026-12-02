@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AdvisorShortcut } from "@/components/advisor-shortcut";
 import { ThinkingOfYou } from "@/components/thinking-of-you";
 import { MusicPlayer } from "@/components/music-player";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -70,7 +69,6 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { to: "/panel", label: "Panel", icon: Sparkles, cat: "Amor" },
   { to: "/mundo", label: "Nuestro Mundo", icon: Home, cat: "Amor" },
-  { to: "/consejero", label: "Consejero", icon: MessageCircleHeart, cat: "Amor" },
   { to: "/mensajes", label: "Mensajes", icon: MessageCircleHeart, cat: "Amor" },
   { to: "/conexion", label: "Conexión", icon: Handshake, cat: "Amor" },
   { to: "/cartas", label: "Cartas", icon: Mail, cat: "Amor" },
@@ -131,7 +129,7 @@ function FamilyTabs({ pathname }: { pathname: string }) {
   const family = familyOf(pathname);
   if (!family) return null;
   return (
-    <div className="mb-5 flex gap-1 overflow-x-auto rounded-2xl border border-border/70 bg-card/50 p-1 backdrop-blur">
+    <div className="mb-5 flex gap-1 overflow-x-auto rounded-2xl border border-border/70 bg-card p-1">
       {family.members.map((to) => {
         const item = NAV.find((n) => n.to === to);
         if (!item) return null;
@@ -150,7 +148,7 @@ function FamilyTabs({ pathname }: { pathname: string }) {
 const MOBILE_PRIMARY = ["/panel", "/mensajes", "/notas", "/galeria"] as const;
 
 /** En escritorio mantenemos visibles las secciones más usadas y agrupamos el resto. */
-const DESKTOP_PRIMARY = ["/panel", "/consejero", "/notas", "/galeria", "/calendario"] as const;
+const DESKTOP_PRIMARY = ["/panel", "/notas", "/galeria", "/calendario"] as const;
 
 function isRouteActive(pathname: string, to: string) {
   return pathname === to || pathname.startsWith(`${to}/`);
@@ -397,7 +395,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-sidebar-border bg-sidebar/90 p-4 backdrop-blur-xl lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-sidebar-border bg-sidebar p-4 lg:flex">
         <Link to="/panel" className="mb-6 flex items-center gap-3 px-2 py-2">
           <span className="flex size-11 items-center justify-center rounded-2xl bg-primary shadow-[var(--shadow-glow)]">
             <Heart className="size-5 fill-primary-foreground text-primary-foreground" />
@@ -438,7 +436,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="lg:pl-64">
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/95">
         <div className="mx-auto flex h-16 max-w-6xl min-w-0 items-center gap-2 px-3 sm:gap-3 sm:px-4">
           <Link to="/panel" className="flex shrink-0 items-center gap-2 lg:hidden">
             <Heart className="size-5 fill-primary text-primary" />
@@ -533,7 +531,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {mounted && user && <PushBanner userId={user.id} />}
       {locationError && <div role="status" className="border-b border-border bg-accent/40 px-4 py-2 text-xs text-muted-foreground">{locationError} <Link to="/cerca" className="text-primary underline">Ver ubicación</Link></div>}
 
-      <main className="mx-auto min-w-0 max-w-7xl px-3 pb-28 pt-5 sm:px-6 sm:pt-8 lg:px-8 lg:pb-16"><FamilyTabs pathname={pathname} />{!pathname.startsWith("/consejero") && !["/rituales", "/cuidarnos", "/panel"].includes(pathname) && <div className="mb-4 flex justify-end"><AdvisorShortcut subject={NAV.find(item => isRouteActive(pathname,item.to))?.label.toLocaleLowerCase("es") ?? "nuestro día a día"} /></div>}<div key={pathname} className="animate-fade-up">{children}</div></main>
+      <main className="mx-auto min-w-0 max-w-7xl px-3 pb-28 pt-5 sm:px-6 sm:pt-8 lg:px-8 lg:pb-16"><FamilyTabs pathname={pathname} /><div key={pathname} className="animate-fade-up">{children}</div></main>
       </div>
 
       <MusicPlayer />
@@ -555,7 +553,7 @@ function MobileNav({ pathname }: { pathname: string }) {
     );
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-background pb-[env(safe-area-inset-bottom)] lg:hidden">
       <ul className="mx-auto flex max-w-md items-stretch px-2 py-1">
         {primary.map((item) => (
           <li key={item.to} className="flex min-w-0 flex-1">

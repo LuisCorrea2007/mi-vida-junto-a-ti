@@ -20,8 +20,8 @@ type LegacyNotifyInput = Omit<NotifyInput, "toUserId">;
  * Crea el aviso en la campana y lo manda al celular de la pareja.
  *
  * También admite la firma antigua notifyPartner(currentUserId, input), usada
- * por la pantalla del Consejero. En esa variante resolvemos al otro miembro
- * del mismo espacio de pareja antes de crear el aviso.
+ * por varias secciones de pareja. En esa variante resolvemos al otro miembro
+ * del mismo espacio antes de crear el aviso.
  */
 export async function notifyPartner(input: NotifyInput): Promise<void>;
 export async function notifyPartner(currentUserId: string, input: LegacyNotifyInput): Promise<void>;
