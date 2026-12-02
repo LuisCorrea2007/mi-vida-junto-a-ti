@@ -9,6 +9,7 @@ const RELATED_KEYS: Record<string, string[]> = {
   time_capsules: ["time-capsules"], couple_tasks: ["tasks"], couple_goals: ["goals"],
   goal_contributions: ["goals", "goal-contributions"], couple_checkins: ["checkins"], couple_agreements: ["agreements"],
   love_letters: ["love-letters"],
+  dedicated_books: ["dedicated-books"],
 };
 
 /**
