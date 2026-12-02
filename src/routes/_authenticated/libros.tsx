@@ -1,7 +1,18 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { BookHeart, ChevronLeft, Heart, X } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookHeart, ChevronLeft, Clock3, Heart, Plus, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
+import { useRealtime } from "@/hooks/use-realtime";
+import { notifyPartner } from "@/lib/notify";
+import { useCouple } from "@/hooks/use-couple";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/libros")({
   head: () => ({
@@ -13,130 +24,307 @@ export const Route = createFileRoute("/_authenticated/libros")({
   component: DedicatedBooksPage,
 });
 
-const TEST_BOOK = {
+type Chapter = { title: string; text: string };
+type DedicatedBook = {
+  id: string;
+  user_id: string;
+  title: string;
+  subtitle: string;
+  dedication: string;
+  author: string;
+  cover_color: string;
+  chapters: Chapter[];
+  unlock_at: string;
+  is_test: boolean;
+  created_at: string;
+};
+
+const COVER_COLORS = {
+  rose: "from-rose-950 via-rose-700 to-rose-300",
+  burgundy: "from-stone-950 via-red-950 to-red-700",
+  violet: "from-violet-950 via-fuchsia-800 to-pink-300",
+  gold: "from-amber-950 via-amber-700 to-yellow-200",
+};
+
+const TEST_UNLOCK_KEY = "dedicated-test-book-unlock";
+
+function getTestUnlock() {
+  if (typeof window === "undefined") return new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString();
+  const stored = localStorage.getItem(TEST_UNLOCK_KEY);
+  if (stored) return stored;
+  const unlock = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString();
+  localStorage.setItem(TEST_UNLOCK_KEY, unlock);
+  return unlock;
+}
+
+const TEST_BOOK: DedicatedBook = {
+  id: "test-book",
+  user_id: "test",
   title: "Las pequeñas razones",
   subtitle: "Un libro dedicado para ti",
-  author: "Con todo mi amor",
   dedication: "Esta historia comienza con una sonrisa, sigue con recuerdos compartidos y termina donde tú estás.",
+  author: "Con todo mi amor",
+  cover_color: "rose",
+  is_test: true,
+  created_at: new Date().toISOString(),
+  unlock_at: getTestUnlock(),
   chapters: [
-    {
-      title: "Por cómo haces de lo simple, extraordinario",
-      text: "Hay días comunes que, por estar contigo, se vuelven inolvidables. Una conversación, una comida, una mirada: todo cambia cuando es compartido.",
-    },
-    {
-      title: "Por cada momento que queremos repetir",
-      text: "Quiero guardar las risas grandes, los silencios cómodos y esas pequeñas aventuras que solo nosotros entendemos.",
-    },
-    {
-      title: "Por todo lo que aún está por escribir",
-      text: "La mejor parte de nuestra historia no está detrás de nosotros. Está en cada plan nuevo, en cada abrazo y en todo lo que todavía vamos a vivir juntos.",
-    },
+    { title: "Por cómo haces de lo simple, extraordinario", text: "Hay días comunes que, por estar contigo, se vuelven inolvidables. Una conversación, una comida, una mirada: todo cambia cuando es compartido." },
+    { title: "Por cada momento que queremos repetir", text: "Quiero guardar las risas grandes, los silencios cómodos y esas pequeñas aventuras que solo nosotros entendemos." },
+    { title: "Por todo lo que aún está por escribir", text: "La mejor parte de nuestra historia no está detrás de nosotros. Está en cada plan nuevo, en cada abrazo y en todo lo que todavía vamos a vivir juntos." },
   ],
 };
 
+function countdown(unlockAt: string) {
+  const remaining = Math.max(0, new Date(unlockAt).getTime() - Date.now());
+  const days = Math.floor(remaining / 86_400_000);
+  const hours = Math.floor((remaining % 86_400_000) / 3_600_000);
+  const minutes = Math.floor((remaining % 3_600_000) / 60_000);
+  return { remaining, days, hours, minutes };
+}
+
+function BookCard({
+  book,
+  mine,
+  onRead,
+  onDelete,
+}: {
+  book: DedicatedBook;
+  mine: boolean;
+  onRead: () => void;
+  onDelete: () => void;
+}) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const locked = mine ? false : new Date(book.unlock_at).getTime() > now;
+  const time = countdown(book.unlock_at);
+  const gradient = COVER_COLORS[book.cover_color as keyof typeof COVER_COLORS] ?? COVER_COLORS.rose;
+
+  return (
+    <article className="surface group p-4">
+      <button type="button" onClick={locked ? undefined : onRead} disabled={locked} className="w-full text-left disabled:cursor-not-allowed">
+        <div className={cn("relative mx-auto aspect-[3/4] w-full max-w-[260px] overflow-hidden rounded-r-2xl rounded-l-md border border-primary/20 bg-gradient-to-br p-6 text-white shadow-[14px_16px_35px_-18px_rgba(76,5,25,.8)]", gradient)}>
+          <div className="absolute inset-y-0 left-0 w-3 bg-black/10" />
+          {locked ? (
+            <div className="relative flex h-full flex-col items-center justify-center text-center">
+              <Clock3 className="size-9" />
+              <p className="mt-4 font-display text-xl font-semibold">Aún no puedes abrirlo</p>
+              <p className="mt-2 text-xs text-white/80">{time.days}d {time.hours}h {time.minutes}m</p>
+            </div>
+          ) : (
+            <div className="relative flex h-full flex-col items-center text-center">
+              <Heart className="size-7 fill-white/15" />
+              <h2 className="mt-auto font-display text-2xl font-semibold leading-tight">{book.title}</h2>
+              <p className="mt-3 text-xs tracking-[0.12em] text-white/80">{book.subtitle || "Un libro dedicado"}</p>
+              <p className="mt-auto text-xs text-white/75">{book.author || "Con todo mi amor"}</p>
+            </div>
+          )}
+        </div>
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <div>
+            <p className="font-display text-lg font-semibold">{book.title}</p>
+            <p className="text-xs text-muted-foreground">{book.is_test ? "Libro de prueba" : mine ? "Creado por ti" : "Dedicado para ti"} · {book.chapters.length} capítulos</p>
+          </div>
+          {mine && !book.is_test ? (
+            <Button type="button" variant="ghost" size="icon" aria-label="Eliminar libro" onClick={(event) => { event.stopPropagation(); onDelete(); }}>
+              <Trash2 className="size-4" />
+            </Button>
+          ) : <BookHeart className="size-5 shrink-0 text-primary" />}
+        </div>
+      </button>
+    </article>
+  );
+}
+
 function DedicatedBooksPage() {
-  const [reading, setReading] = useState(false);
+  const { user } = useAuth();
+  const { data: couple } = useCouple(user?.id);
+  const qc = useQueryClient();
+  useRealtime("dedicated_books");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [reading, setReading] = useState<DedicatedBook | null>(null);
   const [chapter, setChapter] = useState(0);
+
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [dedication, setDedication] = useState("");
+  const [author, setAuthor] = useState("");
+  const [coverColor, setCoverColor] = useState("rose");
+  const [unlockAt, setUnlockAt] = useState("");
+  const [chapters, setChapters] = useState<Chapter[]>([{ title: "", text: "" }]);
+
+  const { data: savedBooks = [] } = useQuery({
+    queryKey: ["dedicated-books"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("dedicated_books")
+        .select("id, user_id, title, subtitle, dedication, author, cover_color, unlock_at, is_test, created_at")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      const books = (data ?? []) as Omit<DedicatedBook, "chapters">[];
+      if (!books.length) return [];
+      const { data: chapterRows, error: chapterError } = await supabase
+        .from("dedicated_book_chapters")
+        .select("book_id, position, title, text")
+        .in("book_id", books.map((book) => book.id))
+        .order("position");
+      if (chapterError) throw chapterError;
+      return books.map((book) => ({
+        ...book,
+        chapters: (chapterRows ?? [])
+          .filter((chapter) => chapter.book_id === book.id)
+          .sort((a, b) => a.position - b.position)
+          .map((chapter) => ({ title: chapter.title, text: chapter.text })),
+      })) as DedicatedBook[];
+    },
+  });
+
+  const books = useMemo(() => [TEST_BOOK, ...savedBooks], [savedBooks]);
+
+  const createBook = useMutation({
+    mutationFn: async () => {
+      if (!user) throw new Error("Inicia sesión");
+      const cleanChapters = chapters
+        .map((item) => ({ title: item.title.trim(), text: item.text.trim() }))
+        .filter((item) => item.title || item.text);
+      if (!title.trim()) throw new Error("Escribe el título del libro");
+      if (!unlockAt) throw new Error("Elige cuándo podrá abrirse");
+      if (!cleanChapters.length) throw new Error("Añade al menos un capítulo");
+      const unlock = new Date(unlockAt).toISOString();
+      const { data: inserted, error } = await supabase.from("dedicated_books").insert({
+        user_id: user.id,
+        title: title.trim(),
+        subtitle: subtitle.trim(),
+        dedication: dedication.trim(),
+        author: author.trim(),
+        cover_color: coverColor,
+        unlock_at: unlock,
+      }).select("id").single();
+      if (error) throw error;
+      const { error: chapterError } = await supabase
+        .from("dedicated_book_chapters")
+        .insert(cleanChapters.map((chapter, position) => ({
+          book_id: inserted.id,
+          position,
+          title: chapter.title,
+          text: chapter.text,
+        })));
+      if (chapterError) throw chapterError;
+      if (couple?.partnerId) {
+        await notifyPartner({
+          toUserId: couple.partnerId,
+          type: "libro",
+          title: "Te dedicaron un libro",
+          message: title.trim(),
+          link: "/libros",
+        });
+      }
+    },
+    onSuccess: () => {
+      setCreateOpen(false);
+      setTitle(""); setSubtitle(""); setDedication(""); setAuthor(""); setCoverColor("rose");
+      setUnlockAt(""); setChapters([{ title: "", text: "" }]);
+      void qc.invalidateQueries({ queryKey: ["dedicated-books"] });
+      toast.success("Tu libro fue dedicado");
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "No se pudo guardar el libro"),
+  });
+
+  const deleteBook = useMutation({
+    mutationFn: async (book: DedicatedBook) => {
+      const { error } = await supabase.from("dedicated_books").delete().eq("id", book.id);
+      if (error) throw error;
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["dedicated-books"] }),
+    onError: (error) => toast.error(error instanceof Error ? error.message : "No se pudo eliminar"),
+  });
+
+  function openBook(book: DedicatedBook) {
+    setChapter(0);
+    setReading(book);
+  }
 
   return (
     <div className="space-y-6">
-      <header className="animate-fade-up">
-        <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestra biblioteca</p>
-        <h1 className="mt-1 font-display text-3xl font-semibold">Libros dedicados</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Palabras largas para los sentimientos que merecen quedarse.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestra biblioteca</p>
+          <h1 className="mt-1 font-display text-3xl font-semibold">Libros dedicados</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Palabras largas para los sentimientos que merecen quedarse.</p>
+        </div>
+        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <DialogTrigger asChild>
+            <Button className="rounded-full"><Plus className="mr-2 size-4" /> Crear libro</Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader><DialogTitle>Crear un libro dedicado</DialogTitle></DialogHeader>
+            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); createBook.mutate(); }}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} placeholder="Título del libro" />
+                <Input value={subtitle} onChange={(event) => setSubtitle(event.target.value)} maxLength={160} placeholder="Subtítulo" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input value={author} onChange={(event) => setAuthor(event.target.value)} maxLength={80} placeholder="Firma: Con todo mi amor" />
+                <Input type="datetime-local" value={unlockAt} onChange={(event) => setUnlockAt(event.target.value)} aria-label="Fecha y hora de apertura" />
+              </div>
+              <Textarea value={dedication} onChange={(event) => setDedication(event.target.value)} maxLength={500} rows={3} placeholder="Dedicatoria de apertura" />
+              <div className="flex flex-wrap gap-2">
+                {Object.keys(COVER_COLORS).map((color) => (
+                  <button key={color} type="button" onClick={() => setCoverColor(color)} className={cn("size-9 rounded-full bg-gradient-to-br ring-offset-2 ring-offset-background", COVER_COLORS[color as keyof typeof COVER_COLORS], coverColor === color && "ring-2 ring-primary")} aria-label={`Portada ${color}`} />
+                ))}
+              </div>
+              <div className="space-y-3">
+                {chapters.map((item, index) => (
+                  <div key={index} className="rounded-2xl border border-border p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-xs uppercase tracking-[0.18em] text-primary">Capítulo {index + 1}</p>
+                      {chapters.length > 1 && <Button type="button" variant="ghost" size="icon" onClick={() => setChapters((value) => value.filter((_, i) => i !== index))}><Trash2 className="size-4" /></Button>}
+                    </div>
+                    <Input value={item.title} onChange={(event) => setChapters((value) => value.map((chapter, i) => i === index ? { ...chapter, title: event.target.value } : chapter))} maxLength={160} placeholder="Título del capítulo" />
+                    <Textarea className="mt-2" value={item.text} onChange={(event) => setChapters((value) => value.map((chapter, i) => i === index ? { ...chapter, text: event.target.value } : chapter))} maxLength={12000} rows={5} placeholder="Escribe aquí el capítulo…" />
+                  </div>
+                ))}
+                <Button type="button" variant="outline" className="rounded-full" onClick={() => setChapters((value) => [...value, { title: "", text: "" }])}><Plus className="mr-2 size-4" /> Añadir capítulo</Button>
+              </div>
+              <Button type="submit" className="w-full rounded-full" disabled={createBook.isPending}>{createBook.isPending ? "Guardando…" : "Guardar y dedicar libro"}</Button>
+            </form>
+          </DialogContent>
+        </Dialog>
       </header>
 
-      <section className="animate-fade-up grid gap-5 sm:grid-cols-2 lg:grid-cols-3" style={{ animationDelay: "80ms" }}>
-        <article className="surface group p-4">
-          <button
-            type="button"
-            onClick={() => {
-              setChapter(0);
-              setReading(true);
-            }}
-            className="w-full text-left"
-            aria-label={`Leer ${TEST_BOOK.title}`}
-          >
-            <div className="relative mx-auto aspect-[3/4] w-full max-w-[260px] overflow-hidden rounded-r-2xl rounded-l-md border border-primary/20 bg-[linear-gradient(135deg,#7f1d1d,#be123c_55%,#fda4af)] p-6 shadow-[14px_16px_35px_-18px_rgba(76,5,25,.8)] transition-transform duration-300 group-hover:-translate-y-1 group-hover:rotate-[.5deg]">
-              <div className="absolute inset-y-0 left-0 w-3 bg-black/10" />
-              <div className="relative flex h-full flex-col items-center text-center text-white">
-                <Heart className="size-7 fill-white/15" />
-                <h2 className="mt-auto font-display text-2xl font-semibold leading-tight">{TEST_BOOK.title}</h2>
-                <p className="mt-3 text-xs tracking-[0.12em] text-white/80">{TEST_BOOK.subtitle}</p>
-                <p className="mt-auto text-xs text-white/75">{TEST_BOOK.author}</p>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="font-display text-lg font-semibold">{TEST_BOOK.title}</p>
-                <p className="text-xs text-muted-foreground">Libro de prueba · {TEST_BOOK.chapters.length} capítulos</p>
-              </div>
-              <BookHeart className="size-5 shrink-0 text-primary" />
-            </div>
-          </button>
-        </article>
+      <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {books.map((book) => (
+          <BookCard key={book.id} book={book} mine={book.user_id === user?.id} onRead={() => openBook(book)} onDelete={() => deleteBook.mutate(book)} />
+        ))}
       </section>
 
       {reading && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={TEST_BOOK.title}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-3 backdrop-blur-md"
-          onClick={() => setReading(false)}
-        >
-          <article
-            className="surface animate-fade-up relative max-h-[92vh] w-full max-w-2xl overflow-y-auto p-6 sm:p-10"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="absolute right-3 top-3"
-              onClick={() => setReading(false)}
-              aria-label="Cerrar libro"
-            >
-              <X className="size-4" />
-            </Button>
-
+        <div role="dialog" aria-modal="true" aria-label={reading.title} className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-3 backdrop-blur-md" onClick={() => setReading(null)}>
+          <article className="surface animate-fade-up relative max-h-[92vh] w-full max-w-2xl overflow-y-auto p-6 sm:p-10" onClick={(event) => event.stopPropagation()}>
+            <Button type="button" variant="ghost" size="icon" className="absolute right-3 top-3" onClick={() => setReading(null)} aria-label="Cerrar libro"><X className="size-4" /></Button>
             {chapter === 0 && (
               <header className="mb-8 border-b border-border pb-8 text-center">
                 <Heart className="mx-auto size-7 fill-primary/15 text-primary" />
-                <p className="mt-5 text-xs uppercase tracking-[0.25em] text-primary">{TEST_BOOK.subtitle}</p>
-                <h2 className="mt-3 font-display text-4xl font-semibold">{TEST_BOOK.title}</h2>
-                <p className="mt-3 text-sm italic text-muted-foreground">{TEST_BOOK.dedication}</p>
-                <p className="mt-6 text-xs text-muted-foreground">{TEST_BOOK.author}</p>
+                <p className="mt-5 text-xs uppercase tracking-[0.25em] text-primary">{reading.subtitle || "Un libro dedicado"}</p>
+                <h2 className="mt-3 font-display text-4xl font-semibold">{reading.title}</h2>
+                {reading.dedication && <p className="mt-3 text-sm italic text-muted-foreground">{reading.dedication}</p>}
+                <p className="mt-6 text-xs text-muted-foreground">{reading.author || "Con todo mi amor"}</p>
               </header>
             )}
-
             <div className="mx-auto max-w-xl">
-              <p className="text-xs text-primary">Capítulo {chapter + 1} de {TEST_BOOK.chapters.length}</p>
-              <h3 className="mt-2 font-display text-2xl font-semibold">{TEST_BOOK.chapters[chapter].title}</h3>
-              <p className="mt-5 whitespace-pre-wrap font-serif text-lg leading-8 text-foreground/90">
-                {TEST_BOOK.chapters[chapter].text}
-              </p>
+              <p className="text-xs text-primary">Capítulo {chapter + 1} de {reading.chapters.length}</p>
+              <h3 className="mt-2 font-display text-2xl font-semibold">{reading.chapters[chapter]?.title}</h3>
+              <p className="mt-5 whitespace-pre-wrap font-serif text-lg leading-8 text-foreground/90">{reading.chapters[chapter]?.text}</p>
             </div>
-
             <footer className="mt-10 flex items-center justify-between border-t border-border pt-5">
-              <Button
-                variant="outline"
-                className="rounded-full"
-                disabled={chapter === 0}
-                onClick={() => setChapter((value) => Math.max(0, value - 1))}
-              >
-                <ChevronLeft className="size-4" /> Anterior
-              </Button>
-              {chapter < TEST_BOOK.chapters.length - 1 ? (
-                <Button className="rounded-full" onClick={() => setChapter((value) => value + 1)}>
-                  Siguiente
-                </Button>
+              <Button variant="outline" className="rounded-full" disabled={chapter === 0} onClick={() => setChapter((value) => Math.max(0, value - 1))}><ChevronLeft className="size-4" /> Anterior</Button>
+              {chapter < reading.chapters.length - 1 ? (
+                <Button className="rounded-full" onClick={() => setChapter((value) => value + 1)}>Siguiente</Button>
               ) : (
-                <Button className="rounded-full" onClick={() => setReading(false)}>
-                  <Heart className="size-4" /> Terminar
-                </Button>
+                <Button className="rounded-full" onClick={() => setReading(null)}><Heart className="size-4" /> Terminar</Button>
               )}
             </footer>
           </article>

@@ -869,6 +869,83 @@ export type Database = {
           },
         ]
       }
+      dedicated_books: {
+        Row: {
+          author: string
+          cover_color: string
+          created_at: string
+          dedication: string
+          id: string
+          is_test: boolean
+          subtitle: string
+          title: string
+          unlock_at: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          author?: string
+          cover_color?: string
+          created_at?: string
+          dedication?: string
+          id?: string
+          is_test?: boolean
+          subtitle?: string
+          title: string
+          unlock_at: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          author?: string
+          cover_color?: string
+          created_at?: string
+          dedication?: string
+          id?: string
+          is_test?: boolean
+          subtitle?: string
+          title?: string
+          unlock_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      dedicated_book_chapters: {
+        Row: {
+          book_id: string
+          created_at: string
+          id: string
+          position: number
+          text: string
+          title: string
+        }
+        Insert: {
+          book_id: string
+          created_at?: string
+          id?: string
+          position: number
+          text: string
+          title: string
+        }
+        Update: {
+          book_id?: string
+          created_at?: string
+          id?: string
+          position?: number
+          text?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dedicated_book_chapters_book_id_fkey"
+            columns: ["book_id"]
+            isOneToOne: false
+            referencedRelation: "dedicated_books"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dedications: {
         Row: {
           content: string | null
