@@ -78,6 +78,7 @@ const NAV = [
   { to: "/cumplidos", label: "Cumplidos", icon: Quote, cat: "Amor" },
   { to: "/sorpresas", label: "Sorpresas", icon: PartyPopper, cat: "Amor" },
   { to: "/dedicatorias", label: "Dedicatorias", icon: Gift, cat: "Amor" },
+  { to: "/libros", label: "Libros", icon: BookOpen, cat: "Amor" },
   { to: "/rituales", label: "Rituales", icon: Heart, cat: "Amor" },
   { to: "/cuidarnos", label: "Cuidarnos", icon: HandHeart, cat: "Amor" },
   { to: "/promesas", label: "Promesas", icon: HandHeart, cat: "Amor" },

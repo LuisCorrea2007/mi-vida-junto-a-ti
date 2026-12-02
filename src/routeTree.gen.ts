@@ -34,6 +34,7 @@ import { Route as AuthenticatedEstadisticasRouteImport } from './routes/_authent
 import { Route as AuthenticatedGaleriaRouteImport } from './routes/_authenticated/galeria'
 import { Route as AuthenticatedJuegosRouteImport } from './routes/_authenticated/juegos'
 import { Route as AuthenticatedLibroRouteImport } from './routes/_authenticated/libro'
+import { Route as AuthenticatedLibrosRouteImport } from './routes/_authenticated/libros'
 import { Route as AuthenticatedLugaresRouteImport } from './routes/_authenticated/lugares'
 import { Route as AuthenticatedMensajesRouteImport } from './routes/_authenticated/mensajes'
 import { Route as AuthenticatedMetasRouteImport } from './routes/_authenticated/metas'
@@ -181,6 +182,11 @@ const AuthenticatedLibroRoute = AuthenticatedLibroRouteImport.update({
   path: '/libro',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedLibrosRoute = AuthenticatedLibrosRouteImport.update({
+  id: '/libros',
+  path: '/libros',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedLugaresRoute = AuthenticatedLugaresRouteImport.update({
   id: '/lugares',
   path: '/lugares',
@@ -309,6 +315,7 @@ export interface FileRoutesByFullPath {
   '/galeria': typeof AuthenticatedGaleriaRoute
   '/juegos': typeof AuthenticatedJuegosRoute
   '/libro': typeof AuthenticatedLibroRoute
+  '/libros': typeof AuthenticatedLibrosRoute
   '/lugares': typeof AuthenticatedLugaresRoute
   '/mensajes': typeof AuthenticatedMensajesRoute
   '/metas': typeof AuthenticatedMetasRoute
@@ -355,6 +362,7 @@ export interface FileRoutesByTo {
   '/galeria': typeof AuthenticatedGaleriaRoute
   '/juegos': typeof AuthenticatedJuegosRoute
   '/libro': typeof AuthenticatedLibroRoute
+  '/libros': typeof AuthenticatedLibrosRoute
   '/lugares': typeof AuthenticatedLugaresRoute
   '/mensajes': typeof AuthenticatedMensajesRoute
   '/metas': typeof AuthenticatedMetasRoute
@@ -403,6 +411,7 @@ export interface FileRoutesById {
   '/_authenticated/galeria': typeof AuthenticatedGaleriaRoute
   '/_authenticated/juegos': typeof AuthenticatedJuegosRoute
   '/_authenticated/libro': typeof AuthenticatedLibroRoute
+  '/_authenticated/libros': typeof AuthenticatedLibrosRoute
   '/_authenticated/lugares': typeof AuthenticatedLugaresRoute
   '/_authenticated/mensajes': typeof AuthenticatedMensajesRoute
   '/_authenticated/metas': typeof AuthenticatedMetasRoute
@@ -451,6 +460,7 @@ export interface FileRouteTypes {
     | '/galeria'
     | '/juegos'
     | '/libro'
+    | '/libros'
     | '/lugares'
     | '/mensajes'
     | '/metas'
@@ -497,6 +507,7 @@ export interface FileRouteTypes {
     | '/galeria'
     | '/juegos'
     | '/libro'
+    | '/libros'
     | '/lugares'
     | '/mensajes'
     | '/metas'
@@ -544,6 +555,7 @@ export interface FileRouteTypes {
     | '/_authenticated/galeria'
     | '/_authenticated/juegos'
     | '/_authenticated/libro'
+    | '/_authenticated/libros'
     | '/_authenticated/lugares'
     | '/_authenticated/mensajes'
     | '/_authenticated/metas'
@@ -752,6 +764,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedLibroRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/libros': {
+      id: '/_authenticated/libros'
+      path: '/libros'
+      fullPath: '/libros'
+      preLoaderRoute: typeof AuthenticatedLibrosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/lugares': {
       id: '/_authenticated/lugares'
       path: '/lugares'
@@ -916,6 +935,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedGaleriaRoute: typeof AuthenticatedGaleriaRoute
   AuthenticatedJuegosRoute: typeof AuthenticatedJuegosRoute
   AuthenticatedLibroRoute: typeof AuthenticatedLibroRoute
+  AuthenticatedLibrosRoute: typeof AuthenticatedLibrosRoute
   AuthenticatedLugaresRoute: typeof AuthenticatedLugaresRoute
   AuthenticatedMensajesRoute: typeof AuthenticatedMensajesRoute
   AuthenticatedMetasRoute: typeof AuthenticatedMetasRoute
@@ -958,6 +978,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedGaleriaRoute: AuthenticatedGaleriaRoute,
   AuthenticatedJuegosRoute: AuthenticatedJuegosRoute,
   AuthenticatedLibroRoute: AuthenticatedLibroRoute,
+  AuthenticatedLibrosRoute: AuthenticatedLibrosRoute,
   AuthenticatedLugaresRoute: AuthenticatedLugaresRoute,
   AuthenticatedMensajesRoute: AuthenticatedMensajesRoute,
   AuthenticatedMetasRoute: AuthenticatedMetasRoute,
