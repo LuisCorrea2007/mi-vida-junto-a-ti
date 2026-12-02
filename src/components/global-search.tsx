@@ -10,7 +10,6 @@ import {
   Laugh,
   Loader2,
   Mail,
-  MessageCircleHeart,
   Music,
   NotebookPen,
   Quote,
@@ -48,7 +47,6 @@ const KIND_ORDER = [
   "Cápsulas",
   "Retos",
   "Diario",
-  "Consejero",
   "Rituales",
   "Cuidarnos",
 ];
@@ -68,7 +66,7 @@ async function searchAll(q: string): Promise<Result[]> {
     capsules,
     challenges,
     milestones,
-    advisorThreads, rituals, care,
+    rituals, care,
   ] = await Promise.all([
     supabase.from("notes").select("id, title, category").ilike("title", like).limit(6),
     supabase.from("dedications").select("id, title, kind").ilike("title", like).limit(6),
@@ -82,7 +80,6 @@ async function searchAll(q: string): Promise<Result[]> {
     supabase.from("time_capsules").select("id, title, open_at").ilike("title", like).limit(6),
     supabase.from("challenges").select("id, title, description").ilike("title", like).limit(6),
     supabase.from("milestones").select("id, title, date").ilike("title", like).limit(6),
-    supabase.from("advisor_threads").select("id, title, is_shared").ilike("title", like).limit(6),
     supabase.from("couple_rituals").select("id,title,detail").ilike("title", like).limit(6),
     supabase.from("care_cards").select("id,title,detail").ilike("title", like).limit(6),
   ]);
@@ -165,15 +162,6 @@ async function searchAll(q: string): Promise<Result[]> {
       title: milestone.title,
       sub: new Date(`${milestone.date}T00:00:00`).toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" }),
       to: `/diario#${milestone.id}`,
-    });
-  for (const thread of advisorThreads.data ?? [])
-    out.push({
-      kind: "Consejero",
-      label: thread.is_shared ? "Charla compartida" : "Charla privada",
-      icon: MessageCircleHeart,
-      id: thread.id,
-      title: thread.title,
-      to: `/consejero/${thread.id}`,
     });
   for (const r of rituals.data ?? []) out.push({kind:"Rituales",label:"Ritual",icon:Heart,id:r.id,title:r.title,sub:r.detail,to:"/rituales"});
   for (const r of care.data ?? []) out.push({kind:"Cuidarnos",label:"Cuidado",icon:Heart,id:r.id,title:r.title,sub:r.detail,to:"/cuidarnos"});

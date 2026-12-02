@@ -50,7 +50,6 @@ import { Route as AuthenticatedSorpresasRouteImport } from './routes/_authentica
 import { Route as AuthenticatedTareasRouteImport } from './routes/_authenticated/tareas'
 import { Route as AuthenticatedTriviaRouteImport } from './routes/_authenticated/trivia'
 import { Route as AuthenticatedVideosRouteImport } from './routes/_authenticated/videos'
-import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AuthenticatedConsejeroIndexRouteImport } from './routes/_authenticated/consejero.index'
 import { Route as AuthenticatedConsejeroIdRouteImport } from './routes/_authenticated/consejero.$id'
 import { Route as AuthenticatedNotasIndexRouteImport } from './routes/_authenticated/notas.index'
@@ -262,11 +261,6 @@ const AuthenticatedVideosRoute = AuthenticatedVideosRouteImport.update({
   path: '/videos',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const ApiChatRoute = ApiChatRouteImport.update({
-  id: '/api/chat',
-  path: '/api/chat',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthenticatedConsejeroIndexRoute =
   AuthenticatedConsejeroIndexRouteImport.update({
     id: '/consejero/',
@@ -331,7 +325,6 @@ export interface FileRoutesByFullPath {
   '/tareas': typeof AuthenticatedTareasRoute
   '/trivia': typeof AuthenticatedTriviaRoute
   '/videos': typeof AuthenticatedVideosRoute
-  '/api/chat': typeof ApiChatRoute
   '/consejero/$id': typeof AuthenticatedConsejeroIdRoute
   '/notas/$id': typeof AuthenticatedNotasIdRoute
   '/consejero/': typeof AuthenticatedConsejeroIndexRoute
@@ -378,7 +371,6 @@ export interface FileRoutesByTo {
   '/tareas': typeof AuthenticatedTareasRoute
   '/trivia': typeof AuthenticatedTriviaRoute
   '/videos': typeof AuthenticatedVideosRoute
-  '/api/chat': typeof ApiChatRoute
   '/consejero/$id': typeof AuthenticatedConsejeroIdRoute
   '/notas/$id': typeof AuthenticatedNotasIdRoute
   '/consejero': typeof AuthenticatedConsejeroIndexRoute
@@ -427,7 +419,6 @@ export interface FileRoutesById {
   '/_authenticated/tareas': typeof AuthenticatedTareasRoute
   '/_authenticated/trivia': typeof AuthenticatedTriviaRoute
   '/_authenticated/videos': typeof AuthenticatedVideosRoute
-  '/api/chat': typeof ApiChatRoute
   '/_authenticated/consejero/$id': typeof AuthenticatedConsejeroIdRoute
   '/_authenticated/notas/$id': typeof AuthenticatedNotasIdRoute
   '/_authenticated/consejero/': typeof AuthenticatedConsejeroIndexRoute
@@ -476,7 +467,6 @@ export interface FileRouteTypes {
     | '/tareas'
     | '/trivia'
     | '/videos'
-    | '/api/chat'
     | '/consejero/$id'
     | '/notas/$id'
     | '/consejero/'
@@ -523,7 +513,6 @@ export interface FileRouteTypes {
     | '/tareas'
     | '/trivia'
     | '/videos'
-    | '/api/chat'
     | '/consejero/$id'
     | '/notas/$id'
     | '/consejero'
@@ -571,7 +560,6 @@ export interface FileRouteTypes {
     | '/_authenticated/tareas'
     | '/_authenticated/trivia'
     | '/_authenticated/videos'
-    | '/api/chat'
     | '/_authenticated/consejero/$id'
     | '/_authenticated/notas/$id'
     | '/_authenticated/consejero/'
@@ -584,7 +572,6 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   CitasRoute: typeof CitasRoute
   FotosRoute: typeof FotosRoute
-  ApiChatRoute: typeof ApiChatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -876,13 +863,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedVideosRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/api/chat': {
-      id: '/api/chat'
-      path: '/api/chat'
-      fullPath: '/api/chat'
-      preLoaderRoute: typeof ApiChatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_authenticated/consejero/': {
       id: '/_authenticated/consejero/'
       path: '/consejero'
@@ -1009,7 +989,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   CitasRoute: CitasRoute,
   FotosRoute: FotosRoute,
-  ApiChatRoute: ApiChatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
