@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookHeart, ChevronLeft, Clock3, Heart, Plus, Trash2, X } from "lucide-react";
+import { BookHeart, ChevronLeft, Clock3, Heart, LockKeyhole, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -44,15 +44,16 @@ const COVER_COLORS = {
   burgundy: "from-stone-950 via-red-950 to-red-700",
   violet: "from-violet-950 via-fuchsia-800 to-pink-300",
   gold: "from-amber-950 via-amber-700 to-yellow-200",
-};
+} as const;
 
 const TEST_UNLOCK_KEY = "dedicated-test-book-unlock";
+const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
 
 function getTestUnlock() {
-  if (typeof window === "undefined") return new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString();
+  if (typeof window === "undefined") return new Date(Date.now() + FOUR_DAYS_MS).toISOString();
   const stored = localStorage.getItem(TEST_UNLOCK_KEY);
   if (stored) return stored;
-  const unlock = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString();
+  const unlock = new Date(Date.now() + FOUR_DAYS_MS).toISOString();
   localStorage.setItem(TEST_UNLOCK_KEY, unlock);
   return unlock;
 }
@@ -105,36 +106,61 @@ function BookCard({
 
   return (
     <article className="surface group p-4">
-      <button type="button" onClick={locked ? undefined : onRead} disabled={locked} className="w-full text-left disabled:cursor-not-allowed">
-        <div className={cn("relative mx-auto aspect-[3/4] w-full max-w-[260px] overflow-hidden rounded-r-2xl rounded-l-md border border-primary/20 bg-gradient-to-br p-6 text-white shadow-[14px_16px_35px_-18px_rgba(76,5,25,.8)]", gradient)}>
-          <div className="absolute inset-y-0 left-0 w-3 bg-black/10" />
-          {locked ? (
-            <div className="relative flex h-full flex-col items-center justify-center text-center">
-              <Clock3 className="size-9" />
-              <p className="mt-4 font-display text-xl font-semibold">Aún no puedes abrirlo</p>
-              <p className="mt-2 text-xs text-white/80">{time.days}d {time.hours}h {time.minutes}m</p>
+      <button
+        type="button"
+        onClick={locked ? undefined : onRead}
+        disabled={locked}
+        aria-label={locked ? `${book.title}: se abre en ${time.days} días, ${time.hours} horas` : `Leer ${book.title}`}
+        className="w-full text-left disabled:cursor-not-allowed"
+      >
+        <div className={cn("relative mx-auto aspect-[3/4] w-full max-w-[280px] overflow-hidden rounded-r-2xl rounded-l-md border border-white/30 bg-gradient-to-br p-5 text-white shadow-[14px_16px_35px_-18px_rgba(76,5,25,.8)] transition duration-300 group-hover:-translate-y-1 group-hover:shadow-[18px_22px_42px_-18px_rgba(76,5,25,.75)]", gradient)}>
+          <div className="absolute inset-y-0 left-0 w-4 bg-black/20 shadow-[inset_-5px_0_8px_-6px_rgba(0,0,0,.8)]" />
+          <div className="absolute inset-0 bg-black/15" />
+          <div className="absolute inset-3 rounded-r-xl rounded-l-sm border border-white/30" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_80%_12%,rgba(255,255,255,.32),transparent_38%)]" />
+          <div className="relative z-10 flex h-full flex-col items-center px-3 py-5 text-center">
+            <div className="flex items-center gap-2 text-[9px] font-medium uppercase tracking-[0.3em] text-white/80">
+              <Sparkles className="size-3" /> Una historia para ti
             </div>
-          ) : (
-            <div className="relative flex h-full flex-col items-center text-center">
-              <Heart className="size-7 fill-white/15" />
-              <h2 className="mt-auto font-display text-2xl font-semibold leading-tight">{book.title}</h2>
-              <p className="mt-3 text-xs tracking-[0.12em] text-white/80">{book.subtitle || "Un libro dedicado"}</p>
-              <p className="mt-auto text-xs text-white/75">{book.author || "Con todo mi amor"}</p>
+            <div className="mt-7 flex size-12 items-center justify-center rounded-full border border-white/35 bg-white/10">
+              <Heart className="size-5 fill-white/20" />
+            </div>
+            <h2 className="mt-5 max-w-full break-words font-display text-2xl font-semibold leading-tight drop-shadow-sm">{book.title}</h2>
+            <p className="mt-2 line-clamp-2 text-xs tracking-wide text-white/85">{book.subtitle || "Un libro dedicado"}</p>
+            <div className="mt-auto w-full">
+              <div className="mx-auto mb-3 h-px w-12 bg-white/50" />
+              <p className="text-[10px] uppercase tracking-[0.22em] text-white/75">Escrito con amor</p>
+              <p className="mt-1 text-xs text-white/90">{book.author || "Con todo mi amor"}</p>
+            </div>
+          </div>
+          {locked && (
+            <div className="absolute inset-x-3 bottom-3 rounded-xl border border-white/25 bg-black/30 px-3 py-3 text-center shadow-lg backdrop-blur-sm">
+              <div className="flex items-center justify-center gap-2">
+                <LockKeyhole className="size-4" />
+                <span className="text-xs font-medium">Se abre en</span>
+              </div>
+              <p className="mt-1 font-display text-lg font-semibold tabular-nums">
+                {time.days}d {time.hours}h {time.minutes}m
+              </p>
             </div>
           )}
         </div>
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <div>
-            <p className="font-display text-lg font-semibold">{book.title}</p>
-            <p className="text-xs text-muted-foreground">{book.is_test ? "Libro de prueba" : mine ? "Creado por ti" : "Dedicado para ti"} · {book.chapters.length} capítulos</p>
-          </div>
-          {mine && !book.is_test ? (
-            <Button type="button" variant="ghost" size="icon" aria-label="Eliminar libro" onClick={(event) => { event.stopPropagation(); onDelete(); }}>
-              <Trash2 className="size-4" />
-            </Button>
-          ) : <BookHeart className="size-5 shrink-0 text-primary" />}
-        </div>
       </button>
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <div>
+          <p className="font-display text-lg font-semibold">{book.title}</p>
+          <p className="text-xs text-muted-foreground">
+            {book.is_test ? "Libro de prueba" : mine ? "Creado por ti" : "Dedicado para ti"}
+            {" · "}
+            {locked ? "Lectura bloqueada" : `${book.chapters.length} capítulos`}
+          </p>
+        </div>
+        {mine && !book.is_test ? (
+          <Button type="button" variant="ghost" size="icon" aria-label="Eliminar libro" onClick={onDelete}>
+            <Trash2 className="size-4" />
+          </Button>
+        ) : <BookHeart className="size-5 shrink-0 text-primary" />}
+      </div>
     </article>
   );
 }
@@ -153,10 +179,9 @@ function DedicatedBooksPage() {
   const [dedication, setDedication] = useState("");
   const [author, setAuthor] = useState("");
   const [coverColor, setCoverColor] = useState("rose");
-  const [unlockAt, setUnlockAt] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([{ title: "", text: "" }]);
 
-  const { data: savedBooks = [] } = useQuery({
+  const { data: savedBooks = [], isLoading: booksLoading, error: booksError, refetch } = useQuery({
     queryKey: ["dedicated-books"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -191,9 +216,12 @@ function DedicatedBooksPage() {
         .map((item) => ({ title: item.title.trim(), text: item.text.trim() }))
         .filter((item) => item.title || item.text);
       if (!title.trim()) throw new Error("Escribe el título del libro");
-      if (!unlockAt) throw new Error("Elige cuándo podrá abrirse");
       if (!cleanChapters.length) throw new Error("Añade al menos un capítulo");
-      const unlock = new Date(unlockAt).toISOString();
+      if (cleanChapters.some((item) => !item.title || !item.text)) {
+        throw new Error("Completa el título y el texto de cada capítulo");
+      }
+      if (cleanChapters.length > 30) throw new Error("Cada libro puede tener hasta 30 capítulos");
+      const unlock = new Date(Date.now() + FOUR_DAYS_MS).toISOString();
       const { data: inserted, error } = await supabase.from("dedicated_books").insert({
         user_id: user.id,
         title: title.trim(),
@@ -212,29 +240,39 @@ function DedicatedBooksPage() {
           title: chapter.title,
           text: chapter.text,
         })));
-      if (chapterError) throw chapterError;
-      if (couple?.partnerId) {
-        await notifyPartner({
-          toUserId: couple.partnerId,
-          type: "libro",
-          title: "Te dedicaron un libro",
-          message: title.trim(),
-          link: "/libros",
-        });
+      if (chapterError) {
+        const { error: rollbackError } = await supabase.from("dedicated_books").delete().eq("id", inserted.id);
+        if (rollbackError) {
+          throw new Error(`No se guardaron los capítulos y no se pudo retirar el libro vacío: ${rollbackError.message}`);
+        }
+        throw chapterError;
       }
+      return { title: title.trim(), partnerId: couple?.partnerId };
     },
-    onSuccess: () => {
+    onSuccess: ({ title: savedTitle, partnerId }) => {
       setCreateOpen(false);
       setTitle(""); setSubtitle(""); setDedication(""); setAuthor(""); setCoverColor("rose");
-      setUnlockAt(""); setChapters([{ title: "", text: "" }]);
+      setChapters([{ title: "", text: "" }]);
       void qc.invalidateQueries({ queryKey: ["dedicated-books"] });
       toast.success("Tu libro fue dedicado");
+      if (partnerId) {
+        void notifyPartner({
+          toUserId: partnerId,
+          type: "libro",
+          title: "Te dedicaron un libro",
+          message: savedTitle,
+          link: "/libros",
+        }).catch((error: unknown) => {
+          toast.error(`El libro se guardó, pero no se pudo enviar el aviso: ${error instanceof Error ? error.message : "error desconocido"}`);
+        });
+      }
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "No se pudo guardar el libro"),
   });
 
   const deleteBook = useMutation({
     mutationFn: async (book: DedicatedBook) => {
+      if (!window.confirm(`¿Eliminar «${book.title}» y sus capítulos?`)) return;
       const { error } = await supabase.from("dedicated_books").delete().eq("id", book.id);
       if (error) throw error;
     },
@@ -261,20 +299,26 @@ function DedicatedBooksPage() {
           </DialogTrigger>
           <DialogContent className="max-w-2xl">
             <DialogHeader><DialogTitle>Crear un libro dedicado</DialogTitle></DialogHeader>
-            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); createBook.mutate(); }}>
+            <form className="max-h-[75vh] space-y-4 overflow-y-auto pr-1" onSubmit={(event) => { event.preventDefault(); createBook.mutate(); }}>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} placeholder="Título del libro" />
                 <Input value={subtitle} onChange={(event) => setSubtitle(event.target.value)} maxLength={160} placeholder="Subtítulo" />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input value={author} onChange={(event) => setAuthor(event.target.value)} maxLength={80} placeholder="Firma: Con todo mi amor" />
-                <Input type="datetime-local" value={unlockAt} onChange={(event) => setUnlockAt(event.target.value)} aria-label="Fecha y hora de apertura" />
+                <div className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-muted-foreground">
+                  <Clock3 className="size-4 shrink-0 text-primary" />
+                  <span>Se podrá leer dentro de 4 días.</span>
+                </div>
               </div>
               <Textarea value={dedication} onChange={(event) => setDedication(event.target.value)} maxLength={500} rows={3} placeholder="Dedicatoria de apertura" />
-              <div className="flex flex-wrap gap-2">
-                {Object.keys(COVER_COLORS).map((color) => (
-                  <button key={color} type="button" onClick={() => setCoverColor(color)} className={cn("size-9 rounded-full bg-gradient-to-br ring-offset-2 ring-offset-background", COVER_COLORS[color as keyof typeof COVER_COLORS], coverColor === color && "ring-2 ring-primary")} aria-label={`Portada ${color}`} />
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Color de portada</p>
+                <div className="flex flex-wrap gap-2">
+                {Object.entries(COVER_COLORS).map(([color, gradient]) => (
+                  <button key={color} type="button" onClick={() => setCoverColor(color)} className={cn("size-9 rounded-full bg-gradient-to-br ring-offset-2 ring-offset-background", gradient, coverColor === color && "ring-2 ring-primary")} aria-label={`Portada ${color}`} aria-pressed={coverColor === color} />
                 ))}
+                </div>
               </div>
               <div className="space-y-3">
                 {chapters.map((item, index) => (
@@ -296,6 +340,14 @@ function DedicatedBooksPage() {
       </header>
 
       <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {booksError && (
+          <div role="alert" className="surface space-y-3 p-5 sm:col-span-2 lg:col-span-3">
+            <p className="font-medium">No pudimos cargar los libros guardados.</p>
+            <p className="text-sm text-muted-foreground">{booksError instanceof Error ? booksError.message : "Comprueba tu conexión e inténtalo otra vez."}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>Reintentar</Button>
+          </div>
+        )}
+        {booksLoading && [0, 1].map((item) => <div key={item} className="surface aspect-[3/4] animate-pulse bg-muted/50 p-4" />)}
         {books.map((book) => (
           <BookCard key={book.id} book={book} mine={book.user_id === user?.id} onRead={() => openBook(book)} onDelete={() => deleteBook.mutate(book)} />
         ))}
