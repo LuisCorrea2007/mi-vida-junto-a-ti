@@ -15,7 +15,6 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { useRealtime } from "@/hooks/use-realtime";
 import { notifyPartner } from "@/lib/notify";
 import { useCouple } from "@/hooks/use-couple";
 import { Button } from "@/components/ui/button";
@@ -230,7 +229,6 @@ function DedicatedBooksPage() {
   const { user } = useAuth();
   const { data: couple } = useCouple(user?.id);
   const qc = useQueryClient();
-  useRealtime("dedicated_books");
   const [createOpen, setCreateOpen] = useState(false);
   const [reading, setReading] = useState<DedicatedBook | null>(null);
   const [chapter, setChapter] = useState(0);
@@ -251,15 +249,20 @@ function DedicatedBooksPage() {
     refetch,
   } = useQuery({
     queryKey: ["dedicated-books"],
+    // Do not subscribe to book rows containing private dedication text. Refresh
+    // visible metadata instead; the server authorizes dedication on reader open.
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("dedicated_books")
         .select(
-          "id, user_id, title, subtitle, dedication, author, cover_color, unlock_at, is_test, created_at",
+          "id, user_id, title, subtitle, author, cover_color, unlock_at, is_test, created_at",
         )
         .order("created_at", { ascending: false });
       if (error) throw error;
-      const books = (data ?? []) as Omit<DedicatedBook, "chapters">[];
+      const books = (data ?? []) as Omit<DedicatedBook, "chapters" | "dedication">[];
       if (!books.length) return [];
       const { data: chapterRows, error: chapterError } = await supabase
         .from("dedicated_book_chapters")
@@ -272,6 +275,7 @@ function DedicatedBooksPage() {
       if (chapterError) throw chapterError;
       return books.map((book) => ({
         ...book,
+        dedication: "",
         chapters: (chapterRows ?? [])
           .filter((chapter) => chapter.book_id === book.id)
           .sort((a, b) => a.position - b.position)
@@ -406,8 +410,16 @@ function DedicatedBooksPage() {
         toast.info("Todavía no hay capítulos disponibles para leer");
         return;
       }
+      const { data: privateDedication, error: dedicationError } = await supabase.rpc(
+        "ne_read_book_dedication_v1", { p_book_id: book.id },
+      );
+      if (dedicationError) throw dedicationError;
+      if (privateDedication === null) {
+        toast.info("El libro todavía no está disponible para leer");
+        return;
+      }
       setChapter(0);
-      setReading({ ...book, chapters: data.map((c) => ({ title: c.title, text: c.text })) });
+      setReading({ ...book, dedication: privateDedication, chapters: data.map((c) => ({ title: c.title, text: c.text })) });
     } catch {
       toast.error("No se pudo abrir el libro. Inténtalo nuevamente.");
     } finally {

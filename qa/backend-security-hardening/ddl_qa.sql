@@ -1,0 +1,16 @@
+CREATE TABLE public.qa_acl(id int PRIMARY KEY, user_id uuid NOT NULL, payload text);
+ALTER TABLE public.qa_acl ENABLE ROW LEVEL SECURITY;
+GRANT ALL ON public.qa_acl TO anon,authenticated,service_role;
+CREATE POLICY qa_own ON public.qa_acl FOR ALL TO authenticated USING (user_id=auth.uid()) WITH CHECK(user_id=auth.uid());
+INSERT INTO public.qa_acl VALUES (1,'11111111-1111-4111-8111-111111111111','preexisting'),(2,'22222222-2222-4222-8222-222222222222','other');
+GRANT INSERT(payload) ON public.qa_acl TO authenticated;
+CREATE TABLE public.qa_acl_partial(id int PRIMARY KEY);
+ALTER TABLE public.qa_acl_partial ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.qa_acl_partial TO authenticated;
+GRANT ALL ON public.qa_acl_partial TO service_role;
+GRANT TRUNCATE,TRIGGER ON public.qa_acl_partial TO PUBLIC;
+CREATE TABLE public.qa_acl_inherited(id int PRIMARY KEY);
+GRANT ALL ON public.qa_acl_inherited TO service_role;
+CREATE ROLE qa_inherited;
+GRANT qa_inherited TO authenticated;
+GRANT TRUNCATE ON public.qa_acl_inherited TO qa_inherited;

@@ -2599,6 +2599,7 @@ export type Database = {
       issue_couple_invite: { Args: Record<PropertyKey, never>; Returns: string }
       join_couple_space: { Args: { invite_code: string }; Returns: string }
       my_couple_id: { Args: Record<PropertyKey, never>; Returns: string }
+      ne_read_book_dedication_v1: { Args: { p_book_id: string }; Returns: string | null }
       naval_fire: { Args: { _cell: number; _game: string }; Returns: boolean }
       naval_place: {
         Args: { _cells: number[]; _game: string }
