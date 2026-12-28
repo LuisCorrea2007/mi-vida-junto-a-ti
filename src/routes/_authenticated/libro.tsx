@@ -103,7 +103,7 @@ function BookPage() {
 
   return (
     <div className="space-y-6 print:space-y-8">
-      <header className="flex flex-wrap items-end justify-between gap-4 print:hidden">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Su historia</p>
           <h1 className="mt-1 font-display text-3xl font-semibold">Libro de recuerdos</h1>
@@ -141,7 +141,7 @@ function BookPage() {
       ) : !data ? null : (
         <div className={flipMode ? "hidden print:block print:space-y-10" : "space-y-8 print:space-y-10"}>
           {/* Portada */}
-          <section className="surface warm-gradient break-inside-avoid p-5 text-center sm:p-10 print:rounded-none">
+          <section className="annual-cover surface warm-gradient break-inside-avoid p-5 text-center sm:p-10 print:rounded-none">
             <BookOpen className="mx-auto size-8 text-primary" />
             <p className="mt-4 text-xs uppercase tracking-[0.3em] text-primary">Nuestro Espacio · {year}</p>
             <h2 className="mt-3 font-display text-4xl font-semibold sm:text-5xl">{names}</h2>

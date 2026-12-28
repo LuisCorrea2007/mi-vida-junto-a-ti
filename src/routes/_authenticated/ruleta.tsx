@@ -159,12 +159,12 @@ function RuletaPage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="feature-header">
         <h1 className="font-display text-3xl font-semibold">Ruleta de ideas</h1>
         <p className="text-muted-foreground">Llénenla con sus propias ideas y dejen que el azar decida.</p>
       </div>
 
-      <Card>
+      <Card className="roulette-stage">
         <CardHeader><CardTitle className="flex items-center gap-2"><Dices className="size-5 text-primary" /> Gira la ruleta</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2">

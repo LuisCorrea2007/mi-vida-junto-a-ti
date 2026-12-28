@@ -1,3 +1,8 @@
+import type { CSSProperties } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSignedUrl } from "@/lib/media";
+import { supabase } from "@/integrations/supabase/client";
+import { sectionNavIndex } from "@/lib/screen-design";
 import { Link } from "@tanstack/react-router";
 import {
   Home,
@@ -39,7 +44,15 @@ export function AreaNav({ pathname }: { pathname: string }) {
   const active = routeArea(pathname);
   return (
     <nav aria-label="Navegación principal" className="area-nav">
-      <ul className="area-nav-list">
+      <ul
+        className="area-nav-list"
+        style={
+          {
+            "--active-index": Math.max(0, sectionNavIndex(pathname)),
+            "--active-opacity": sectionNavIndex(pathname) < 0 ? 0 : 1,
+          } as CSSProperties
+        }
+      >
         {AREAS.map((a) => {
           const Icon = icons[a.icon];
           const selected = a.to === active?.to;
@@ -52,7 +65,6 @@ export function AreaNav({ pathname }: { pathname: string }) {
               >
                 <Icon className="size-5" aria-hidden="true" />
                 <span>{a.label}</span>
-                <span className="area-nav-indicator" aria-hidden="true" />
               </Link>
             </li>
           );
@@ -66,10 +78,10 @@ export function FamilyTabs({ pathname }: { pathname: string }) {
     group = familyOf(pathname);
   if (!a || !group || pathname === a.to) return null;
   return (
-    <div className="mb-5 space-y-3">
+    <div className="feature-navigation mb-4 space-y-2">
       <Link
         to={a.to}
-        className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-primary"
+        className="feature-back inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-primary"
       >
         <ChevronLeft className="size-4" />
         {a.label}
@@ -93,21 +105,79 @@ export function FamilyTabs({ pathname }: { pathname: string }) {
 }
 export function AreaHub({ area }: { area: Area }) {
   const Icon = icons[area.icon];
+  const { data: photos } = useQuery({
+    queryKey: ["photos", "recent"],
+    enabled: area.to === "/recuerdos",
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("photos")
+        .select("id,file_path,caption")
+        .order("created_at", { ascending: false })
+        .limit(4);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const { data: memoryCover } = useSignedUrl(
+    area.to === "/recuerdos" ? photos?.[0]?.file_path : null,
+  );
+  const { data: profiles } = useQuery({
+    queryKey: ["profiles", "hub-pair"],
+    enabled: area.to === "/nosotros",
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id,name,avatar_url")
+        .order("created_at");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const pair = area.to === "/nosotros" ? profiles?.slice(0, 2) : undefined;
+  const { data: firstAvatar } = useSignedUrl(pair?.[0]?.avatar_url);
+  const { data: secondAvatar } = useSignedUrl(pair?.[1]?.avatar_url);
   return (
     <div className="space-y-6">
-      <section className="hub-hero">
+      <section className="hub-hero" data-hub={area.to.slice(1)}>
         <div className="hub-hero-pattern" aria-hidden="true" />
         <div className="relative">
           <span className="hub-eyebrow">Nuestro Espacio</span>
           <h1 className="mt-2 text-3xl font-bold sm:text-4xl">{area.label}</h1>
           <p className="mt-2 max-w-lg text-sm text-stone-200 sm:text-base">{area.description}</p>
         </div>
-        <Icon className="hub-hero-icon" aria-hidden="true" />
+        {area.to === "/nosotros" && pair?.length ? (
+          <div className="hub-pair" aria-hidden="true">
+            {pair.map((person, i) => (
+              <div key={person.id} className="hub-pair-avatar">
+                {(i === 0 ? firstAvatar : secondAvatar) ? (
+                  <img
+                    src={i === 0 ? (firstAvatar ?? undefined) : (secondAvatar ?? undefined)}
+                    alt=""
+                  />
+                ) : (
+                  <span>{person.name?.trim().slice(0, 1).toUpperCase() ?? "?"}</span>
+                )}
+              </div>
+            ))}
+            <Heart className="hub-pair-heart size-4" fill="currentColor" />
+          </div>
+        ) : area.to === "/recuerdos" && memoryCover ? (
+          <div className="hub-memory-cover">
+            <img src={memoryCover} alt="" />
+          </div>
+        ) : (
+          <Icon className="hub-hero-icon" aria-hidden="true" />
+        )}
       </section>
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {area.groups.map((g, i) => {
           const G = icons[g.icon];
-          const photo = area.to === "/juntos" && i === 1 ? arcade : null;
+          const photo =
+            area.to === "/juntos" && i === 1
+              ? arcade
+              : area.to === "/recuerdos" && i === 0
+                ? memoryCover
+                : null;
           return (
             <article key={g.label} className="hub-card">
               <Link to={g.items[0].to} className="hub-card-link group">

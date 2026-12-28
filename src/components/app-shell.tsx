@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useLiveLocation } from "@/hooks/use-live-location";
 import { useRealtime } from "@/hooks/use-realtime";
+import { screenDesign } from "@/lib/screen-design";
 import { AreaNav, FamilyTabs } from "@/components/area-navigation";
 import { useMyProfile } from "@/hooks/use-profiles";
 import { useSignedUrl } from "@/lib/media";
@@ -211,6 +212,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const design = screenDesign(pathname);
   const { data: profile } = useMyProfile(user?.id);
   const { data: avatar } = useSignedUrl(profile?.avatar_url);
   const locationError = useLiveLocation(profile);
@@ -360,9 +362,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <main className="mx-auto min-w-0 max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8 lg:px-8">
+      <main
+        data-screen={design?.key ?? "unknown"}
+        data-archetype={design?.archetype ?? "default"}
+        className="screen-shell mx-auto min-w-0 max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8 lg:px-8"
+      >
         <FamilyTabs pathname={pathname} />
-        <div key={pathname} className="">
+        <div key={pathname} className="screen-content">
           {children}
         </div>
       </main>

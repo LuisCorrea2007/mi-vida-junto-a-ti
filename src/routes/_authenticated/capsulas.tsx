@@ -160,7 +160,7 @@ function CapsulasPage() {
     <div className="space-y-8">
       {hearts}
 
-      <section className="surface warm-gradient p-5 text-center sm:p-8">
+      <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Para el futuro</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Cápsulas del tiempo</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
@@ -172,7 +172,7 @@ function CapsulasPage() {
               <Plus className="mr-2 size-4" /> Nueva cápsula
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent presentation="sheet">
             <DialogHeader>
               <DialogTitle>Sellar una cápsula</DialogTitle>
             </DialogHeader>
@@ -257,7 +257,7 @@ function CapsulasPage() {
         {ready.length ? (
           <div className="grid gap-4 sm:grid-cols-2">
             {ready.map((c) => (
-              <article key={c.id} id={c.id} className="surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
+              <article key={c.id} id={c.id} className="capsule-card surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="font-display text-lg font-semibold">{c.title}</p>

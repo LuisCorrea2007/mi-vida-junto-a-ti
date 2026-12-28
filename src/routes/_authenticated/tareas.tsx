@@ -175,13 +175,13 @@ function TareasPage() {
     <div className="space-y-8">
       {hearts}
 
-      <section className="surface warm-gradient p-5 text-center sm:p-8">
+      <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Todo en orden</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Nuestra lista</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
           Compras, cosas de la casa, trámites y planes: repártanlos y márquenlos cuando estén hechos.
         </p>
-        <div className="mt-5 grid grid-cols-3 gap-3 text-sm">
+        <div className="task-metrics mt-5 grid grid-cols-3 gap-3 text-sm">
           <div className="rounded-2xl border border-border/60 bg-card/40 p-3">
             <p className="font-display text-xl font-semibold text-primary">{pending}</p>
             <p className="text-xs text-muted-foreground">pendientes</p>
@@ -201,7 +201,7 @@ function TareasPage() {
               <Plus className="mr-2 size-4" /> Añadir pendiente
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogContent presentation="sheet" className="max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Nuevo pendiente</DialogTitle>
             </DialogHeader>

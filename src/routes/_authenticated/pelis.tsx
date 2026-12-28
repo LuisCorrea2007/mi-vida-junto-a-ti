@@ -73,7 +73,7 @@ function PelisPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-primary">Vida juntos</p>
           <h1 className="font-display text-3xl font-semibold">Noche de pelis</h1>
@@ -115,7 +115,7 @@ function PelisPage() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {list.map((i) => (
-            <li key={i.id} className="surface flex items-center gap-3 p-4">
+            <li key={i.id} className="movie-row surface flex items-center gap-3 p-4">
               <Clapperboard className="size-5 shrink-0 text-primary" />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{i.title}</p>

@@ -312,7 +312,7 @@ function MundoPage(){
   };
   const options=ITEMS.filter(item=>item.scene==="both"||item.scene===scene);
   return <section aria-labelledby="world-heading" className="mx-auto max-w-6xl space-y-5 pb-16">
-    <section className="spring-world-hero flex flex-wrap items-center justify-between gap-4 p-5 sm:p-8">
+    <section className="feature-header spring-world-hero flex flex-wrap items-center justify-between gap-4 p-5 sm:p-8">
       <div><p className="text-xs font-semibold uppercase tracking-[.25em] text-[#aa7c8c]">✿ Primavera rosada · Un universo para dos</p>
         <h1 id="world-heading" className="spring-world-heading mt-2 flex items-center gap-3 font-display text-3xl sm:text-5xl"><Heart className="size-8 fill-primary/20 text-primary"/>Nuestro Mundo</h1>
         <p className="mt-2 text-sm text-muted-foreground">Un mundo de flores rosadas y lilas, casita acogedora y aventuras para compartir.</p>

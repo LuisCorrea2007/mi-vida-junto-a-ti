@@ -109,7 +109,7 @@ function RecetasPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-primary">Vida juntos</p>
           <h1 className="font-display text-3xl font-semibold">Cocinamos juntos</h1>
@@ -122,7 +122,7 @@ function RecetasPage() {
 
       {open && (
         <form
-          className="grid gap-3 rounded-3xl border border-border bg-card/60 p-4 backdrop-blur"
+          className="recipe-editor grid gap-3 rounded-3xl border border-border bg-card p-5"
           onSubmit={(e) => { e.preventDefault(); if (form.title.trim()) add.mutate(); }}
         >
           <Input placeholder="Nombre del plato" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />

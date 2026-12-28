@@ -76,18 +76,19 @@ function Tile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
   return (
     <button
       onClick={onOpen}
-      className="group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
+      aria-label={photo.caption ? `Abrir foto: ${photo.caption}` : "Abrir recuerdo compartido"} className="memory-tile group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
     >
       {url ? (
         <img
           src={url}
           alt={photo.caption ?? "Recuerdo compartido"}
           loading="lazy"
-          className="w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          className="w-full object-cover transition-transform duration-300 group-hover:scale-[1.025]"
         />
       ) : (
         <Skeleton className="h-52 w-full" />
       )}
+      {url && photo.caption && <span aria-hidden="true" className="photo-caption">{photo.caption}</span>}
       {photo.is_favorite && (
         <Star className="absolute right-2 top-2 size-4 fill-primary text-primary drop-shadow" />
       )}
@@ -609,7 +610,7 @@ function GalleryPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl font-semibold">Galería</h1>
           <p className="text-sm text-muted-foreground">Cada foto, una historia de las suyas.</p>
@@ -636,7 +637,7 @@ function GalleryPage() {
         </div>
       </header>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="gallery-toolbar flex flex-wrap gap-3" aria-label="Filtros de recuerdos">
         <Select value={album} onValueChange={setAlbum}>
           <SelectTrigger className="w-full sm:w-52">
             <SelectValue />
@@ -662,14 +663,15 @@ function GalleryPage() {
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="pl-9"
+            className="pl-9 pr-10"
+            aria-label="Buscar fotos por descripción"
             value={query}
             placeholder="Buscar por descripción…"
             onChange={(e) => setQuery(e.target.value)}
-          />
+          />{query&&<button type="button" aria-label="Limpiar búsqueda de fotos" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-2 text-sm" onClick={()=>setQuery("")}>×</button>}
         </div>
         <Button
-          variant={onlyFav ? "default" : "outline"}
+          aria-pressed={onlyFav} variant={onlyFav ? "default" : "outline"}
           className="rounded-full"
           onClick={() => setOnlyFav((v) => !v)}
         >
@@ -689,13 +691,14 @@ function GalleryPage() {
       ) : visible.length === 0 ? (
         <div className="surface flex flex-col items-center gap-3 p-14 text-center">
           <Images className="size-8 text-primary" />
-          <p className="font-display text-xl">Sin fotos todavía</p>
+          <p className="font-display text-xl">{query||onlyFav||album!=="todos" ? "No hay fotos con estos filtros" : "Sin fotos todavía"}</p>
           <p className="text-sm text-muted-foreground">
-            Suban esa foto que siempre se mandan por chat.
+            {query||onlyFav||album!=="todos" ? "Prueba otro álbum, descripción o quita favoritos." : "Suban esa foto que siempre se mandan por chat."}
           </p>
+          {query||onlyFav||album!=="todos" ? <Button variant="outline" onClick={()=>{setQuery("");setOnlyFav(false);setAlbum("todos")}}>Ver todas las fotos</Button> : <Button onClick={()=>fileRef.current?.click()} disabled={uploading}><Upload className="size-4"/> Subir primera foto</Button>}
         </div>
       ) : (
-        <div className="columns-2 gap-3 sm:columns-3">
+        <div className="columns-2 gap-3 sm:columns-3 lg:columns-4">
           {visible.map((p, i) => (
             <Tile key={p.id} photo={p} onOpen={() => setLightbox(i)} />
           ))}
@@ -719,7 +722,7 @@ function GalleryPage() {
       )}
 
       <Dialog open={albumOpen} onOpenChange={setAlbumOpen}>
-        <DialogContent>
+        <DialogContent presentation="sheet">
           <DialogHeader>
             <DialogTitle className="font-display">Nuevo álbum</DialogTitle>
           </DialogHeader>

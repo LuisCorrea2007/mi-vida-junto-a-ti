@@ -257,7 +257,7 @@ END:VCALENDAR`;
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestras citas</p>
           <h1 className="font-display text-3xl font-semibold">Los días que esperamos con ilusión</h1>
@@ -269,7 +269,7 @@ END:VCALENDAR`;
               <Plus className="mr-1 size-4" /> Proponer plan
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent presentation="sheet">
             <DialogHeader>
               <DialogTitle className="font-display">Nuevo plan</DialogTitle>
             </DialogHeader>
@@ -364,7 +364,7 @@ END:VCALENDAR`;
         </section>
       )}
 
-      <section className="surface p-5">
+      <section className="calendar-board surface p-5">
         <div className="flex items-center justify-between">
           <Button
             variant="ghost"
@@ -376,7 +376,7 @@ END:VCALENDAR`;
             Anterior
           </Button>
           <div className="flex flex-col items-center">
-            <p className="font-display text-lg font-semibold capitalize">{monthLabel}</p>
+            <p className="font-display text-lg font-semibold calendar-month">{monthLabel}</p>
             <button
               className="text-xs text-primary hover:underline"
               onClick={() => {
@@ -409,16 +409,18 @@ END:VCALENDAR`;
             ) : (
               <button
                 key={d}
+                aria-pressed={selected===d}
+                aria-label={new Date(`${d}T00:00:00`).toLocaleDateString("es",{day:"numeric",month:"long",year:"numeric"})}
                 onClick={() => setSelected(selected === d ? null : d)}
                 className={cn(
-                  "flex aspect-square flex-col items-center justify-center rounded-lg text-sm transition-colors hover:bg-accent",
+                  "calendar-day flex aspect-square flex-col items-center justify-center rounded-lg text-sm transition-colors hover:bg-accent",
                   d === todayStr && "border border-primary",
                   selected === d && "bg-primary text-primary-foreground",
                 )}
               >
                 {Number(d.slice(-2))}
                 {dayEvents(d).length > 0 && (
-                  <span className="mt-0.5 size-1.5 rounded-full bg-primary" />
+                  <span className={cn("mt-0.5 size-1.5 rounded-full",selected===d?"bg-primary-foreground":"bg-primary")} />
                 )}
               </button>
             ),

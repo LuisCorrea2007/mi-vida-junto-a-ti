@@ -109,7 +109,7 @@ function CumplidosPage() {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="feature-header">
         <h1 className="flex items-center gap-2 font-display text-3xl font-semibold">
           <Quote className="size-7 text-primary" /> Frasco de cumplidos
         </h1>
@@ -134,10 +134,10 @@ function CumplidosPage() {
         </Button>
       </form>
 
-      <div className="rounded-2xl border bg-card/60 p-6 text-center">
+      <div className="compliment-draw rounded-2xl border bg-card/60 p-6 text-center">
         {drawn ? (
-          <div className="space-y-3">
-            <p className="font-display text-xl">“{drawn.text}”</p>
+          <div key={drawn.id} className="compliment-reveal space-y-3">
+            <p className="font-serif text-xl">“{drawn.text}”</p>
             <p className="text-xs text-muted-foreground">
               {drawn.user_id === user?.id ? "Lo escribiste tú" : "Lo escribió tu pareja"} · {new Date(drawn.created_at).toLocaleDateString("es")}
             </p>

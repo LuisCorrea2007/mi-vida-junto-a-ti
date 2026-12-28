@@ -974,32 +974,32 @@ function ConexionPage() {
   );
 
   return (
-    <div className="mx-auto max-w-3xl p-4">
-      <header className="mb-6 text-center">
+    <div className="mx-auto max-w-3xl">
+      <header className="feature-header mb-6 text-center">
         <h1 className="font-display text-3xl font-semibold">Conexión</h1>
         <p className="text-sm text-muted-foreground">Cuidarnos todos los días, en pequeñas cosas</p>
       </header>
       <Tabs defaultValue="checkin" className="w-full">
-        <TabsList className="grid w-full grid-cols-5">
-          <TabsTrigger value="checkin" className="gap-2">
+        <TabsList className="connection-tabs flex w-full justify-start overflow-x-auto">
+          <TabsTrigger value="checkin" className="shrink-0 gap-2">
             <Heart className="size-4" />
-            <span className="hidden sm:inline">Check-in</span>
+            <span className="inline">Check-in</span>
           </TabsTrigger>
-          <TabsTrigger value="gratitud" className="gap-2">
+          <TabsTrigger value="gratitud" className="shrink-0 gap-2">
             <HeartHandshake className="size-4" />
-            <span className="hidden sm:inline">Gratitud</span>
+            <span className="inline">Gratitud</span>
           </TabsTrigger>
-          <TabsTrigger value="acuerdos" className="gap-2">
+          <TabsTrigger value="acuerdos" className="shrink-0 gap-2">
             <Handshake className="size-4" />
-            <span className="hidden sm:inline">Acuerdos</span>
+            <span className="inline">Acuerdos</span>
           </TabsTrigger>
-          <TabsTrigger value="preguntas" className="gap-2">
+          <TabsTrigger value="preguntas" className="shrink-0 gap-2">
             <Brain className="size-4" />
-            <span className="hidden sm:inline">Preguntas</span>
+            <span className="inline">Preguntas</span>
           </TabsTrigger>
-          <TabsTrigger value="planes" className="gap-2">
+          <TabsTrigger value="planes" className="shrink-0 gap-2">
             <CalendarHeart className="size-4" />
-            <span className="hidden sm:inline">Planes</span>
+            <span className="inline">Planes</span>
           </TabsTrigger>
         </TabsList>
         <TabsContent value="checkin" className="mt-4">

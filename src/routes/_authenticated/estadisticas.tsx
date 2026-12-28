@@ -125,8 +125,8 @@ function EstadisticasPage() {
   const maxMood = moodStats[0]?.n ?? 1;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
-      <header className="flex items-center gap-3">
+    <div className="mx-auto max-w-5xl space-y-6">
+      <header className="feature-header flex items-center gap-3">
         <div className="grid size-11 place-items-center rounded-2xl bg-primary/15 text-primary">
           <BarChart3 className="size-5" />
         </div>
@@ -136,7 +136,7 @@ function EstadisticasPage() {
         </div>
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="insight-summary grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-border/60 bg-card/60 p-4 backdrop-blur">
           <p className="text-xs text-muted-foreground">Días juntos</p>
           <p className="mt-1 font-display text-3xl font-semibold text-primary">
@@ -175,7 +175,7 @@ function EstadisticasPage() {
                 </span>
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full rounded-full bg-primary transition-all"
+                    className="insight-bar h-full rounded-full bg-primary"
                     style={{ width: `${Math.round((m.n / maxMood) * 100)}%` }}
                   />
                 </div>

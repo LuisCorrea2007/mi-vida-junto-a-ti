@@ -94,13 +94,13 @@ function TriviaPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-primary">Risas</p>
           <h1 className="font-display text-3xl font-semibold">¿Cuánto me conoces?</h1>
           <p className="mt-1 text-sm text-muted-foreground">Escribe una pregunta sobre ti con tu respuesta secreta. Tu pareja adivina y luego se revela.</p>
         </div>
-        <div className="surface px-5 py-3 text-center">
+        <div className="trivia-score surface px-5 py-3 text-center">
           <p className="font-display text-2xl font-semibold text-primary">{score.hits}/{score.total}</p>
           <p className="text-[11px] text-muted-foreground">tus aciertos</p>
         </div>

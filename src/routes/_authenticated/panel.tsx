@@ -182,7 +182,7 @@ function Panel() {
           )}
           <p className="mt-6 max-w-xl hero-quote">“{quote}”</p>
         </div>
-        <div className="cafe-hero-art" aria-hidden="true">
+        <div className={cover?"cafe-hero-art has-photo":"cafe-hero-art"} aria-hidden="true">
           <div className="cafe-ring cafe-ring-one" />
           <div className="cafe-ring cafe-ring-two" />
           <Heart className="cafe-ring-heart" />

@@ -105,7 +105,7 @@ function BookCard({
   const gradient = COVER_COLORS[book.cover_color as keyof typeof COVER_COLORS] ?? COVER_COLORS.rose;
 
   return (
-    <article className="surface group p-4">
+    <article className="library-book surface group p-4">
       <button
         type="button"
         onClick={locked ? undefined : onRead}
@@ -287,7 +287,7 @@ function DedicatedBooksPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestra biblioteca</p>
           <h1 className="mt-1 font-display text-3xl font-semibold">Libros dedicados</h1>
@@ -297,7 +297,7 @@ function DedicatedBooksPage() {
           <DialogTrigger asChild>
             <Button className="rounded-full"><Plus className="mr-2 size-4" /> Crear libro</Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl">
+          <DialogContent presentation="sheet" className="max-w-2xl">
             <DialogHeader><DialogTitle>Crear un libro dedicado</DialogTitle></DialogHeader>
             <form className="max-h-[75vh] space-y-4 overflow-y-auto pr-1" onSubmit={(event) => { event.preventDefault(); createBook.mutate(); }}>
               <div className="grid gap-3 sm:grid-cols-2">

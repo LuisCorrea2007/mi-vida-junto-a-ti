@@ -61,7 +61,7 @@ function GamesHub() {
   };
 
   return <div className="mx-auto max-w-5xl space-y-6 pb-12">
-    <div className="surface warm-gradient p-6 sm:p-9">
+    <div className="feature-header surface warm-gradient p-6 sm:p-9">
       <p className="text-xs font-semibold uppercase tracking-[.25em] text-primary">Un ratito para los dos</p>
       <h1 className="mt-3 flex items-center gap-3 font-display text-3xl sm:text-5xl"><Gamepad2 className="size-9 text-primary"/>Centro de juegos</h1>
       <p className="mt-3 max-w-2xl text-muted-foreground">Jueguen en el mismo dispositivo, lleven la puntuación y descubran nuevas actividades. Estas partidas son locales: no se sincronizan entre dispositivos.</p>

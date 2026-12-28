@@ -181,7 +181,7 @@ function RetosPage() {
     <div className="space-y-8">
       {hearts}
 
-      <section className="surface warm-gradient p-5 text-center sm:p-8">
+      <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Misiones de amor</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Retos de pareja</h1>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm">
@@ -198,7 +198,7 @@ function RetosPage() {
               <Plus className="mr-2 size-4" /> Crear reto
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent presentation="sheet">
             <DialogHeader>
               <DialogTitle>Nuevo reto</DialogTitle>
             </DialogHeader>
@@ -289,7 +289,7 @@ function RetosPage() {
               );
               const total = completions.filter((x) => x.challenge_id === c.id).length;
               return (
-                <li key={c.id} id={c.id} className="surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
+                <li key={c.id} id={c.id} className="challenge-card surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
                   <p className="font-display text-lg font-semibold">{c.title}</p>
                   {c.description && (
                     <p className="mt-1 text-sm text-muted-foreground">{c.description}</p>

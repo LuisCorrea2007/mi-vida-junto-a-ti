@@ -66,7 +66,7 @@ export function CoupleCare({ kind }: { kind: 'rituals' | 'care' }) {
   const list = rows.filter(r => (filter === 'all' || (filter === 'mine' ? r.user_id === user?.id : r.option === filter)) && `${r.title} ${r.detail ?? ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   const both = rows.filter(r => completions.some(c => c.ritual_id === r.id && c.user_id === user?.id && c.period === ritualPeriod(r.option, now)) && completions.some(c => c.ritual_id === r.id && c.user_id === couple?.partnerId && c.period === ritualPeriod(r.option, now))).length;
   return <div className="space-y-6">
-    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
+    <header className="feature-header flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
       <div><p className="text-sm text-primary">Elegirnos también en lo cotidiano</p><h1 className="mt-2 font-display text-3xl font-semibold">{rituals ? 'Nuestros rituales' : 'Cuidarnos mejor'}</h1><p className="mt-2 max-w-lg text-sm text-muted-foreground">{rituals ? 'Los pequeños momentos que queremos volver a vivir.' : 'Lo que necesito, lo que me hace bien y lo que quiero que sepas de mí.'}</p></div>
       <Button onClick={() => { reset(); setOpen(true); }}><Plus className="size-4" /> {rituals ? 'Nuevo ritual' : 'Compartir un cuidado'}</Button>
     </header>

@@ -194,7 +194,7 @@ function VideosPage() {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="feature-header">
         <h1 className="flex items-center gap-2 font-display text-2xl font-semibold sm:text-3xl">
           <Video className="size-7" /> Videos Diarios
         </h1>
@@ -204,7 +204,7 @@ function VideosPage() {
       </header>
 
       {/* Formulario de subida */}
-      <Card>
+      <Card className="video-capture">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Upload className="size-5" /> Subir nuevo video

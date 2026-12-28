@@ -359,7 +359,7 @@ function FunPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl font-semibold">Diversión</h1>
           <p className="text-sm text-muted-foreground">Ríanse, jueguen y conozcan cosas nuevas del otro.</p>
@@ -374,7 +374,7 @@ function FunPage() {
                 <Plus className="mr-1 size-4" /> Agregar
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-h-[90vh] overflow-y-auto">
+            <DialogContent presentation="sheet" className="max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="font-display">Agregar algo divertido</DialogTitle>
               </DialogHeader>
@@ -511,7 +511,7 @@ function FunPage() {
           ))}
         </div>
       ) : visible.length === 0 ? (
-        <div className="surface flex flex-col items-center gap-3 p-14 text-center">
+        <div className="feature-empty surface flex flex-col items-center gap-3 p-14 text-center">
           <Laugh className="size-8 text-primary" />
           <p className="font-display text-xl">¡Agreguen algo divertido!</p>
           <p className="text-sm text-muted-foreground">Empiecen con un chiste malo</p>
