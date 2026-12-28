@@ -614,3 +614,207 @@ html[data-ne-visual][data-glass-preference="solid"] :is(.glass-header,.area-nav,
   html[data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
   html[data-ne-visual] .prisma-app .area-nav-list::before {background:Highlight!important;}
 }
+
+/* COMPAÑÍA — iOS/macOS-inspired grouped content surfaces and inset controls.
+   Only authenticated visual tokens are used. Menu portals live under html,
+   while layout changes are deliberately scoped to known product components. */
+html[data-ne-visual="1"] {
+  --ne-inset: color-mix(in srgb,var(--ne-visual-panel) 73%,var(--ne-visual-secondary));
+  --ne-divider: color-mix(in srgb,var(--ne-visual-accent) 24%,#b5beca);
+  --ne-control-border: color-mix(in srgb,var(--ne-visual-accent) 65%,#586378);
+  --ne-control-radii: var(--prisma-control-radius);
+  --ne-control-shadow: inset 0 1px 2px #25304a12,0 1px 0 #fff;
+  --ne-selection-shadow: 0 2px 6px #25304a20,inset 0 1px 0 white;
+  --ne-list-gap: 1px;
+}
+
+/* Home: one launchpad of grouped rows, not six competing elevated tiles. */
+html[data-ne-visual] .prisma-app .prisma-shortcuts {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:var(--ne-list-gap); border:1px solid var(--ne-divider);
+  background:var(--ne-divider); border-radius:var(--prisma-radius); overflow:hidden;
+  box-shadow:inset 0 1px 1px #25304a0c;
+}
+html[data-ne-visual] .prisma-app .prisma-shortcuts .glass-shortcut {
+  background:var(--ne-visual-panel); border:0; border-radius:0; box-shadow:none;
+  display:flex; align-items:center; text-align:start; min-height:64px; padding:12px;
+  gap:11px; min-width:0; overflow-wrap:anywhere;
+  transition:transform 120ms var(--prisma-ease), opacity 120ms;
+}
+html[data-ne-visual] .prisma-app .prisma-shortcuts .glass-shortcut > span:first-child {
+  border-radius:12px; box-shadow:inset 0 1px 0 #fff,0 2px 5px #25304a13;
+}
+html[data-ne-visual] .prisma-app .prisma-shortcut-arrow {display:block; color:var(--muted-foreground); opacity:1;}
+html[data-ne-visual] .prisma-app .prisma-shortcuts .glass-shortcut:focus-visible {
+  outline:2px solid var(--primary); outline-offset:-3px; background:var(--ne-visual-secondary);
+}
+@media(hover:hover) {
+  html[data-ne-visual] .prisma-app .prisma-shortcuts .glass-shortcut:hover {transform:none;background:var(--ne-visual-secondary);box-shadow:none;}
+}
+html[data-ne-visual] .prisma-app .prisma-shortcuts .glass-shortcut:active {transform:scale(.985);}
+html[data-ne-visual] .prisma-app .home-data-row {
+  background:var(--ne-inset); border-radius:var(--ne-control-radii); border:1px solid #ffffff;
+  box-shadow:inset 0 1px 0 #fff; min-height:52px; align-items:center;
+}
+@media(max-width:767px) {
+  html[data-ne-visual] .prisma-app .prisma-shortcuts {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:480px) {
+  html[data-ne-visual] .prisma-app .prisma-shortcuts {grid-template-columns:minmax(0,1fr);}
+}
+
+/* Grouped settings: an explicit section label and inset field surface. Keep
+   labels, helper text and all existing controls; no faux input replacement. */
+html[data-ne-visual] .prisma-app .companion-section-heading { display:grid; gap:4px; }
+html[data-ne-visual] .prisma-app .settings-profile-header {
+  background:var(--ne-inset); border-radius:var(--prisma-radius); padding:14px;
+  border:1px solid var(--ne-divider); box-shadow:var(--ne-control-shadow);
+}
+html[data-ne-visual] .prisma-app .companion-fields {
+  display:grid; border:1px solid var(--ne-divider); border-radius:var(--prisma-radius);
+  background:var(--ne-visual-panel); overflow:hidden;
+}
+html[data-ne-visual] .prisma-app .companion-field-row { margin:0!important; min-width:0; padding:14px; }
+html[data-ne-visual] .prisma-app .companion-field-row + .companion-field-row {border-top:1px solid var(--ne-divider);}
+html[data-ne-visual] .prisma-app .companion-field-row > label {font-size:.82rem; font-weight:700; letter-spacing:.005em;}
+html[data-ne-visual] .prisma-app .companion-field-row input {max-width:100%; min-width:0;}
+html[data-ne-visual] .prisma-app .companion-preferences > label:not(:first-of-type) {border-top:1px solid var(--ne-divider); padding-block-start:8px;}
+html[data-ne-visual] .prisma-app .companion-preferences label {min-height:44px; overflow-wrap:anywhere;}
+html[data-ne-visual] .prisma-app .visual-controls .appearance-option {background:var(--ne-visual-panel);}
+html[data-ne-visual] .prisma-app .visual-controls .appearance-option[aria-pressed="true"] {background:var(--ne-visual-secondary);box-shadow:var(--ne-selection-shadow);}
+html[data-ne-visual] .prisma-app .visual-controls :is(.visual-segments,.visual-palette) {
+  background:var(--ne-inset); border:1px solid var(--ne-divider); border-radius:var(--ne-control-radii); padding:4px;
+  gap:4px; box-shadow:var(--ne-control-shadow);
+}
+html[data-ne-visual] .prisma-app :is(.visual-segments,.visual-palette) button:not([aria-pressed="true"]) {border-color:transparent;background:transparent;}
+html[data-ne-visual] .prisma-app :is(.visual-segments,.visual-palette) button[aria-pressed="true"] {
+  background:var(--ne-visual-panel);border-color:var(--primary);box-shadow:var(--ne-selection-shadow);
+}
+
+/* Inputs, segmented controls and buttons use coherent inset/selected states.
+   Preserve native input types, error markings and accessible focus. */
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) :is(.ne-field,.ne-select-trigger),
+html[data-ne-visual] .prisma-app select {
+  background:var(--ne-inset); border:1px solid var(--ne-control-border); box-shadow:var(--ne-control-shadow);
+  color:var(--foreground); border-radius:var(--ne-control-radii);
+}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) :is(.ne-field,.ne-select-trigger):not([aria-invalid="true"]):focus-visible {
+  background:var(--ne-visual-panel); outline:2px solid var(--primary); outline-offset:2px; box-shadow:none;
+}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) :is(.ne-field,.ne-select-trigger)[aria-invalid="true"] {border-color:var(--destructive);outline-color:var(--destructive);}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button-outline {background:var(--ne-visual-panel);border-color:var(--ne-control-border);box-shadow:inset 0 1px 0 #fff;}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button-secondary {background:var(--ne-visual-secondary);color:var(--primary);border:1px solid var(--ne-divider);}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button-ghost {color:var(--primary);}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button:not([data-state=open]) {
+  transition-property:transform,opacity; transition-duration:120ms;
+}
+html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button:active:not(:disabled) {transform:scale(.98);}
+html[data-ne-visual] .prisma-app :is(.lumen-segments,.section-tabs,.connection-tabs) {
+  background:var(--ne-inset); border:1px solid var(--ne-divider); border-radius:var(--ne-control-radii); padding:4px; box-shadow:var(--ne-control-shadow);
+}
+html[data-ne-visual] .prisma-app :is(.lumen-segment,.section-chip) {
+  color:var(--muted-foreground); min-height:44px; white-space:normal; overflow-wrap:anywhere;
+  border:1px solid transparent; border-radius:var(--ne-control-radii);
+}
+html[data-ne-visual] .prisma-app :is(.lumen-segment[data-state=active],.section-chip.is-active) {
+  color:var(--primary); background:var(--ne-visual-panel); border-color:var(--primary); box-shadow:var(--ne-selection-shadow);
+}
+html[data-ne-visual] .ne-preference-toggle {
+  appearance:none; -webkit-appearance:none; inline-size:44px; block-size:26px; flex:0 0 44px;
+  border:1px solid #526076; border-radius:20px; margin:0;
+  background:radial-gradient(circle at 12px center,#fff 9px,transparent 10px),#6c778c;
+  cursor:pointer; padding:0; box-shadow:inset 0 1px 2px #25304a36;
+}
+html[data-ne-visual] .ne-preference-toggle:checked {
+  background:radial-gradient(circle at 30px center,#fff 9px,transparent 10px),var(--primary); border-color:var(--primary);
+}
+html[data-ne-visual] .ne-preference-toggle:focus-visible {outline:2px solid var(--primary);outline-offset:3px;}
+html[data-ne-visual] .ne-preference-toggle:disabled {opacity:.55;cursor:not-allowed;}
+
+/* Calendar becomes a single, readable desktop/month sheet with a strong
+   selected day and visible event markers; no event logic or dates change. */
+html[data-ne-visual] .prisma-app .calendar-board {
+  width:min(100%,620px); max-width:620px; padding:clamp(12px,2.4vw,26px);
+  border:1px solid var(--ne-divider);
+}
+html[data-ne-visual] .prisma-app .calendar-board .calendar-day {
+  min-height:42px; max-height:62px; aspect-ratio:auto; font-variant-numeric:tabular-nums;
+  border-radius:var(--ne-control-radii); font-weight:600;
+}
+html[data-ne-visual] .prisma-app .calendar-board .calendar-day[aria-pressed="true"] {
+  background:var(--primary);color:#fff;box-shadow:0 3px 9px #25304a25;border-color:var(--primary);
+}
+html[data-ne-visual] .prisma-app .calendar-board .calendar-day[aria-pressed="true"] > span {background:#fff;}
+html[data-ne-visual] .prisma-app .companion-event-row {
+  border:1px solid var(--ne-divider); box-shadow:var(--prisma-shadow); border-inline-start:3px solid var(--primary);
+}
+@media(max-width:359px) {
+  html[data-ne-visual] .prisma-app .calendar-board {padding:8px;}
+  html[data-ne-visual] .prisma-app .calendar-board .calendar-day {font-size:.75rem;min-height:38px;}
+  html[data-ne-visual] .prisma-app .companion-field-row {padding:10px;}
+  html[data-ne-visual] .prisma-app .settings-profile-header {padding:10px;gap:10px;}
+}
+
+/* Chat uses two highly distinct message surfaces and a nested composer; text
+   remains fully opaque and the thread itself never incurs a new blur. */
+html[data-ne-visual] .prisma-app .chat-thread {
+  background:linear-gradient(150deg,var(--ne-visual-panel),var(--ne-visual-canvas));
+  border:1px solid var(--ne-divider); box-shadow:var(--ne-control-shadow);
+}
+html[data-ne-visual] .prisma-app .chat-bubble {
+  border:1px solid var(--ne-divider);box-shadow:0 2px 5px #25304a12; min-width:0;
+  border-radius:var(--ne-control-radii);
+}
+html[data-ne-visual] .prisma-app .chat-bubble-mine {background:var(--ne-visual-secondary);color:var(--foreground);border-bottom-right-radius:5px;}
+html[data-ne-visual] .prisma-app .chat-bubble-other {background:var(--ne-visual-panel);border-bottom-left-radius:5px;}
+html[data-ne-visual] .prisma-app .chat-message-meta {color:var(--muted-foreground);opacity:1;}
+html[data-ne-visual] .prisma-app .chat-date-divider {font-weight:650;color:var(--muted-foreground);}
+html[data-ne-visual] .prisma-app .chat-composer {background:var(--ne-visual-panel);border:1px solid var(--ne-divider);border-radius:var(--prisma-radius);box-shadow:var(--prisma-shadow);}
+html[data-ne-visual] .prisma-app :is(.chat-search,.reaction-tray) {background:var(--ne-inset);border:1px solid var(--ne-divider);border-radius:var(--ne-control-radii);}
+html[data-ne-visual] .prisma-app .reaction-choice:focus-visible {outline:2px solid var(--primary);outline-offset:2px;}
+
+/* Portal menus and dialogs are real Radix components, not new overlays. Keep
+   keyboard trapping/dismissal and constrain grid sizing in magnified text. */
+html[data-ne-visual] .ne-menu {
+  background:var(--ne-visual-panel); border:1px solid var(--ne-control-border); border-radius:var(--prisma-control-radius);
+  box-shadow:var(--ne-optical-shadow); padding:5px;
+  min-width:min(8rem,calc(100vw - 16px)); max-width:calc(100vw - 16px);
+  backdrop-filter:none; color:var(--foreground); overflow-wrap:anywhere;
+}
+html[data-ne-visual] .ne-menu-item {
+  min-height:44px; border-radius:max(7px,calc(var(--prisma-control-radius) - 4px)); padding-block:7px; white-space:normal; overflow-wrap:anywhere;
+  transition:none;
+}
+html[data-ne-visual] .ne-menu-item:is([data-highlighted],:focus) {background:var(--ne-visual-secondary);color:var(--primary);outline:2px solid var(--primary);outline-offset:-2px;}
+html[data-ne-visual] .ne-menu-label {color:var(--foreground);}
+html[data-ne-visual] .ne-menu-divider {background:var(--ne-divider);margin-inline:5px;}
+html[data-ne-visual] .glass-dialog {grid-template-columns:minmax(0,1fr); box-sizing:border-box; gap:16px;}
+html[data-ne-visual] .glass-dialog > :not(.ne-dialog-close) {min-width:0;max-width:100%;}
+html[data-ne-visual] .ne-dialog-header {text-align:start;padding-inline-end:48px;}
+html[data-ne-visual] .glass-dialog > .ne-dialog-title {padding-inline-end:48px;}
+html[data-ne-visual] .ne-dialog-title {font-size:clamp(1.15rem,2vw,1.45rem);line-height:1.22;overflow-wrap:anywhere;}
+html[data-ne-visual] .ne-dialog-description {line-height:1.5;overflow-wrap:anywhere;}
+html[data-ne-visual] .ne-dialog-close {
+  position:absolute; top:10px; right:10px; width:44px; height:44px; display:grid; place-items:center;
+  border:1px solid var(--ne-control-border); border-radius:50%; background:var(--ne-inset);color:var(--foreground);opacity:1;
+}
+html[data-ne-visual] .ne-dialog-close:focus-visible {outline:2px solid var(--primary);outline-offset:2px;}
+html[data-ne-visual] .ne-dialog-footer {gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;}
+html[data-ne-visual] .ne-dialog-footer > .ne-button {max-width:100%;white-space:normal;overflow-wrap:anywhere;min-height:44px;}
+@media(max-width:639px) {
+  html[data-ne-visual] .glass-dialog .ne-dialog-footer > .ne-button {width:100%;}
+  html[data-ne-visual] .glass-dialog .ne-field {font-size:16px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  html[data-ne-visual] :is(.ne-menu,.ne-button,.ne-dialog-close,.glass-shortcut) {animation:none!important;transition:none!important;transform:none!important;}
+}
+@supports not (color:color-mix(in srgb,white,black)) {
+  html[data-ne-visual] {--ne-inset:var(--ne-visual-panel);--ne-divider:#9ba3b4;--ne-control-border:#526076;}
+}
+@media(forced-colors:active) {
+  html[data-ne-visual] :is(.ne-menu,.ne-menu-item,.ne-dialog-close,.companion-fields,.companion-field-row,.settings-profile-header,.ne-field,.ne-select-trigger,.glass-shortcut,.chat-bubble,.chat-composer) {
+    background:Canvas!important;color:CanvasText!important;border-color:CanvasText;box-shadow:none;
+  }
+  html[data-ne-visual] .ne-preference-toggle {appearance:auto;-webkit-appearance:auto;background:Canvas!important;box-shadow:none;border:none;inline-size:26px;block-size:26px;flex-basis:26px;}
+  html[data-ne-visual] :is(.ne-menu-item[data-highlighted],.lumen-segment[data-state=active],.section-chip.is-active,.calendar-day[aria-pressed="true"]) {outline:2px solid Highlight;color:HighlightText!important;background:Highlight!important;}
+}

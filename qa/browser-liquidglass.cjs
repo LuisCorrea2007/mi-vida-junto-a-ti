@@ -1,5 +1,6 @@
 /* Synthetic accounts and loopback-only network. No real account or production data. */
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const { mockHistory, sampleMessages } = require("./aurora-chat/mock-history.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -201,6 +202,11 @@ async function overflow(page, width) {
     }
     if (u.pathname === "/auth/v1/user") return route.fulfill({ json: users[who], headers });
     if (u.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
+    if (u.pathname.endsWith("/rpc/ne_chat_history_v1"))
+      return route.fulfill({
+        json: mockHistory(sampleMessages(users[who], ids[1 - who]), req.postDataJSON()),
+        headers,
+      });
     if (u.pathname.includes("/rpc/")) return route.fulfill({ json: null, headers });
     if (req.method() === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
     if (req.method() !== "GET") {
@@ -695,6 +701,190 @@ async function overflow(page, width) {
         );
         await page.screenshot({ path: path.join(output, viewport.width + "-" + route + ".png") });
       }
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await settings(page);
+  });
+  await test("Grouped Home, native preference checkbox, and actual module composition", async () => {
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1366, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(app + "/panel");
+      await page.locator("main[data-screen=panel]").waitFor();
+      const launchpad = page.locator(".prisma-shortcuts");
+      const group = await launchpad.evaluate((el) => ({
+        gap: getComputedStyle(el).gap,
+        children: [...el.querySelectorAll(".glass-shortcut")].map((x) => ({
+          r: getComputedStyle(x).borderRadius,
+          shadow: getComputedStyle(x).boxShadow,
+          box: x.getBoundingClientRect().width,
+        })),
+      }));
+      assert.equal(group.gap, "1px");
+      assert(
+        group.children.length >= 2 &&
+          group.children.every((x) => x.r === "0px" && x.shadow === "none" && x.box > 100),
+        JSON.stringify(group),
+      );
+      await page.screenshot({ path: path.join(output, viewport.width + "-companion-home.png") });
+      await page.getByRole("button", { name: "Personalizar inicio" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      const pref = dialog.locator("input.ne-preference-toggle").first();
+      await pref.waitFor();
+      const checked = await pref.isChecked();
+      assert.equal(await pref.evaluate((e) => getComputedStyle(e).appearance), "none");
+      await pref.focus();
+      await page.keyboard.press("Space");
+      assert.equal(await pref.isChecked(), !checked);
+      await page.screenshot({
+        path: path.join(output, viewport.width + "-companion-preferences.png"),
+      });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+    }
+  });
+  await test("Actual two-sided chat, grouped settings and calendar with legible selected day", async () => {
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1366, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(app + "/mensajes");
+      await page.getByRole("log", { name: "Conversación privada" }).waitFor();
+      await page.locator(".chat-bubble-mine").first().waitFor();
+      await page.locator(".chat-bubble-other").first().waitFor();
+      const bubbles = await page.evaluate(() =>
+        [".chat-bubble-mine", ".chat-bubble-other"].map((sel) => {
+          const e = document.querySelector(sel),
+            s = getComputedStyle(e);
+          return {
+            bg: s.backgroundColor,
+            color: s.color,
+            bl: s.borderBottomLeftRadius,
+            br: s.borderBottomRightRadius,
+          };
+        }),
+      );
+      assert.notEqual(bubbles[0].bg, bubbles[1].bg);
+      assert.equal(bubbles[0].br, "5px");
+      assert.equal(bubbles[1].bl, "5px");
+      const composer = await page
+          .getByRole("button", { name: "Enviar", exact: true })
+          .boundingBox(),
+        nav = await page.locator(".area-nav").boundingBox();
+      assert(
+        composer &&
+          nav &&
+          (viewport.width >= 1100
+            ? composer.x >= nav.x + nav.width - 1
+            : composer.y + composer.height <= nav.y + 2),
+      );
+      await page.screenshot({ path: path.join(output, viewport.width + "-companion-chat.png") });
+      await page.goto(app + "/calendario");
+      await page.locator(".calendar-board").waitFor();
+      const day = page.locator(".calendar-day").first();
+      await day.focus();
+      await page.keyboard.press("Space");
+      assert.equal(await day.getAttribute("aria-pressed"), "true");
+      assert.equal(await day.evaluate((e) => getComputedStyle(e).color), "rgb(255, 255, 255)");
+      await page.screenshot({
+        path: path.join(output, viewport.width + "-companion-calendar-selected.png"),
+      });
+      await settings(page);
+      const fields = page.locator(".companion-fields");
+      assert.equal(await fields.locator(".companion-field-row").count(), 3);
+      await fields.evaluate((e) => e.scrollIntoView({ block: "start" }));
+      await page.screenshot({
+        path: path.join(output, viewport.width + "-companion-settings.png"),
+      });
+    }
+  });
+  await test("Native-like menu and dense form sheet: 280 DPR4 text200, keyboard and touch geometry", async () => {
+    for (const viewport of [
+      { width: 390, height: 844, dpr: 3, text: 100 },
+      { width: 1366, height: 900, dpr: 1, text: 100 },
+      { width: 280, height: 640, dpr: 4, text: 200 },
+    ]) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: viewport.dpr,
+        mobile: false,
+      });
+      await page.goto(app + "/calendario");
+      await page.locator(".calendar-board").waitFor();
+      if (viewport.text === 200)
+        await page.addStyleTag({ content: "html {font-size:200%!important}" });
+      const trigger = page.getByRole("button", { name: "Mi perfil" });
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu");
+      await menu.waitFor();
+      const mm = await menu.evaluate((el) => ({
+        left: el.getBoundingClientRect().left,
+        right: el.getBoundingClientRect().right,
+        width: el.scrollWidth,
+        client: el.clientWidth,
+        items: [...el.querySelectorAll("[role=menuitem]")].map(
+          (x) => x.getBoundingClientRect().height,
+        ),
+      }));
+      assert(
+        mm.left >= -1 &&
+          mm.right <= viewport.width + 1 &&
+          mm.width <= mm.client + 1 &&
+          mm.items.every((x) => x >= 44),
+        JSON.stringify(mm),
+      );
+      await page.screenshot({ path: path.join(output, viewport.width + "-companion-menu.png") });
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await button(page, "Proponer plan").click();
+      const form = page.getByRole("dialog");
+      await form.waitFor();
+      await form.evaluate((el) =>
+        Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+      );
+      const geometry = await form.evaluate((el) => {
+        const box = el.getBoundingClientRect(),
+          title = el.querySelector(".ne-dialog-title").getBoundingClientRect(),
+          close = el.querySelector(".ne-dialog-close").getBoundingClientRect();
+        return {
+          left: box.left,
+          right: box.right,
+          width: el.scrollWidth,
+          client: el.clientWidth,
+          title: { right: title.right, top: title.top, bottom: title.bottom },
+          close: { left: close.left, right: close.right, width: close.width, height: close.height },
+          dpr: devicePixelRatio,
+        };
+      });
+      assert(
+        geometry.left >= -1 &&
+          geometry.right <= viewport.width + 1 &&
+          geometry.width <= geometry.client + 1,
+        JSON.stringify(geometry),
+      );
+      assert(
+        geometry.title.right <= geometry.close.left + 1 &&
+          geometry.close.width === 44 &&
+          geometry.close.height === 44,
+        JSON.stringify(geometry),
+      );
+      assert.equal(geometry.dpr, viewport.dpr);
+      await page.getByLabel("Título").fill("Cita de laboratorio");
+      await page.getByLabel("Detalles").fill("Contenido sintético no guardado.");
+      await page.getByLabel("Título").evaluate((e) => e.scrollIntoView({ block: "center" }));
+      await page.screenshot({
+        path: path.join(output, viewport.width + "-companion-plan-form.png"),
+      });
+      await page.keyboard.press("Escape");
+      await form.waitFor({ state: "hidden" });
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
     }
     await page.setViewportSize({ width: 1366, height: 900 });
     await settings(page);

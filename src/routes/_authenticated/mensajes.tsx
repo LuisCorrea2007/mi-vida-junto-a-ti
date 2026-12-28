@@ -469,7 +469,7 @@ function ChatThread({
                       {m.content}
                     </p>
                   )}
-                  <p className="mt-1 text-[10px] opacity-70">
+                  <p className="chat-message-meta mt-1 text-[10px]">
                     {new Date(m.created_at).toLocaleString("es", {
                       dateStyle: "short",
                       timeStyle: "short",

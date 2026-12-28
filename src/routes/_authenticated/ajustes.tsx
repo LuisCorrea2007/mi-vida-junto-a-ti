@@ -195,7 +195,13 @@ function SettingsPage() {
       </header>
 
       <AppearanceSettings />
-      <section className="settings-group surface space-y-5 p-6">
+      <section className="settings-profile-card settings-group surface space-y-5 p-6">
+        <div className="companion-section-heading">
+          <h2 className="font-display text-xl font-semibold">Tu perfil</h2>
+          <p className="text-xs text-muted-foreground">
+            Los detalles que forman parte de su historia.
+          </p>
+        </div>
         <div className="settings-profile-header flex flex-wrap items-center gap-4">
           <Avatar className="size-16 shrink-0 border">
             <AvatarImage src={avatar ?? undefined} alt={profile?.name ?? "Perfil"} />
@@ -223,36 +229,38 @@ function SettingsPage() {
           />
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="pn">Tu nombre</Label>
-          <Input
-            id="pn"
-            maxLength={60}
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="pa">Fecha de aniversario</Label>
-          <Input
-            id="pa"
-            type="date"
-            value={form.anniversary}
-            onChange={(e) => setForm({ ...form, anniversary: e.target.value })}
-          />
-          <p className="text-xs text-muted-foreground">
-            Con esta fecha calculamos el contador de días juntos.
-          </p>
-          {form.anniversary && <AnniversaryStats iso={form.anniversary} />}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="pl">Ciudad</Label>
-          <Input
-            id="pl"
-            maxLength={120}
-            value={form.location}
-            onChange={(e) => setForm({ ...form, location: e.target.value })}
-          />
+        <div className="companion-fields">
+          <div className="companion-field-row space-y-2">
+            <Label htmlFor="pn">Tu nombre</Label>
+            <Input
+              id="pn"
+              maxLength={60}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          </div>
+          <div className="companion-field-row space-y-2">
+            <Label htmlFor="pa">Fecha de aniversario</Label>
+            <Input
+              id="pa"
+              type="date"
+              value={form.anniversary}
+              onChange={(e) => setForm({ ...form, anniversary: e.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Con esta fecha calculamos el contador de días juntos.
+            </p>
+            {form.anniversary && <AnniversaryStats iso={form.anniversary} />}
+          </div>
+          <div className="companion-field-row space-y-2">
+            <Label htmlFor="pl">Ciudad</Label>
+            <Input
+              id="pl"
+              maxLength={120}
+              value={form.location}
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
+            />
+          </div>
         </div>
         <Button className="rounded-full" onClick={() => save.mutate()} disabled={save.isPending}>
           Guardar cambios
@@ -507,7 +515,7 @@ function PushSection({ userId }: { userId: string | undefined }) {
         </p>
       )}
       {enabled && pref && (
-        <fieldset className="rounded-xl border p-3 space-y-2 min-w-0">
+        <fieldset className="companion-preferences rounded-xl border p-3 space-y-2 min-w-0">
           <legend className="px-1 text-sm font-medium">
             Qué quieres recibir en este dispositivo
           </legend>
@@ -515,7 +523,7 @@ function PushSection({ userId }: { userId: string | undefined }) {
             <label key={kind} className="flex min-h-11 items-center gap-3 text-sm">
               <input
                 type="checkbox"
-                className="size-4 shrink-0"
+                className="ne-preference-toggle shrink-0"
                 checked={pref.categories.includes(kind)}
                 disabled={busy}
                 onChange={(e) =>
@@ -533,7 +541,7 @@ function PushSection({ userId }: { userId: string | undefined }) {
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input
               type="checkbox"
-              className="size-4 shrink-0"
+              className="ne-preference-toggle shrink-0"
               checked={pref.showCategory}
               disabled={busy}
               onChange={(e) => void save({ ...pref, showCategory: e.target.checked })}
