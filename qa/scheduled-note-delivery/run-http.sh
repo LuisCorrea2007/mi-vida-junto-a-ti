@@ -5,6 +5,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd); suite="$root/qa/scheduled-note-delivery"
 binary=${1:?Provide verified official PostgREST v16.8 Intel binary path}
 test -x "$binary"
+# macOS protected shell strips inherited DYLD variables. Set process-local
+# override only when invoking the verified binary; no global symlinks/install.
+libpq_dir=${QA_LIBPQ_DIR:-/usr/local/opt/postgresql@15/lib}
+test -f "$libpq_dir/libpq.5.dylib"
 d=$(mktemp -d /tmp/ne-scheduled-http.XXXXXX);chmod 700 "$d";mkdir -m700 "$d/socket"
 pgbin=/usr/local/opt/postgresql@15/bin
 pgpid="";restpid=""
@@ -14,7 +18,7 @@ cleanup(){
  rm -rf "$d"
 }
 trap cleanup EXIT
-"$binary" --version | grep -F '16.8'
+DYLD_LIBRARY_PATH="$libpq_dir" "$binary" --version | grep -F '16.8'
 "$pgbin/initdb" -D "$d/data" -U syntheticqa --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 >/dev/null
 "$pgbin/pg_ctl" -D "$d/data" -l "$d/pg.log" -o "-c listen_addresses='' -k $d/socket -p 18947 -c wal_level=logical" -w start >/dev/null
 export PGHOST="$d/socket" PGPORT=18947 PGUSER=syntheticqa PGDATABASE=postgres
@@ -61,7 +65,7 @@ server-port = 18946
 log-level = "crit"
 CONFIG
 chmod 600 "$d/postgrest.conf"
-"$binary" "$d/postgrest.conf" >"$d/rest.log" 2>&1 & restpid=$!
+DYLD_LIBRARY_PATH="$libpq_dir" "$binary" "$d/postgrest.conf" >"$d/rest.log" 2>&1 & restpid=$!
 ready=0
 for i in {1..60};do
  if curl -fsS --max-time 1 http://127.0.0.1:18946/ >/dev/null 2>&1;then ready=1;break;fi
