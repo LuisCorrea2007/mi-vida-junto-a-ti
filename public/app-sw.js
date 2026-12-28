@@ -62,7 +62,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(
+      fetch(req, { cache: "no-store" }).catch(
         async () =>
           (await caches.match(OFFLINE)) ||
           new Response("Sin conexión. Vuelve a intentarlo.", {

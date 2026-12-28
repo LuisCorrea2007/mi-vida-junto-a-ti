@@ -4,7 +4,8 @@ import vm from "node:vm";
 function load(pref: unknown = null) {
   const events = new Map<string, ((e: any) => void)[]>(),
     stored: string[] = [],
-    shown: unknown[] = [];
+    shown: unknown[] = [],
+    cacheModes: unknown[] = [];
   const self = {
     location: { origin: "https://example.invalid" },
     addEventListener: (n: string, f: (e: any) => void) =>
@@ -51,8 +52,10 @@ function load(pref: unknown = null) {
     Response,
     Request,
     indexedDB,
-    fetch: async () =>
-      new Response("<html>synthetic</html>", { headers: { "content-length": "22" } }),
+    fetch: async (_req: unknown, options?: RequestInit) => {
+      cacheModes.push(options?.cache);
+      return new Response("<html>synthetic</html>", { headers: { "content-length": "22" } });
+    },
     caches: {
       open: async () => cache,
       match: cache.match,
@@ -61,7 +64,7 @@ function load(pref: unknown = null) {
     },
   };
   vm.runInNewContext(readFileSync("public/app-sw.js", "utf8"), scope);
-  return { events, stored, self, shown };
+  return { events, stored, self, shown, cacheModes };
 }
 it("one worker has offline and push handlers", () => {
   const { events } = load();
@@ -70,7 +73,7 @@ it("one worker has offline and push handlers", () => {
   expect(events.has("notificationclick")).toBe(true);
 });
 it("does not persist any navigation or unversioned API, even public SSR", async () => {
-  const { events, stored } = load();
+  const { events, stored, cacheModes } = load();
   for (const [path, mode] of [
     ["/panel", "navigate"],
     ["/", "navigate"],
@@ -89,6 +92,7 @@ it("does not persist any navigation or unversioned API, even public SSR", async 
     await reply;
   }
   expect(stored).toEqual([]);
+  expect(cacheModes).toEqual(["no-store", "no-store", "no-store"]);
 });
 it("caches only hashed static assets", async () => {
   const { events, stored } = load();
