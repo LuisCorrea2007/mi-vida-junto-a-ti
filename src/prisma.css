@@ -226,3 +226,86 @@ html[data-glass-preference="solid"] :is(.glass-header,.area-nav,.feature-header,
 #lovable-badge {
   display: none !important;
 }
+
+/* BRISA — responsive geometry comes from available CSS pixels, not physical DPI.
+   Keep pinch zoom and system text enlargement available. Only motion/compositing
+   is adapted to high-density touch screens, not the size of the interface. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.prisma-app .lumen-header-inner {
+  padding-inline: max(var(--prisma-gutter), env(safe-area-inset-left, 0px)) max(var(--prisma-gutter), env(safe-area-inset-right, 0px));
+}
+.prisma-app .prisma-main {
+  padding-inline: max(var(--prisma-gutter), env(safe-area-inset-left, 0px)) max(var(--prisma-gutter), env(safe-area-inset-right, 0px));
+}
+.prisma-app :is(.feature-header, .hub-hero, .glass-panel-hero) { min-inline-size: 0; }
+.prisma-app .memory-tile-stable { aspect-ratio: 4 / 3; break-inside: avoid; content-visibility: auto; contain-intrinsic-size: auto 160px; }
+.prisma-app .memory-tile-stable img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.prisma-app .prisma-flow { animation: none; }
+@keyframes brisa-heading { from { opacity: .82; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.prisma-app :is(.feature-header,.hub-hero,.glass-panel-hero) { animation: brisa-heading 180ms var(--prisma-ease) both; }
+.prisma-app .screen-content .surface .surface { backdrop-filter: none; }
+@media (hover: none), (pointer: coarse) {
+  /* Static iridescent film remains glass-like without repainting a large blur
+     beneath every card during scrolling; navigation retains a modest blur. */
+  .prisma-app :is(.feature-header,.hub-hero,.glass-panel-hero) { backdrop-filter: none; }
+  .prisma-app :is(.glass-header,.area-nav) { backdrop-filter: blur(9px) saturate(1.12); }
+  .prisma-app .memory-tile img, .prisma-app .hub-card { transition-property: opacity, transform; }
+}
+@media (max-width: 359px) {
+  .prisma-app .lumen-header-inner { padding-inline: max(8px,env(safe-area-inset-left, 0px)) max(8px,env(safe-area-inset-right, 0px)); }
+  .prisma-app .lumen-header-inner > a:first-child { flex: 1 1 auto; }
+  .prisma-app .lumen-header-inner > a:first-child img { width: 32px; height: 32px; }
+  .prisma-app .area-nav-link { font-size: clamp(9px, 2.8vw, 11px); min-width: 0; text-align: center; }
+  .prisma-app .lumen-clock { flex-wrap: wrap; }
+  .prisma-app .prisma-shortcuts .glass-shortcut { padding: 10px 7px; gap: 6px; }
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 540px) and (max-width: 1099px) {
+  .prisma-app { padding-inline-start: calc(71px + env(safe-area-inset-left, 0px)); }
+  .prisma-app .lumen-header-inner { min-height: 54px; padding-block: 3px; }
+  .prisma-app .area-nav { top: max(6px,env(safe-area-inset-top)); bottom: max(6px,env(safe-area-inset-bottom)); left: max(5px,env(safe-area-inset-left)); right: auto; width: 60px; padding: 3px; border-radius: 17px; z-index: 46; }
+  .prisma-app .area-nav-list { height: 100%; grid-template-columns: 1fr; grid-template-rows: repeat(5,minmax(0,1fr)); padding: 0; gap: 0; }
+  .prisma-app .area-nav-list::before { display:none; }
+  .prisma-app .area-nav-link { height: 100%; min-height: 40px; font-size: 9px; gap: 2px; padding: 2px; }
+  .prisma-app .area-nav-link.is-active { background: linear-gradient(145deg,#e5ddfc,#f1d6e7); box-shadow: inset 0 1px 0 #fff; }
+  .prisma-app .area-nav-link.is-active::after { display: none; }
+  .prisma-app .prisma-main { padding-block: 9px 18px; padding-inline: 10px max(10px,env(safe-area-inset-right)); }
+  .prisma-app .feature-navigation { margin-block-end: 8px; gap: 6px; }
+  .prisma-app .feature-header { padding: 10px 12px; gap: 8px; }
+  .prisma-app .prisma-main[data-screen="mensajes"] .chat-page { height: auto; min-height: 0; }
+  .prisma-app .prisma-main[data-screen="mensajes"] .chat-thread { min-height: 100px; max-height: 32dvh; }
+  .prisma-app .prisma-main[data-screen="mensajes"] .chat-composer { position: sticky; bottom: max(5px,env(safe-area-inset-bottom)); z-index: 3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prisma-app :is(.feature-header,.hub-hero,.glass-panel-hero) { animation: none; }
+}
+@media (max-width: 359px) {
+  /* Avoid forcing the day counter and three clock cells into half a tiny phone. */
+  .prisma-app .glass-panel-hero { display: grid; grid-template-columns: minmax(0,1fr); min-height: 0; gap: 14px; }
+  .prisma-app .glass-panel-hero .glass-hero-art.has-photo { width: 100%; height: 94px; aspect-ratio: auto; border-radius: 16px; transform: none; box-shadow: 0 7px 18px #69558f23; }
+  .prisma-app .glass-hero-copy { min-width: 0; }
+  .prisma-app .glass-panel-hero .hero-quote { margin-top: 14px; }
+  .prisma-app .lumen-clock { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .prisma-app .lumen-clock > span { min-width: 0; }
+}
+@media (max-width: 639px) {
+  /* Text may grow independently of the viewport (Android accessibility size).
+     Buttons wrap instead of clipping; their minimum touch height remains stable. */
+  .prisma-app .prisma-main .ne-button {
+    max-inline-size: 100%; min-inline-size: 0; white-space: normal;
+    overflow-wrap: anywhere; block-size: auto; min-block-size: 44px;
+    padding-inline: clamp(8px, 2.5vw, 14px); padding-block: 7px; line-height: 1.25;
+  }
+  .prisma-app .prisma-main .ne-button svg { width: min(1em, 20px); height: min(1em, 20px); max-width: 100%; }
+  .prisma-app .lumen-header-inner { padding-block: 6px; }
+  .prisma-app .lumen-header-inner > div:last-child > button { width: 40px; height: 44px; min-width: 36px; min-height: 44px; padding: 4px; }
+  .prisma-app .lumen-header-inner > div:last-child > button svg { width: 20px; height: 20px; }
+  .prisma-app .lumen-header-inner [data-slot="avatar"] { width: 36px; height: 36px; }
+}
+@media (max-width: 359px) {
+  .prisma-app .calendar-board > div:first-child { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px 8px; }
+  .prisma-app .calendar-board > div:first-child > div { grid-column: 1/-1; grid-row: 1; text-align: center; }
+  .prisma-app .lumen-main[data-screen="mensajes"] .chat-page { height: calc(100dvh - 254px); }
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 540px) and (max-width: 1099px) {
+  .prisma-app .lumen-header-inner { padding-block: 3px; }
+}

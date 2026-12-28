@@ -8,16 +8,18 @@ export function useAuth() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
+    let active = true,
+      authEvent = false;
 
     supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
+      if (!active || authEvent) return;
       setSession(data.session ?? null);
       setUser(data.session?.user ?? null);
       setLoading(false);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      authEvent = true;
       setSession(newSession ?? null);
       setUser(newSession?.user ?? null);
       setLoading(false);

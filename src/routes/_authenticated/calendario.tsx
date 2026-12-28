@@ -1,12 +1,23 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarHeart, Check, Plus, Trash2, X, Clock, ExternalLink } from "lucide-react";
+import {
+  CalendarHeart,
+  Check,
+  Plus,
+  Trash2,
+  X,
+  Clock,
+  ExternalLink,
+  Bell,
+  Pencil,
+  Repeat,
+} from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
-import { useProfiles } from "@/hooks/use-profiles";
+import { useCouple } from "@/hooks/use-couple";
 import { notifyPartner } from "@/lib/notify";
 import { EVENT_CATEGORIES, labelFor } from "@/lib/content";
 import { Button } from "@/components/ui/button";
@@ -32,6 +43,17 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { calendarDates, localDateKey, makeIcs, notifyAfterSave } from "@/lib/flow";
+import {
+  occurrences,
+  planWindow,
+  recurrenceFor,
+  RECURRENCES,
+  REMINDERS,
+  reminderDue,
+  planCalendarIcs,
+  type Recurrence,
+  type EventPlan,
+} from "@/lib/plans";
 
 export const Route = createFileRoute("/_authenticated/calendario")({
   head: () => ({
@@ -97,16 +119,34 @@ function Countdown({ targetDate, time }: { targetDate: string; time?: string | n
   );
 }
 
+type PlanRow = EventPlan & {
+  time: string | null;
+  user_id: string;
+  category: string;
+  countdown_enabled: boolean;
+  updated_at: string;
+};
+
 function CalendarPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const { data: profiles } = useProfiles();
+  const { data: couple } = useCouple(user?.id);
   useRealtime("events", "event_responses");
-  const today = new Date();
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setToday(new Date());
+    const clock = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(clock);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState("todas");
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<PlanRow | null>(null);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -114,6 +154,8 @@ function CalendarPage() {
     time: "",
     location: "",
     category: "romantica",
+    recurrence: "none" as Recurrence | "legacy",
+    reminder: "0",
   });
 
   const {
@@ -128,7 +170,7 @@ function CalendarPage() {
       const { data, error } = await supabase
         .from("events")
         .select(
-          "id, title, description, date, time, location, category, user_id, countdown_enabled",
+          "id, title, description, date, time, location, category, user_id, countdown_enabled, is_recurring, recurrence_rule, reminder_minutes, updated_at",
         )
         .order("date");
       if (error) throw error;
@@ -152,22 +194,51 @@ function CalendarPage() {
       if (!user) throw new Error("Sin sesión");
       if (!form.title.trim()) throw new Error("Ponle un título al plan");
       if (!form.date) throw new Error("Elige una fecha");
-      const { error } = await supabase.from("events").insert({
-        user_id: user.id,
+      const payload = {
         title: form.title.trim().slice(0, 140),
         description: form.description.slice(0, 2000) || null,
         date: form.date,
         time: form.time || null,
         location: form.location.slice(0, 160) || null,
         category: form.category,
-      });
+        is_recurring:
+          form.recurrence === "legacy"
+            ? Boolean(editing?.is_recurring)
+            : form.recurrence !== "none",
+        recurrence_rule:
+          form.recurrence === "legacy"
+            ? (editing?.recurrence_rule ?? null)
+            : form.recurrence === "none"
+              ? null
+              : form.recurrence,
+        reminder_minutes:
+          form.reminder === "legacy"
+            ? (editing?.reminder_minutes ?? null)
+            : form.time && Number(form.reminder) > 0
+              ? Number(form.reminder)
+              : null,
+      };
+      if (editing) {
+        const { data, error } = await supabase
+          .from("events")
+          .update(payload)
+          .eq("id", editing.id)
+          .eq("user_id", user.id)
+          .eq("updated_at", editing.updated_at)
+          .select("id")
+          .maybeSingle();
+        if (error || !data)
+          throw new Error("El plan cambió o no se pudo guardar. Abre la edición de nuevo.");
+        return "edited";
+      }
+      const { error } = await supabase.from("events").insert({ user_id: user.id, ...payload });
       if (error) throw error;
-      const other = profiles?.find((p) => p.id !== user.id);
-      if (other) {
+      const partnerId = couple?.partnerId;
+      if (partnerId) {
         await notifyAfterSave(
           () =>
             notifyPartner({
-              toUserId: other.id,
+              toUserId: partnerId,
               type: "cita",
               title: "Nueva propuesta de cita",
               message: form.title.trim().slice(0, 140),
@@ -176,29 +247,40 @@ function CalendarPage() {
           () => toast.warning("Plan guardado, pero no se pudo enviar el aviso"),
         );
       }
+      return "created";
     },
-    onSuccess: () => {
-      toast.success("Plan propuesto");
+    onSuccess: (result) => {
+      toast.success(result === "edited" ? "Cambios guardados" : "Plan propuesto");
       setOpen(false);
-      setForm({ ...form, title: "", description: "", time: "", location: "" });
+      setEditing(null);
+      setForm({
+        title: "",
+        description: "",
+        time: "",
+        location: "",
+        date: selected || localDateKey(today),
+        category: "romantica",
+        recurrence: "none",
+        reminder: "0",
+      });
       qc.invalidateQueries({ queryKey: ["events"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["events"] });
+    },
   });
 
   const respond = useMutation({
     mutationFn: async ({ eventId, status }: { eventId: string; status: string }) => {
       if (!user) return;
-      const mine = responses?.find((r) => r.event_id === eventId && r.user_id === user.id);
-      const result = mine
-        ? await supabase
-            .from("event_responses")
-            .update({ response_status: status })
-            .eq("id", mine.id)
-        : await supabase
-            .from("event_responses")
-            .insert({ event_id: eventId, user_id: user.id, response_status: status });
-      if (result.error) throw result.error;
+      const { error } = await supabase
+        .from("event_responses")
+        .upsert(
+          { event_id: eventId, user_id: user.id, response_status: status },
+          { onConflict: "event_id,user_id" },
+        );
+      if (error) throw error;
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["event-responses"] });
@@ -209,8 +291,14 @@ function CalendarPage() {
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("events").delete().eq("id", id);
-      if (error) throw error;
+      const { data, error } = await supabase
+        .from("events")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", user!.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw error || new Error("Plan no encontrado");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["events"] });
@@ -235,7 +323,7 @@ function CalendarPage() {
     );
   }
   function addToDeviceCalendar(event: Parameters<typeof makeIcs>[0]) {
-    const blob = new Blob([makeIcs(event)], { type: "text/calendar;charset=utf-8" });
+    const blob = new Blob([planCalendarIcs(event)], { type: "text/calendar;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -250,14 +338,60 @@ function CalendarPage() {
     year: "numeric",
   });
   const todayStr = localDateKey(today);
-  const dayEvents = (d: string) => (events ?? []).filter((e) => e.date === d);
-  const listed = (
-    selected ? dayEvents(selected) : (events ?? []).filter((e) => e.date >= todayStr)
-  ).filter((e) => filter === "todas" || e.category === filter);
-
-  const nextDate = (events ?? [])
-    .filter((e) => new Date(`${e.date}T${e.time || "23:59:00"}`) > today)
-    .sort((a, b) => `${a.date}${a.time ?? ""}`.localeCompare(`${b.date}${b.time ?? ""}`))[0];
+  const baseEvents = events ?? [];
+  const [limit, setLimit] = useState(30);
+  useEffect(() => setLimit(30), [selected, filter]);
+  const upcomingEnd = planWindow(todayStr, today.getFullYear(), today.getMonth()).end;
+  const upcoming = useMemo(
+    () =>
+      (events ?? [])
+        .flatMap((e) => occurrences(e, todayStr, upcomingEnd, limit + 1))
+        .sort(
+          (a, b) =>
+            `${a.date}${a.time || "23:59:00"}`.localeCompare(`${b.date}${b.time || "23:59:00"}`) ||
+            a.id.localeCompare(b.id),
+        ),
+    [events, todayStr, upcomingEnd, limit],
+  );
+  // Only expand the selected month for the calendar; no unbounded series materialisation.
+  const monthEvents = useMemo(() => {
+    const first = localDateKey(new Date(cursor.y, cursor.m, 1)),
+      last = localDateKey(new Date(cursor.y, cursor.m + 1, 0));
+    const days = new Map<string, PlanRow[]>();
+    for (const e of (events ?? []).flatMap((e) => occurrences(e, first, last))) {
+      const previous = days.get(e.date) ?? [];
+      previous.push(e);
+      days.set(e.date, previous);
+    }
+    return days;
+  }, [events, cursor.y, cursor.m]);
+  const dayEvents = (d: string) => monthEvents.get(d) ?? [];
+  const allListed = (selected ? dayEvents(selected) : upcoming).filter(
+    (e) => filter === "todas" || e.category === filter,
+  );
+  const listed = allListed.slice(0, limit);
+  const nextDate = upcoming.find((e) => new Date(`${e.date}T${e.time || "23:59:00"}`) > today);
+  const reminders = upcoming.filter((e) => reminderDue(e, today));
+  function editPlan(e: PlanRow) {
+    const original = baseEvents.find((row) => row.id === e.id) ?? e;
+    setEditing(original);
+    setForm({
+      title: original.title,
+      description: original.description ?? "",
+      date: original.date,
+      time: original.time?.slice(0, 5) ?? "",
+      location: original.location ?? "",
+      category: original.category,
+      recurrence:
+        original.is_recurring && recurrenceFor(original) === "none"
+          ? "legacy"
+          : recurrenceFor(original),
+      reminder: (REMINDERS as readonly number[]).includes(original.reminder_minutes ?? 0)
+        ? String(original.reminder_minutes ?? 0)
+        : "legacy",
+    });
+    setOpen(true);
+  }
 
   return (
     <div className="space-y-6">
@@ -274,7 +408,20 @@ function CalendarPage() {
         <Dialog
           open={open}
           onOpenChange={(value) => {
-            if (value && selected) setForm((prev) => ({ ...prev, date: selected }));
+            if (!value && create.isPending) return;
+            if (value && selected && !editing) setForm((prev) => ({ ...prev, date: selected }));
+            if (!value) {
+              setEditing(null);
+              setForm((prev) => ({
+                ...prev,
+                title: "",
+                description: "",
+                time: "",
+                location: "",
+                recurrence: "none",
+                reminder: "0",
+              }));
+            }
             setOpen(value);
           }}
         >
@@ -283,9 +430,11 @@ function CalendarPage() {
               <Plus className="mr-1 size-4" /> Proponer plan
             </Button>
           </DialogTrigger>
-          <DialogContent presentation="sheet">
+          <DialogContent presentation="sheet" className="max-h-[85dvh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="font-display">Nuevo plan</DialogTitle>
+              <DialogTitle className="font-display">
+                {editing ? "Editar plan (toda la serie)" : "Nuevo plan"}
+              </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
@@ -313,8 +462,71 @@ function CalendarPage() {
                     id="eh"
                     type="time"
                     value={form.time}
-                    onChange={(e) => setForm({ ...form, time: e.target.value })}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        time: e.target.value,
+                        reminder:
+                          e.target.value && form.reminder !== "legacy" ? form.reminder : "0",
+                      })
+                    }
                   />
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="plan-repeat">Repetición</Label>
+                  <select
+                    id="plan-repeat"
+                    className="w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                    value={form.recurrence}
+                    onChange={(e) =>
+                      setForm({ ...form, recurrence: e.target.value as Recurrence | "legacy" })
+                    }
+                  >
+                    {form.recurrence === "legacy" && (
+                      <option value="legacy">Regla anterior (conservar)</option>
+                    )}
+                    {RECURRENCES.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  {(form.recurrence === "FREQ=MONTHLY" || form.recurrence === "FREQ=YEARLY") && (
+                    <p className="text-xs text-muted-foreground">
+                      Solo se repite cuando esa fecha existe.
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="plan-reminder">Recordatorio</Label>
+                  <select
+                    id="plan-reminder"
+                    className="w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
+                    disabled={!form.time}
+                    value={form.reminder}
+                    onChange={(e) => setForm({ ...form, reminder: e.target.value })}
+                  >
+                    {form.reminder === "legacy" && (
+                      <option value="legacy">Aviso anterior (conservar)</option>
+                    )}
+                    {REMINDERS.map((m) => (
+                      <option key={m} value={m}>
+                        {m === 0
+                          ? "Sin aviso"
+                          : m === 1440
+                            ? "1 día antes"
+                            : m === 60
+                              ? "1 hora antes"
+                              : m + " min antes"}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-muted-foreground">
+                    Con hora: aviso dentro del calendario abierto. Para alertas sin abrir la app,
+                    descarga e importa el .ics en tu calendario.
+                  </p>
                 </div>
               </div>
               <div className="space-y-2">
@@ -361,13 +573,28 @@ function CalendarPage() {
                 disabled={create.isPending || !form.title.trim() || !form.date}
                 onClick={() => create.mutate()}
               >
-                Proponer
+                {editing ? "Guardar cambios" : "Proponer"}
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       </header>
 
+      {reminders.length > 0 && (
+        <section className="surface p-4" role="status">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Bell className="size-4 text-primary" /> Planes próximos
+          </h2>
+          {reminders.slice(0, 5).map((e) => (
+            <p key={e.id + e.date} className="mt-1 break-words text-sm">
+              {e.title} · {e.time?.slice(0, 5)}
+            </p>
+          ))}
+          <p className="mt-2 text-xs text-muted-foreground">
+            Avisos mientras el calendario está abierto.
+          </p>
+        </section>
+      )}
       {nextDate && (
         <section className="surface warm-gradient animate-fade-up flex flex-wrap items-center justify-between gap-4 p-6">
           <div>
@@ -387,14 +614,15 @@ function CalendarPage() {
         </section>
       )}
 
-      <section className="calendar-board surface p-5">
-        <div className="flex items-center justify-between">
+      <section className="calendar-board surface p-3 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() =>
-              setCursor(({ y, m }) => (m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }))
-            }
+            onClick={() => {
+              setSelected(null);
+              setCursor(({ y, m }) => (m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }));
+            }}
           >
             Anterior
           </Button>
@@ -418,9 +646,10 @@ function CalendarPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() =>
-              setCursor(({ y, m }) => (m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }))
-            }
+            onClick={() => {
+              setSelected(null);
+              setCursor(({ y, m }) => (m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }));
+            }}
           >
             Siguiente
           </Button>
@@ -478,7 +707,8 @@ function CalendarPage() {
           </h2>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">
-              {listed.length} {listed.length === 1 ? "plan" : "planes"}
+              {allListed.length > limit ? limit + "+" : allListed.length}{" "}
+              {allListed.length === 1 ? "plan" : "planes"}
             </span>
             <Select value={filter} onValueChange={setFilter}>
               <SelectTrigger className="w-40">
@@ -519,12 +749,14 @@ function CalendarPage() {
             </Button>
           </div>
         ) : (
-          listed.map((e) => {
+          listed.map((e, index) => {
+            const original = baseEvents.find((row) => row.id === e.id) ?? e;
+            const repeat = recurrenceFor(original);
             const mine = responses?.find((r) => r.event_id === e.id && r.user_id === user?.id);
             return (
               <article
-                key={e.id}
-                id={e.id}
+                key={e.id + e.date}
+                id={listed.findIndex((row) => row.id === e.id) === index ? e.id : undefined}
                 className="surface animate-fade-up p-5 target:ring-2 target:ring-primary"
               >
                 <div className="flex flex-wrap items-center gap-2">
@@ -537,16 +769,41 @@ function CalendarPage() {
                     {e.time ? ` · ${e.time}` : ""}
                     {e.location ? ` · ${e.location}` : ""}
                   </span>
+                  {repeat !== "none" && (
+                    <Badge variant="outline">
+                      <Repeat className="mr-1 size-3" />
+                      {RECURRENCES.find(([r]) => r === repeat)?.[1]}
+                    </Badge>
+                  )}
                   {e.user_id === user?.id && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="ml-auto"
-                      aria-label="Eliminar plan"
-                      onClick={() => remove.mutate(e.id)}
-                    >
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
+                    <div className="ml-auto flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Editar plan"
+                        onClick={() => editPlan(original)}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={repeat === "none" ? "Eliminar plan" : "Eliminar toda la serie"}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              repeat === "none"
+                                ? "¿Eliminar este plan?"
+                                : "¿Eliminar toda la serie de planes?",
+                            )
+                          )
+                            remove.mutate(e.id);
+                        }}
+                      >
+                        <Trash2 className="size-4 text-destructive" />
+                      </Button>
+                    </div>
                   )}
                 </div>
                 <h3 className="mt-2 font-display text-lg font-semibold">{e.title}</h3>
@@ -557,7 +814,18 @@ function CalendarPage() {
                 {new Date(`${e.date}T${e.time || "00:00:00"}`) > new Date() &&
                   e.countdown_enabled !== false && (
                     <div className="mt-2">
-                      <Countdown targetDate={e.date} time={e.time} />
+                      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Clock className="size-4 text-primary" />{" "}
+                        {Math.max(
+                          0,
+                          Math.ceil(
+                            (new Date(`${e.date}T${e.time || "23:59:00"}`).getTime() -
+                              today.getTime()) /
+                              86_400_000,
+                          ),
+                        )}{" "}
+                        días o menos
+                      </span>
                     </div>
                   )}
                 {/* Botones de calendario */}
@@ -568,17 +836,42 @@ function CalendarPage() {
                     className="rounded-full"
                     onClick={() => exportToGoogleCalendar(e)}
                   >
-                    <ExternalLink className="mr-1 size-4" /> Google Calendar
+                    <ExternalLink className="mr-1 size-4" /> Google Calendar (esta fecha)
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="rounded-full"
-                    onClick={() => addToDeviceCalendar(e)}
+                    onClick={() => addToDeviceCalendar(original)}
                   >
-                    <CalendarHeart className="mr-1 size-4" /> Descargar .ics
+                    <CalendarHeart className="mr-1 size-4" />{" "}
+                    {repeat === "none" ? "Descargar .ics" : "Descargar serie .ics"}
                   </Button>
                 </div>
+                {e.user_id === user?.id &&
+                  couple?.partnerId &&
+                  (() => {
+                    const reply = responses?.find(
+                      (r) => r.event_id === e.id && r.user_id === couple.partnerId,
+                    );
+                    return (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Respuesta de tu pareja:{" "}
+                        <strong>
+                          {reply?.response_status === "aceptada"
+                            ? "Aceptada"
+                            : reply?.response_status === "rechazada"
+                              ? "Ahora no"
+                              : "Pendiente"}
+                        </strong>
+                      </p>
+                    );
+                  })()}
+                {repeat !== "none" && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    La respuesta se aplica a toda la serie.
+                  </p>
+                )}
                 {e.user_id !== user?.id && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
@@ -606,6 +899,16 @@ function CalendarPage() {
               </article>
             );
           })
+        )}
+        {listed.length < allListed.length && (
+          <Button variant="outline" className="w-full" onClick={() => setLimit((v) => v + 30)}>
+            Mostrar más planes
+          </Button>
+        )}
+        {!selected && (
+          <p className="text-xs text-muted-foreground">
+            Se muestran las próximas fechas del año; puedes navegar a cualquier mes.
+          </p>
         )}
       </section>
     </div>

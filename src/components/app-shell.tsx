@@ -14,7 +14,7 @@ import { screenDesign } from "@/lib/screen-design";
 import { AreaNav, FamilyTabs } from "@/components/area-navigation";
 import { useMyProfile } from "@/hooks/use-profiles";
 import { useSignedUrl } from "@/lib/media";
-import { enablePush, pushSupported } from "@/lib/notify";
+import { enablePush, pushSupported, reconcilePushOwner } from "@/lib/notify";
 import { GlobalSearch } from "@/components/global-search";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -370,11 +370,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hash = useRouterState({ select: (s) => s.location.hash });
 
   useEffect(() => {
-    if (!user || !pushSupported() || Notification.permission !== "granted") return;
-    enablePush(user.id).catch(() => {});
-  }, [user]);
-
-  useEffect(() => {
     if (!hash) return;
     const targetId = hash.startsWith("#") ? hash.slice(1) : hash;
     let timer = 0;
@@ -402,7 +397,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   async function signOut() {
     await qc.cancelQueries();
     qc.clear();
-    await supabase.auth.signOut();
+    reconcilePushOwner(null);
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      if (user) reconcilePushOwner(user.id);
+      toast.error("No pudimos cerrar la sesión. Reintenta.");
+      return;
+    }
     navigate({ to: "/auth", replace: true });
   }
 

@@ -1,3 +1,4 @@
+const {mockHistory,sampleMessages}=require("./aurora-chat/mock-history.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const fs = require('fs'); const path = require('path');
 const out=process.env.QA_OUTPUT_DIR || __dirname; fs.mkdirSync(out,{recursive:true}); const app=process.env.QA_APP_URL || 'http://127.0.0.1:18764';
@@ -20,6 +21,8 @@ await ctx.route('**/*',async route=>{
  if(u.pathname==='/auth/v1/token')return route.fulfill({status:200,headers,json:session});
  if(u.pathname==='/auth/v1/user')return route.fulfill({status:200,headers,json:user});
  if(u.pathname==='/auth/v1/logout')return route.fulfill({status:204,headers});
+
+    if(u.pathname.endsWith("/rpc/ne_chat_history_v1")) return route.fulfill({status:200,headers,json:mockHistory(sampleMessages(user,partner),req.postDataJSON())});
  if(u.pathname.includes('/rpc/'))return route.fulfill({status:200,headers,json:null});
  if(u.pathname.includes('/storage/v1/object/sign/') && req.method()==='POST')return route.fulfill({status:200,headers,json:{signedURL:'/object/sign/media/qa-image.jpg?token=synthetic'}});
  if(u.pathname.includes('/storage/v1/object/sign/') && req.method()==='GET')return route.fulfill({status:200,headers:{...headers,'content-type':'image/jpeg'},body:fs.readFileSync(path.join(__dirname,'../src/assets/arcade-room.jpg'))});

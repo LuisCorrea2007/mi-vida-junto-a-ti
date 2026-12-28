@@ -21,6 +21,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { orderedTasks } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 import { notifyAfterSave } from "@/lib/flow";
 
@@ -49,6 +50,7 @@ type Task = {
   done_by: string | null;
   done_at: string | null;
   created_at: string;
+  updated_at: string;
 };
 
 const CATEGORIES = [
@@ -74,6 +76,8 @@ function TareasPage() {
   const [assigned, setAssigned] = useState<string>("");
   const [due, setDue] = useState("");
   const [search, setSearch] = useState("");
+  const [group, setGroup] = useState("all");
+  const [order, setOrder] = useState<"deadline" | "recent" | "category">("deadline");
   const [tab, setTab] = useState<"pendientes" | "mias" | "hechas">("pendientes");
 
   const {
@@ -88,7 +92,7 @@ function TareasPage() {
       const { data, error } = await supabase
         .from("couple_tasks")
         .select(
-          "id, user_id, title, category, assigned_to, due_date, is_done, done_by, done_at, created_at",
+          "id, user_id, title, category, assigned_to, due_date, is_done, done_by, done_at, created_at, updated_at",
         )
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -123,8 +127,6 @@ function TareasPage() {
       if (!user) throw new Error("Inicia sesión");
       if (!title.trim()) throw new Error("Escribe el pendiente");
       if (editing) {
-        if (editing.user_id !== user.id)
-          throw new Error("Solo quien creó el pendiente puede editarlo");
         const { data, error } = await supabase
           .from("couple_tasks")
           .update({
@@ -134,10 +136,11 @@ function TareasPage() {
             due_date: due || null,
           })
           .eq("id", editing.id)
-          .eq("user_id", user.id)
+          .eq("updated_at", editing.updated_at)
           .select("id")
           .maybeSingle();
-        if (error || !data) throw new Error("No se pudo guardar el pendiente");
+        if (error || !data)
+          throw new Error("El pendiente cambió o no se pudo guardar. Abre la edición de nuevo.");
         return "edited";
       }
       const { error } = await supabase.from("couple_tasks").insert({
@@ -169,7 +172,10 @@ function TareasPage() {
       toast.success(result === "edited" ? "Cambios guardados" : "Pendiente añadido");
       qc.invalidateQueries({ queryKey: ["couple_tasks"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_tasks"] });
+    },
   });
 
   const toggle = useMutation({
@@ -180,13 +186,13 @@ function TareasPage() {
         .from("couple_tasks")
         .update({
           is_done: done,
-          done_by: done ? user.id : null,
-          done_at: done ? new Date().toISOString() : null,
         })
         .eq("id", t.id)
+        .eq("updated_at", t.updated_at)
         .select("id")
         .maybeSingle();
-      if (error || !data) throw new Error("No se pudo actualizar el pendiente");
+      if (error || !data)
+        throw new Error("El pendiente cambió. Actualiza la lista e inténtalo de nuevo.");
       if (done && couple?.partnerId) {
         await notifyAfterSave(
           () =>
@@ -208,31 +214,47 @@ function TareasPage() {
         toast.success("¡Pendiente completado!");
       } else toast.success("Movido a pendientes");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_tasks"] });
+    },
   });
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("couple_tasks").delete().eq("id", id);
-      if (error) throw error;
+      const { data, error } = await supabase
+        .from("couple_tasks")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", user!.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw error || new Error("Pendiente no encontrado");
     },
     onSuccess: () => {
       toast.success("Pendiente borrado");
       qc.invalidateQueries({ queryKey: ["couple_tasks"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_tasks"] });
+    },
   });
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tasks.filter((t) => {
-      if (tab === "pendientes" && t.is_done) return false;
-      if (tab === "hechas" && !t.is_done) return false;
-      if (tab === "mias" && (t.is_done || t.assigned_to !== user?.id)) return false;
-      if (!q) return true;
-      return t.title.toLowerCase().includes(q);
-    });
-  }, [tasks, search, tab, user?.id]);
+    return orderedTasks(
+      tasks.filter((t) => {
+        if (tab === "pendientes" && t.is_done) return false;
+        if (tab === "hechas" && !t.is_done) return false;
+        if (tab === "mias" && (t.is_done || t.assigned_to !== user?.id)) return false;
+        if (group !== "all" && t.category !== group) return false;
+        if (!q) return true;
+        return t.title.toLowerCase().includes(q);
+      }),
+      order,
+    );
+  }, [tasks, search, tab, user?.id, group, order]);
 
   const pending = tasks.filter((t) => !t.is_done).length;
   const mine = tasks.filter((t) => !t.is_done && t.assigned_to === user?.id).length;
@@ -326,6 +348,7 @@ function TareasPage() {
                 <Label>¿Quién lo hace?</Label>
                 <div className="flex flex-wrap gap-2">
                   <button
+                    aria-pressed={assigned === ""}
                     onClick={() => setAssigned("")}
                     className={cn(
                       "rounded-full border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent",
@@ -336,6 +359,7 @@ function TareasPage() {
                   </button>
                   {user && (
                     <button
+                      aria-pressed={assigned === user.id}
                       onClick={() => setAssigned(user.id)}
                       className={cn(
                         "rounded-full border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent",
@@ -347,6 +371,7 @@ function TareasPage() {
                   )}
                   {couple?.partnerId && (
                     <button
+                      aria-pressed={assigned === couple.partnerId}
                       onClick={() => setAssigned(couple.partnerId!)}
                       className={cn(
                         "rounded-full border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent",
@@ -380,7 +405,41 @@ function TareasPage() {
         </Dialog>
       </section>
 
-      <section className="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <section className="surface flex flex-col gap-3 p-4">
+        <p className="text-xs text-muted-foreground">
+          Los dos pueden editar, asignar y completar pendientes. Solo el creador puede borrarlos.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="task-group">Categoría</Label>
+            <select
+              id="task-group"
+              className="w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+              value={group}
+              onChange={(e) => setGroup(e.target.value)}
+            >
+              <option value="all">Todas las categorías</option>
+              {CATEGORIES.map((c) => (
+                <option value={c.value} key={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="task-sort">Ordenar</Label>
+            <select
+              id="task-sort"
+              className="w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+              value={order}
+              onChange={(e) => setOrder(e.target.value as typeof order)}
+            >
+              <option value="deadline">Fecha límite</option>
+              <option value="recent">Más recientes</option>
+              <option value="category">Categoría</option>
+            </select>
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -435,7 +494,7 @@ function TareasPage() {
               <li
                 key={t.id}
                 id={t.id}
-                className="flow-task-row flex items-center gap-3 px-4 py-3 scroll-mt-24"
+                className="flow-task-row flex flex-wrap items-center gap-2 px-3 py-3 scroll-mt-24 sm:gap-3 sm:px-4"
               >
                 <button
                   disabled={toggle.isPending || remove.isPending}
@@ -452,7 +511,7 @@ function TareasPage() {
                 <div className="min-w-0 flex-1">
                   <p
                     className={cn(
-                      "truncate text-sm font-medium",
+                      "break-words text-sm font-medium",
                       t.is_done && "text-muted-foreground line-through",
                     )}
                   >
@@ -473,29 +532,31 @@ function TareasPage() {
                 {late && (
                   <span className="shrink-0 text-xs font-medium text-destructive">Atrasado</span>
                 )}
-                {t.user_id === user?.id && (
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Editar pendiente"
-                      disabled={toggle.isPending || remove.isPending}
-                      onClick={() => editTask(t)}
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
+                <div className="flex gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Editar pendiente"
+                    disabled={toggle.isPending || remove.isPending}
+                    onClick={() => editTask(t)}
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                  {t.user_id === user?.id && (
                     <Button
                       variant="ghost"
                       size="icon-sm"
                       className="text-muted-foreground hover:text-destructive"
                       aria-label="Borrar pendiente"
                       disabled={remove.isPending || toggle.isPending}
-                      onClick={() => remove.mutate(t.id)}
+                      onClick={() => {
+                        if (window.confirm("¿Borrar este pendiente?")) remove.mutate(t.id);
+                      }}
                     >
                       <Trash2 className="size-4" />
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </li>
             );
           })}
@@ -505,11 +566,13 @@ function TareasPage() {
           <ListChecks className="size-6 text-primary" />
           {search.trim()
             ? "No hay pendientes que coincidan con tu búsqueda."
-            : tab === "hechas"
-              ? "Aún no han marcado nada como hecho."
-              : tab === "mias"
-                ? "No tienes pendientes asignados."
-                : "¡Todo al día! No hay pendientes."}
+            : group !== "all"
+              ? "No hay pendientes en esta categoría."
+              : tab === "hechas"
+                ? "Aún no han marcado nada como hecho."
+                : tab === "mias"
+                  ? "No tienes pendientes asignados."
+                  : "¡Todo al día! No hay pendientes."}
         </p>
       )}
     </div>

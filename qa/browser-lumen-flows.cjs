@@ -1,3 +1,4 @@
+const {mockHistory,sampleMessages}=require("./aurora-chat/mock-history.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fs = require("fs");
 const path = require("path");
@@ -225,6 +226,8 @@ records.set("trivia_questions", [
       const b = (records.get("dedicated_books") || []).find((b) => b.id === id);
       return route.fulfill({status: 200, headers, json: b && (b.user_id === user.id || Date.parse(b.unlock_at) <= Date.now()) ? b.dedication : null});
     }
+
+    if(u.pathname.endsWith("/rpc/ne_chat_history_v1")) return route.fulfill({status:200,headers,json:mockHistory(records.get("private_messages")||[],req.postDataJSON())});
     if (u.pathname.includes("/rpc/")) return route.fulfill({ status: 200, headers, json: null });
     const tab = u.pathname.split("/").pop();
     if (tab === "dedicated_books" && req.method() === "GET" && /(?:^|,)dedication(?:,|$)|\*/.test(u.searchParams.get("select") || "*")) {

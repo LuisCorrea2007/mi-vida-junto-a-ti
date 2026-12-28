@@ -1,0 +1,13 @@
+{
+  "normal/desmume_libretro.js": "3da9ae8ec789c5466f9ce3cc565308070c31e0232c783b943ffd5cb1f0dd8527",
+  "normal/desmume_libretro.wasm": "15a20ad9b28c2420abfa94c71efa95c7d752a7809a800ce50f88e20a34022ad5",
+  "normal/core.json": "5361190d6109ff06ae635a591106fb17d4c42d6cc61cf96750eef25f1c0999b1",
+  "normal/build.json": "27d8d02b31afc26c5beeb9dd6a8603b1b2d05c447fef13288e12ef2066090996",
+  "normal/license.txt": "9f2e250993c6206fac643824e05e5a0d7d3e0895d9e09a5ce4b12bc2610afc11",
+  "legacy/desmume_libretro.js": "9cec6c078b3ecbb5f4c8fd4d0d26acaab3fb5b6037f77515eb62572127ce070a",
+  "legacy/desmume_libretro.wasm": "95d9059e0c5a6e6d4fbb9581ec71a6e11cc66cc32ec22100946e111f5259256f",
+  "legacy/core.json": "5361190d6109ff06ae635a591106fb17d4c42d6cc61cf96750eef25f1c0999b1",
+  "legacy/build.json": "27d8d02b31afc26c5beeb9dd6a8603b1b2d05c447fef13288e12ef2066090996",
+  "legacy/license.txt": "9f2e250993c6206fac643824e05e5a0d7d3e0895d9e09a5ce4b12bc2610afc11"
+}
+Engine state identity base desmume-own-dfb29e35df5de7fcea6bfd3f8fb5ef47114d04cd43f1218e5f8bd8e31d82bcf5 (actual selected core filename appended)

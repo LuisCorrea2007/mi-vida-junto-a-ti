@@ -1,9 +1,10 @@
 import { validatePushEndpoint, expiredPushStatus } from "@/lib/push-safety";
+import type { PushKind } from "@/lib/notification-privacy";
 
 /** Envío de avisos al celular (solo en el servidor). */
 export async function sendPushTo(
   toUserId: string,
-  payload: { title: string; message?: string | null | undefined; link?: string | null | undefined },
+  payload: { kind: PushKind },
 ): Promise<{ sent: number }> {
   const privateKey = process.env["VAPID_PRIVATE_KEY"];
   const publicKey = process.env["VAPID_PUBLIC_KEY"];
@@ -19,9 +20,8 @@ export async function sendPushTo(
   const { buildPushPayload } = await import("@block65/webcrypto-web-push");
   const vapid = { subject: "mailto:hola@espacionuestro.app", publicKey, privateKey };
   const body = JSON.stringify({
-    title: payload.title,
-    body: payload.message ?? "",
-    link: payload.link ?? "/panel",
+    recipient: toUserId,
+    kind: payload.kind,
   });
 
   let sent = 0;

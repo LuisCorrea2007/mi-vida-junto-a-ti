@@ -8,6 +8,7 @@ import {
   Download,
   Heart,
   Images,
+  CalendarDays,
   MessageCircle,
   Pause,
   Play,
@@ -21,10 +22,14 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useNearViewport } from "@/hooks/use-near-viewport";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useProfiles } from "@/hooks/use-profiles";
 import { notifyPartner } from "@/lib/notify";
-import { compressImage, imageSize, uploadMedia, useSignedUrl, validateImage } from "@/lib/media";
+import { uploadMedia, useSignedUrl } from "@/lib/media";
+import { groupMonths, memoryDateKey, monthLabel, photoDate } from "@/lib/memory-tools";
+import { localDateKey } from "@/lib/flow";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,25 +77,29 @@ type Photo = {
   album_id: string | null;
   user_id: string;
   created_at: string;
+  taken_at: string | null;
 };
 
 function Tile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
-  const { data: url } = useSignedUrl(photo.file_path);
+  const { ref, near } = useNearViewport<HTMLButtonElement>();
+  const { data: url } = useSignedUrl(near ? photo.file_path : null);
   return (
     <button
+      ref={ref}
       onClick={onOpen}
       aria-label={photo.caption ? `Abrir foto: ${photo.caption}` : "Abrir recuerdo compartido"}
-      className="memory-tile group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
+      className="memory-tile memory-tile-stable group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
     >
       {url ? (
         <img
           src={url}
           alt={photo.caption ?? "Recuerdo compartido"}
           loading="lazy"
-          className="w-full object-cover transition-transform duration-300 group-hover:scale-[1.025]"
+          decoding="async"
+          className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.025]"
         />
       ) : (
-        <Skeleton className="h-52 w-full" />
+        <div aria-hidden="true" className="size-full rounded-xl bg-primary/10" />
       )}
       {url && photo.caption && (
         <span aria-hidden="true" className="photo-caption">
@@ -279,6 +288,7 @@ function Lightbox({
   onFavorite,
   onDelete,
   onSaveCaption,
+  onSaveDate,
   onMoveAlbum,
   canDelete,
   busy,
@@ -292,6 +302,7 @@ function Lightbox({
   onFavorite: () => void;
   onDelete: () => Promise<boolean>;
   onSaveCaption: (text: string) => Promise<boolean>;
+  onSaveDate: (date: string | null) => Promise<boolean>;
   onMoveAlbum: (albumId: string | null) => void;
   canDelete: boolean;
   busy: boolean;
@@ -301,6 +312,7 @@ function Lightbox({
   const [showPanel, setShowPanel] = useState(true);
   const [editing, setEditing] = useState(false);
   const [caption, setCaption] = useState(photo.caption ?? "");
+  const [captureDate, setCaptureDate] = useState(photo.taken_at ? (photoDate(photo) ?? "") : "");
   const [slideshow, setSlideshow] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -308,6 +320,9 @@ function Lightbox({
     setCaption(photo.caption ?? "");
     setEditing(false);
   }, [photo.id, photo.caption]);
+  useEffect(() => {
+    setCaptureDate(photo.taken_at ? (photoDate(photo) ?? "") : "");
+  }, [photo.id, photo.taken_at]);
 
   useEffect(() => {
     if (!slideshow) return;
@@ -450,12 +465,38 @@ function Lightbox({
             )}
             <p className="text-[11px] text-muted-foreground">
               {index + 1} de {photos.length} ·{" "}
-              {new Date(photo.created_at).toLocaleDateString("es", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
+              {photoDate(photo)?.split("-").reverse().join("/") ?? "Fecha desconocida"}
             </p>
+            {canDelete && (
+              <div className="space-y-1">
+                <Label htmlFor="photo-memory-date">Fecha del recuerdo</Label>
+                <Input
+                  id="photo-memory-date"
+                  type="date"
+                  className="w-full min-w-0"
+                  value={captureDate}
+                  max={localDateKey(new Date())}
+                  onChange={(e) => setCaptureDate(e.target.value)}
+                  disabled={busy}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Si la dejas vacía se usa la fecha de subida.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    busy || captureDate === (photo.taken_at ? (photoDate(photo) ?? "") : "")
+                  }
+                  onClick={async () => {
+                    setSlideshow(false);
+                    await onSaveDate(captureDate || null);
+                  }}
+                >
+                  Guardar fecha
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
@@ -592,6 +633,9 @@ function GalleryPage() {
   useRealtime("photos", "albums");
   const fileRef = useRef<HTMLInputElement>(null);
   const [album, setAlbum] = useState("todos");
+  const [smartMonth, setSmartMonth] = useState("todos");
+  const [renderCount, setRenderCount] = useState(100);
+  const [optimize, setOptimize] = useState(true);
   const [onlyFav, setOnlyFav] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
@@ -620,35 +664,84 @@ function GalleryPage() {
     isError,
     refetch,
   } = useQuery({
-    queryKey: ["photos"],
+    queryKey: ["photos", "gallery-v3", user?.id],
+    enabled: !!user,
+    staleTime: 0,
     refetchOnMount: "always",
-    queryFn: async (): Promise<Photo[]> => {
-      const { data, error } = await supabase
-        .from("photos")
-        .select("id, file_path, caption, is_favorite, album_id, user_id, created_at")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data ?? [];
+    queryFn: async ({ signal }): Promise<Photo[]> => {
+      // Fetch metadata in bounded pages. Signing is still deferred to viewport tiles.
+      const result: Photo[] = [];
+      const ids = new Set<string>();
+      const page = 500;
+      for (let start = 0; start < 5000; start += page) {
+        const { data, error } = await supabase
+          .from("photos")
+          .select("id, file_path, caption, is_favorite, album_id, user_id, created_at, taken_at")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(start, start + page - 1)
+          .abortSignal(signal);
+        if (error) throw error;
+        const rows = data ?? [];
+        let added = 0;
+        for (const row of rows)
+          if (!ids.has(row.id)) {
+            ids.add(row.id);
+            result.push(row);
+            added++;
+          }
+        if (rows.length < page || !added) break;
+      }
+      return result;
     },
   });
 
+  // A notification may reference a photo newer than the cached gallery or outside the
+  // bounded gallery list. Always verify the exact ID under current RLS.
+  const validPhotoId = !!foto && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(foto);
+  const direct = useQuery({
+    queryKey: ["photos", "direct", user?.id, foto],
+    enabled: !!user && validPhotoId,
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+    queryFn: async ({ signal }): Promise<Photo | null> => {
+      const { data, error } = await supabase
+        .from("photos")
+        .select("id, file_path, caption, is_favorite, album_id, user_id, created_at, taken_at")
+        .eq("id", foto!)
+        .abortSignal(signal)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const allPhotos = useMemo(() => {
+    if (!foto || !direct.data || direct.isError) return photos ?? [];
+    return [direct.data, ...(photos ?? []).filter((p) => p.id !== direct.data?.id)];
+  }, [photos, foto, direct.data, direct.isError]);
   const term = query.trim().toLowerCase();
+  const months = useMemo(() => groupMonths(allPhotos), [allPhotos]);
   const visible = useMemo(
     () =>
-      (photos ?? [])
+      allPhotos
         .filter(
           (p) =>
             (album === "todos" || p.album_id === album) &&
+            (smartMonth === "todos" || photoDate(p)?.slice(0, 7) === smartMonth) &&
             (!onlyFav || p.is_favorite) &&
             (!term || (p.caption ?? "").toLowerCase().includes(term)),
         )
         .sort((a, b) =>
           order === "antiguas"
-            ? a.created_at.localeCompare(b.created_at)
-            : b.created_at.localeCompare(a.created_at),
+            ? (photoDate(a) ?? a.created_at).localeCompare(photoDate(b) ?? b.created_at) ||
+              a.created_at.localeCompare(b.created_at)
+            : (photoDate(b) ?? b.created_at).localeCompare(photoDate(a) ?? a.created_at) ||
+              b.created_at.localeCompare(a.created_at),
         ),
-    [photos, album, onlyFav, term, order],
+    [allPhotos, album, smartMonth, onlyFav, term, order],
   );
+  useEffect(() => setRenderCount(100), [album, smartMonth, onlyFav, term, order]);
   const selectedIndex = photoIndex(visible, lightbox);
   const selectedPhoto = visible[selectedIndex];
   const movePhoto = useCallback(
@@ -667,18 +760,44 @@ function GalleryPage() {
     requestAnimationFrame(() => lastTile.current?.focus());
   }, []);
 
-  // Abre directamente la foto que viene en un aviso (/galeria?foto=…).
+  // Abre el enlace sólo después de que una lectura nueva del servidor autorice el ID.
   useEffect(() => {
-    if (!foto || !photos || openedDeepLink.current === foto) return;
+    if (!foto) {
+      openedDeepLink.current = null;
+      return;
+    }
+    if (!user || openedDeepLink.current === `${user.id}:${foto}`) return;
+    if (validPhotoId && (!direct.isFetchedAfterMount || direct.isFetching)) return;
+    openedDeepLink.current = `${user.id}:${foto}`;
+    if (!validPhotoId || direct.isError || !direct.data) {
+      toast.error("La foto no está disponible o ya no tienes acceso.");
+      return;
+    }
     setAlbum("todos");
+    setSmartMonth("todos");
     setOnlyFav(false);
     setQuery("");
-    if (photos.some((p) => p.id === foto)) {
-      openedDeepLink.current = foto;
-      setLightbox(foto);
-    }
-  }, [foto, photos]);
+    setLightbox(foto);
+  }, [
+    foto,
+    user,
+    validPhotoId,
+    direct.isFetchedAfterMount,
+    direct.isFetching,
+    direct.isError,
+    direct.data,
+  ]);
 
+  useEffect(() => {
+    if (
+      foto === lightbox &&
+      direct.isFetchedAfterMount &&
+      !direct.isFetching &&
+      (direct.isError || !direct.data)
+    ) {
+      setLightbox(null);
+    }
+  }, [foto, lightbox, direct.isFetchedAfterMount, direct.isFetching, direct.isError, direct.data]);
   async function saveCaption(p: Photo, text: string) {
     if (busy || p.user_id !== user?.id) return false;
     setBusy(true);
@@ -693,6 +812,34 @@ function GalleryPage() {
       return true;
     } catch {
       toast.error("No se pudo guardar la descripción");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDate(p: Photo, date: string | null) {
+    if (busy || p.user_id !== user?.id) return false;
+    if (date && (!memoryDateKey(date) || date > localDateKey(new Date()))) {
+      toast.error("Elige una fecha válida que no sea futura.");
+      return false;
+    }
+    setBusy(true);
+    try {
+      const { data, error } = await supabase
+        .from("photos")
+        .update({ taken_at: date })
+        .eq("id", p.id)
+        .eq("user_id", user.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw new Error("No se pudo guardar la fecha");
+      setSmartMonth("todos");
+      await qc.invalidateQueries({ queryKey: ["photos"] });
+      toast.success("Fecha del recuerdo guardada");
+      return true;
+    } catch {
+      toast.error("No se pudo guardar la fecha");
       return false;
     } finally {
       setBusy(false);
@@ -716,40 +863,55 @@ function GalleryPage() {
 
   async function handleFiles(files: FileList | null) {
     if (!files?.length || !user || uploading) return;
+    if (files.length > 30) {
+      toast.error("Sube hasta 30 fotos a la vez.");
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    const originalUserId = user.id;
+    const selectedAlbum = album === "todos" ? null : album;
     setUploading(true);
     setUploadProgress({ done: 0, total: files.length });
     let ok = 0;
-    for (const file of Array.from(files)) {
-      const invalid = validateImage(file);
-      if (invalid) {
-        toast.error(`${file.name}: ${invalid}`);
-        setUploadProgress((v) => ({ ...v, done: v.done + 1 }));
-        continue;
+    try {
+      const { preparePhoto } = await import("@/lib/memory-browser");
+      for (const file of Array.from(files)) {
+        try {
+          const checkSession = async () => {
+            const { data } = await supabase.auth.getSession();
+            if (data.session?.user.id !== originalUserId)
+              throw new DOMException("La sesión ha cambiado.", "AbortError");
+          };
+          await checkSession();
+          const { blob, ext, width, height } = await preparePhoto(file, optimize);
+          await checkSession();
+          const path = await uploadMedia("photos", originalUserId, blob, ext);
+          await checkSession();
+          const { error } = await supabase.from("photos").insert({
+            user_id: originalUserId,
+            file_path: path,
+            album_id: selectedAlbum,
+            width,
+            height,
+            file_size: blob.size,
+          });
+          if (error) throw error;
+          ok++;
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+          toast.error(
+            `${file.name}: ${error instanceof Error ? error.message : "No se pudo subir la foto"}`,
+          );
+        } finally {
+          setUploadProgress((v) => ({ ...v, done: v.done + 1 }));
+        }
       }
-      try {
-        const size = await imageSize(file);
-        const blob = await compressImage(file);
-        const ext = blob.type === "image/webp" ? "webp" : file.name.split(".").pop() || "jpg";
-        const path = await uploadMedia("photos", user.id, blob, ext);
-        const { error } = await supabase.from("photos").insert({
-          user_id: user.id,
-          file_path: path,
-          album_id: album === "todos" ? null : album,
-          width: size?.width ?? null,
-          height: size?.height ?? null,
-          file_size: blob.size,
-        });
-        if (error) throw error;
-        ok++;
-      } catch {
-        toast.error(`No pudimos subir ${file.name}`);
-      } finally {
-        setUploadProgress((v) => ({ ...v, done: v.done + 1 }));
-      }
+    } finally {
+      setUploading(false);
     }
-    setUploading(false);
     if (fileRef.current) fileRef.current.value = "";
     if (ok) {
+      setSmartMonth("todos");
       toast.success(`${ok} ${ok === 1 ? "foto subida" : "fotos subidas"}`);
       qc.invalidateQueries({ queryKey: ["photos"] });
     }
@@ -845,7 +1007,7 @@ function GalleryPage() {
           <input
             ref={fileRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
             multiple
             className="hidden"
             onChange={(e) => handleFiles(e.target.files)}
@@ -853,6 +1015,87 @@ function GalleryPage() {
         </div>
       </header>
 
+      <div className="surface min-w-0 space-y-3 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+              <CalendarDays className="size-5 text-primary" aria-hidden="true" /> Álbumes
+              inteligentes
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Agrupados por fecha del recuerdo. No cambian tus álbumes manuales.
+            </p>
+          </div>
+          <Link
+            to="/recuerdos"
+            className="flex min-h-11 items-center rounded-full border bg-card/50 px-3 text-sm text-primary"
+          >
+            Línea de tiempo
+          </Link>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={smartMonth === "todos" ? "default" : "outline"}
+            size="sm"
+            className="min-h-11"
+            aria-pressed={smartMonth === "todos"}
+            onClick={() => setSmartMonth("todos")}
+          >
+            Todos los meses
+          </Button>
+          {months.slice(0, 3).map(({ month, count }) => (
+            <Button
+              key={month}
+              className="min-h-11 max-w-full whitespace-normal"
+              variant={smartMonth === month ? "default" : "outline"}
+              size="sm"
+              aria-pressed={smartMonth === month}
+              onClick={() => setSmartMonth(month)}
+            >
+              {monthLabel(month)} · {count}
+            </Button>
+          ))}
+        </div>
+        {months.length > 3 && (
+          <div className="space-y-1">
+            <Label htmlFor="gallery-smart-month">Elegir otro mes</Label>
+            <select
+              id="gallery-smart-month"
+              className="min-h-11 w-full max-w-sm rounded-xl border bg-background px-3 text-sm"
+              value={smartMonth}
+              onChange={(e) => setSmartMonth(e.target.value)}
+            >
+              <option value="todos">Todos los meses</option>
+              {months.map(({ month, count }) => (
+                <option key={month} value={month}>
+                  {monthLabel(month)} · {count}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <label className="flex min-w-0 items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 shrink-0 accent-primary"
+            checked={optimize}
+            disabled={uploading}
+            onChange={(e) => setOptimize(e.target.checked)}
+          />
+          <span>
+            <strong>Optimizar JPEG nuevos en este dispositivo</strong>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              JPEG hasta 2000 px, sin metadatos. Desmarca para conservar el original. Otros formatos
+              no se modifican.
+            </span>
+          </span>
+        </label>
+        {(photos?.length ?? 0) >= 5000 && (
+          <p className="text-xs text-muted-foreground">
+            Se muestran los 5000 registros más recientes; no se ha eliminado ninguna foto anterior.
+          </p>
+        )}
+      </div>
       {uploading && (
         <div role="status" className="surface p-3 flow-reveal">
           <p className="text-sm">
@@ -938,22 +1181,23 @@ function GalleryPage() {
         <div className="surface flex flex-col items-center gap-3 p-14 text-center">
           <Images className="size-8 text-primary" />
           <p className="font-display text-xl">
-            {query || onlyFav || album !== "todos"
+            {query || onlyFav || album !== "todos" || smartMonth !== "todos"
               ? "No hay fotos con estos filtros"
               : "Sin fotos todavía"}
           </p>
           <p className="text-sm text-muted-foreground">
-            {query || onlyFav || album !== "todos"
+            {query || onlyFav || album !== "todos" || smartMonth !== "todos"
               ? "Prueba otro álbum, descripción o quita favoritos."
               : "Suban esa foto que siempre se mandan por chat."}
           </p>
-          {query || onlyFav || album !== "todos" ? (
+          {query || onlyFav || album !== "todos" || smartMonth !== "todos" ? (
             <Button
               variant="outline"
               onClick={() => {
                 setQuery("");
                 setOnlyFav(false);
                 setAlbum("todos");
+                setSmartMonth("todos");
               }}
             >
               Ver todas las fotos
@@ -965,17 +1209,28 @@ function GalleryPage() {
           )}
         </div>
       ) : (
-        <div className="columns-2 gap-3 sm:columns-3 lg:columns-4">
-          {visible.map((p) => (
-            <Tile
-              key={p.id}
-              photo={p}
-              onOpen={() => {
-                lastTile.current = document.activeElement as HTMLElement;
-                setLightbox(p.id);
-              }}
-            />
-          ))}
+        <div className="space-y-3">
+          <div className="columns-2 gap-3 sm:columns-3 lg:columns-4">
+            {visible.slice(0, renderCount).map((p) => (
+              <Tile
+                key={p.id}
+                photo={p}
+                onOpen={() => {
+                  lastTile.current = document.activeElement as HTMLElement;
+                  setLightbox(p.id);
+                }}
+              />
+            ))}
+          </div>
+          {visible.length > renderCount && (
+            <Button
+              variant="outline"
+              className="w-full min-h-11"
+              onClick={() => setRenderCount((v) => v + 100)}
+            >
+              Mostrar más fotos ({Math.min(renderCount, visible.length)} de {visible.length})
+            </Button>
+          )}
         </div>
       )}
 
@@ -986,6 +1241,7 @@ function GalleryPage() {
           userId={user.id}
           albums={albums ?? []}
           onSaveCaption={(t) => saveCaption(selectedPhoto, t)}
+          onSaveDate={(d) => saveDate(selectedPhoto, d)}
           onMoveAlbum={(a) => void moveToAlbum(selectedPhoto, a)}
           onClose={closePhoto}
           onMove={movePhoto}

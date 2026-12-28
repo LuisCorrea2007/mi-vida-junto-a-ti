@@ -39,9 +39,15 @@ const nameSchema = z.string().trim().min(1, "Escribe un nombre").max(60);
 /** Cuentas recordadas en este dispositivo (solo correo y nombre, nunca la contraseña). */
 type SavedAccount = { email: string; name: string; provider: "password" | "google" };
 const SAVED_KEY = "ne-saved-accounts";
+const SAVED_CONSENT_KEY = "ne-saved-accounts-optin-v1";
+const GOOGLE_REMEMBER_KEY = "ne-remember-google-pending";
 
 function readSaved(): SavedAccount[] {
   try {
+    if (window.localStorage.getItem(SAVED_CONSENT_KEY) !== "1") {
+      window.localStorage.removeItem(SAVED_KEY);
+      return [];
+    }
     const raw = window.localStorage.getItem(SAVED_KEY);
     const list = raw ? (JSON.parse(raw) as SavedAccount[]) : [];
     return Array.isArray(list)
@@ -63,8 +69,13 @@ function readSaved(): SavedAccount[] {
 }
 
 function rememberAccount(acc: SavedAccount) {
-  const list = readSaved().filter((a) => a.email !== acc.email);
-  window.localStorage.setItem(SAVED_KEY, JSON.stringify([acc, ...list].slice(0, 4)));
+  try {
+    const list = readSaved().filter((a) => a.email !== acc.email);
+    window.localStorage.setItem(SAVED_CONSENT_KEY, "1");
+    window.localStorage.setItem(SAVED_KEY, JSON.stringify([acc, ...list].slice(0, 4)));
+  } catch {
+    /* persistence is optional */
+  }
 }
 
 function forgetAccount(email: string) {
@@ -77,6 +88,8 @@ function forgetAccount(email: string) {
 function AuthPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [saved, setSaved] = useState<SavedAccount[]>([]);
   const [picked, setPicked] = useState<SavedAccount | null>(null);
   const { mode: initialMode } = Route.useSearch();
@@ -102,6 +115,7 @@ function AuthPage() {
 
   useEffect(() => {
     let active = true;
+    setHydrated(true);
     setSaved(readSaved());
     // Keep the callback on /auth until the SDK verifies the recovery session.
     // The URL only signals intent; the trusted event enables the password form.
@@ -127,7 +141,22 @@ function AuthPage() {
         clearRecovery();
         setRecoveryState("normal");
       }
-      if (event === "SIGNED_IN" && session?.user.email && !recoveryIntent.current) {
+      let pendingGoogle = false;
+      if (event === "SIGNED_IN") {
+        try {
+          pendingGoogle = sessionStorage.getItem(GOOGLE_REMEMBER_KEY) === "1";
+          sessionStorage.removeItem(GOOGLE_REMEMBER_KEY);
+        } catch {
+          /* optional */
+        }
+      }
+      if (
+        event === "SIGNED_IN" &&
+        pendingGoogle &&
+        session?.user.email &&
+        session.user.app_metadata["provider"] === "google" &&
+        !recoveryIntent.current
+      ) {
         const meta = session.user.user_metadata as { name?: string; full_name?: string };
         rememberAccount({
           email: session.user.email,
@@ -238,11 +267,12 @@ function AuthPage() {
         return;
       }
       const meta = data.user.user_metadata as { name?: string };
-      rememberAccount({
-        email: email.data,
-        name: meta.name ?? email.data.split("@")[0]!,
-        provider: "password",
-      });
+      if (remember)
+        rememberAccount({
+          email: email.data,
+          name: meta.name ?? email.data.split("@")[0]!,
+          provider: "password",
+        });
       clearRecovery();
       void navigate({ to: "/panel", replace: true });
     } catch {
@@ -283,6 +313,7 @@ function AuthPage() {
         return;
       }
       if (data.session) {
+        if (remember) rememberAccount({ email: email.data, name: name.data, provider: "password" });
         toast.success("Cuenta creada");
         void navigate({ to: "/panel", replace: true });
       } else {
@@ -299,10 +330,21 @@ function AuthPage() {
 
   async function google() {
     setLoading(true);
+    try {
+      if (remember) sessionStorage.setItem(GOOGLE_REMEMBER_KEY, "1");
+      else sessionStorage.removeItem(GOOGLE_REMEMBER_KEY);
+    } catch {
+      /* optional */
+    }
     const result = await lovable.auth.signInWithOAuth("google", {
       redirect_uri: window.location.origin,
     });
     if (result.error) {
+      try {
+        sessionStorage.removeItem(GOOGLE_REMEMBER_KEY);
+      } catch {
+        /* optional */
+      }
       setLoading(false);
       toast.error("No pudimos conectar con Google");
       return;
@@ -392,7 +434,7 @@ function AuthPage() {
             </p>
           </div>
           {recoveryState === "verified" ? (
-            <form onSubmit={finishRecovery} className="entry-form">
+            <form method="post" onSubmit={finishRecovery} className="entry-form">
               <div className="space-y-2">
                 <Label htmlFor="re-new">Nueva contraseña</Label>
                 <PasswordField id="re-new" autoComplete="new-password" minLength={8} required />
@@ -407,7 +449,11 @@ function AuthPage() {
                   required
                 />
               </div>
-              <Button type="submit" className="entry-primary w-full" disabled={loading}>
+              <Button
+                type="submit"
+                className="entry-primary w-full"
+                disabled={!hydrated || loading}
+              >
                 {loading && <Loader2 className="size-4 animate-spin" />} Actualizar contraseña
               </Button>
             </form>
@@ -421,7 +467,7 @@ function AuthPage() {
               </Button>
             </div>
           ) : showReset ? (
-            <form onSubmit={reset} className="entry-form">
+            <form method="post" onSubmit={reset} className="entry-form">
               <div className="space-y-2">
                 <Label htmlFor="reset-email">Correo de tu cuenta</Label>
                 <Input
@@ -434,7 +480,11 @@ function AuthPage() {
                   required
                 />
               </div>
-              <Button type="submit" className="entry-primary w-full" disabled={loading}>
+              <Button
+                type="submit"
+                className="entry-primary w-full"
+                disabled={!hydrated || loading}
+              >
                 {loading ? <Loader2 className="size-4 animate-spin" /> : <Mail size={18} />} Enviar
                 enlace
               </Button>
@@ -446,7 +496,7 @@ function AuthPage() {
                   clearRecovery();
                   recoveryIntent.current = false;
                 }}
-                disabled={loading}
+                disabled={!hydrated || loading}
               >
                 Volver a entrar
               </button>
@@ -454,6 +504,7 @@ function AuthPage() {
           ) : saved.length > 0 && !showAll ? (
             picked ? (
               <form
+                method="post"
                 className="entry-form"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -472,7 +523,11 @@ function AuthPage() {
                   <Label htmlFor="pk-pass">Contraseña</Label>
                   <PasswordField id="pk-pass" autoComplete="current-password" autoFocus required />
                 </div>
-                <Button type="submit" className="w-full entry-primary" disabled={loading}>
+                <Button
+                  type="submit"
+                  className="w-full entry-primary"
+                  disabled={!hydrated || loading}
+                >
                   {loading && <Loader2 className="size-4 animate-spin" />} Entrar{" "}
                   <ArrowRight size={18} />
                 </Button>
@@ -480,7 +535,7 @@ function AuthPage() {
                   type="button"
                   className="entry-text-button"
                   onClick={() => setPicked(null)}
-                  disabled={loading}
+                  disabled={!hydrated || loading}
                 >
                   Elegir otra cuenta
                 </button>
@@ -493,7 +548,7 @@ function AuthPage() {
                     <button
                       type="button"
                       className="entry-account-button"
-                      disabled={loading}
+                      disabled={!hydrated || loading}
                       onClick={() => (acc.provider === "google" ? void google() : setPicked(acc))}
                     >
                       <span className="entry-avatar">{acc.name.charAt(0).toUpperCase()}</span>
@@ -514,7 +569,7 @@ function AuthPage() {
                         forgetAccount(acc.email);
                         setSaved(readSaved());
                       }}
-                      disabled={loading}
+                      disabled={!hydrated || loading}
                     >
                       <X size={17} />
                     </Button>
@@ -541,15 +596,15 @@ function AuthPage() {
                 }}
               >
                 <TabsList className="entry-tabs grid w-full grid-cols-2" aria-label="Acceso">
-                  <TabsTrigger value="login" disabled={loading}>
+                  <TabsTrigger value="login" disabled={!hydrated || loading}>
                     Entrar
                   </TabsTrigger>
-                  <TabsTrigger value="signup" disabled={loading}>
+                  <TabsTrigger value="signup" disabled={!hydrated || loading}>
                     Crear cuenta
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value="login" className="entry-tab-panel">
-                  <form onSubmit={signIn} className="entry-form">
+                  <form method="post" onSubmit={signIn} className="entry-form">
                     <div className="space-y-2">
                       <Label htmlFor="li-email">Correo</Label>
                       <Input
@@ -567,7 +622,7 @@ function AuthPage() {
                         <button
                           type="button"
                           className="entry-text-button entry-forgot"
-                          disabled={loading}
+                          disabled={!hydrated || loading}
                           onClick={() => {
                             setResetEmail("");
                             setShowReset(true);
@@ -578,14 +633,18 @@ function AuthPage() {
                       </div>
                       <PasswordField id="li-pass" autoComplete="current-password" required />
                     </div>
-                    <Button type="submit" className="w-full entry-primary" disabled={loading}>
+                    <Button
+                      type="submit"
+                      className="w-full entry-primary"
+                      disabled={!hydrated || loading}
+                    >
                       {loading && <Loader2 className="size-4 animate-spin" />} Entrar{" "}
                       <ArrowRight size={18} />
                     </Button>
                   </form>
                 </TabsContent>
                 <TabsContent value="signup" className="entry-tab-panel">
-                  <form onSubmit={signUp} className="entry-form">
+                  <form method="post" onSubmit={signUp} className="entry-form">
                     <div className="space-y-2">
                       <Label htmlFor="su-name">¿Cómo te llamamos?</Label>
                       <Input
@@ -618,13 +677,32 @@ function AuthPage() {
                       />
                       <p className="entry-field-hint">Mínimo 8 caracteres.</p>
                     </div>
-                    <Button type="submit" className="w-full entry-primary" disabled={loading}>
+                    <Button
+                      type="submit"
+                      className="w-full entry-primary"
+                      disabled={!hydrated || loading}
+                    >
                       {loading && <Loader2 className="size-4 animate-spin" />} Crear cuenta{" "}
                       <ArrowRight size={18} />
                     </Button>
                   </form>
                 </TabsContent>
               </Tabs>
+              <label className="mt-3 flex min-w-0 items-start gap-3 rounded-xl border border-border/60 p-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  disabled={!hydrated || loading}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="mt-1 size-4 shrink-0"
+                />
+                <span>
+                  Recordar mi nombre y correo en este navegador{" "}
+                  <small className="block text-muted-foreground">
+                    Solo para dispositivos personales. Nunca guardamos tu contraseña aquí.
+                  </small>
+                </span>
+              </label>
               <div className="entry-divider">
                 <span />o continuar con
                 <span />
@@ -633,7 +711,7 @@ function AuthPage() {
                 variant="outline"
                 className="entry-google w-full"
                 onClick={google}
-                disabled={loading}
+                disabled={!hydrated || loading}
               >
                 <span className="entry-google-letter" aria-hidden="true">
                   G

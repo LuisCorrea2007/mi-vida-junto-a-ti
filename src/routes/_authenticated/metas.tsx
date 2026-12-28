@@ -24,6 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { sortGoals } from "@/lib/plans";
 import { positiveNumber } from "@/lib/lumen";
 
 export const Route = createFileRoute("/_authenticated/metas")({
@@ -53,6 +54,7 @@ type Goal = {
   deadline: string | null;
   is_completed: boolean;
   created_at: string;
+  updated_at: string;
 };
 type Contribution = {
   id: string;
@@ -88,6 +90,7 @@ function MetasPage() {
   const [target, setTarget] = useState("");
   const [deadline, setDeadline] = useState("");
   const [search, setSearch] = useState("");
+  const [order, setOrder] = useState<"deadline" | "recent">("deadline");
   const [tab, setTab] = useState<"activas" | "cumplidas">("activas");
   const [amounts, setAmounts] = useState<Record<string, string>>({});
 
@@ -102,7 +105,7 @@ function MetasPage() {
       const { data, error } = await supabase
         .from("couple_goals")
         .select(
-          "id, user_id, title, description, emoji, target_amount, deadline, is_completed, created_at",
+          "id, user_id, title, description, emoji, target_amount, deadline, is_completed, created_at, updated_at",
         )
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -122,10 +125,17 @@ function MetasPage() {
     },
   });
 
-  const savedOf = (id: string) =>
-    contributions
-      .filter((c) => c.goal_id === id)
-      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+  const byGoal = useMemo(() => {
+    const grouped = new Map<string, { total: number; items: Contribution[] }>();
+    for (const c of contributions) {
+      const item = grouped.get(c.goal_id) ?? { total: 0, items: [] };
+      item.total += Number(c.amount || 0);
+      if (item.items.length < 4) item.items.push(c);
+      grouped.set(c.goal_id, item);
+    }
+    return grouped;
+  }, [contributions]);
+  const savedOf = (id: string) => byGoal.get(id)?.total ?? 0;
   const nameOf = (id: string) =>
     id === user?.id ? "Tú" : (profiles?.find((p) => p.id === id)?.name ?? "Tu pareja");
 
@@ -164,10 +174,11 @@ function MetasPage() {
           .from("couple_goals")
           .update(payload)
           .eq("id", editing.id)
-          .eq("user_id", user.id)
+          .eq("updated_at", editing.updated_at)
           .select("id")
           .maybeSingle();
-        if (error || !data) throw Error("No se pudo editar la meta");
+        if (error || !data)
+          throw Error("La meta cambió o no se pudo guardar. Abre la edición de nuevo.");
         return "edited";
       }
       const { error } = await supabase
@@ -192,7 +203,10 @@ function MetasPage() {
       toast.success(result === "edited" ? "Meta actualizada" : "Meta guardada");
       qc.invalidateQueries({ queryKey: ["couple_goals"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_goals"] });
+    },
   });
 
   const addMoney = useMutation({
@@ -228,45 +242,66 @@ function MetasPage() {
       } else toast.success("Cada moneda que guardamos es un mañana juntos");
       qc.invalidateQueries({ queryKey: ["goal_contributions"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_goals"] });
+    },
   });
 
   const toggleDone = useMutation({
     mutationFn: async (goal: Goal) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("couple_goals")
         .update({ is_completed: !goal.is_completed })
-        .eq("id", goal.id);
-      if (error) throw error;
+        .eq("id", goal.id)
+        .eq("updated_at", goal.updated_at)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw Error("La meta cambió. Actualiza la lista.");
     },
     onSuccess: () => {
       burst(16);
       qc.invalidateQueries({ queryKey: ["couple_goals"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_goals"] });
+    },
   });
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("couple_goals").delete().eq("id", id);
-      if (error) throw error;
+      const { data, error } = await supabase
+        .from("couple_goals")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", user!.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw error || new Error("Meta no encontrada");
     },
     onSuccess: () => {
       toast.success("Meta borrada");
       qc.invalidateQueries({ queryKey: ["couple_goals"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      void qc.invalidateQueries({ queryKey: ["couple_goals"] });
+    },
   });
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return goals.filter((g) => {
-      if (tab === "activas" && g.is_completed) return false;
-      if (tab === "cumplidas" && !g.is_completed) return false;
-      if (!q) return true;
-      return `${g.title} ${g.description ?? ""}`.toLowerCase().includes(q);
-    });
-  }, [goals, search, tab]);
+    return sortGoals(
+      goals.filter((g) => {
+        if (tab === "activas" && g.is_completed) return false;
+        if (tab === "cumplidas" && !g.is_completed) return false;
+        if (!q) return true;
+        return `${g.title} ${g.description ?? ""}`.toLowerCase().includes(q);
+      }),
+      order,
+    );
+  }, [goals, search, tab, order]);
 
   const totalSaved = contributions.reduce((sum, c) => sum + Number(c.amount || 0), 0);
 
@@ -378,7 +413,22 @@ function MetasPage() {
         </Dialog>
       </section>
 
-      <section className="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <section className="surface flex flex-col gap-3 p-4">
+        <p className="text-xs text-muted-foreground">
+          Los dos pueden editar y completar una meta. Solo el creador puede borrarla.
+        </p>
+        <div className="space-y-1">
+          <Label htmlFor="goal-sort">Ordenar metas</Label>
+          <select
+            id="goal-sort"
+            className="w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+            value={order}
+            onChange={(e) => setOrder(e.target.value as typeof order)}
+          >
+            <option value="deadline">Fecha límite</option>
+            <option value="recent">Más recientes</option>
+          </select>
+        </div>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -430,7 +480,7 @@ function MetasPage() {
               ? Math.min(100, Math.round((saved / Number(g.target_amount)) * 100))
               : null;
             const mine = g.user_id === user?.id;
-            const own = contributions.filter((c) => c.goal_id === g.id).slice(0, 4);
+            const own = byGoal.get(g.id)?.items ?? [];
             return (
               <li
                 key={g.id}
@@ -442,7 +492,7 @@ function MetasPage() {
                     <Glyph name={g.emoji} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-lg font-semibold">{g.title}</p>
+                    <p className="break-words font-display text-lg font-semibold">{g.title}</p>
                     {g.description && (
                       <p className="mt-1 text-sm text-muted-foreground">{g.description}</p>
                     )}
@@ -456,26 +506,29 @@ function MetasPage() {
                         })}`}
                     </p>
                   </div>
-                  {mine && (
-                    <div className="flex gap-1">
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label="Editar meta"
-                        onClick={() => editGoal(g)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
+                  <div className="flex gap-1">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Editar meta"
+                      onClick={() => editGoal(g)}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    {mine && (
                       <button
                         className="text-muted-foreground hover:text-destructive"
                         aria-label="Borrar meta"
                         disabled={remove.isPending}
-                        onClick={() => remove.mutate(g.id)}
+                        onClick={() => {
+                          if (window.confirm("¿Borrar esta meta y sus aportes?"))
+                            remove.mutate(g.id);
+                        }}
                       >
                         <Trash2 className="size-4" />
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
 
                 {g.target_amount ? (
