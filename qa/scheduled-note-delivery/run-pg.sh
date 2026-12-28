@@ -38,3 +38,5 @@ echo "PASS migration preserves legacy fingerprint $before"
 p -f "$suite/cases.sql"
 test "$(fingerprint)" = "$before"
 echo "PASS suite rolls back all fixture changes; legacy exact fingerprint $before"
+# No concurrent sessions in RED. GREEN only, bounded 2x3s waits.
+source "$suite/concurrency.sh"
