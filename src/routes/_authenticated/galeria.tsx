@@ -21,6 +21,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useNearViewport } from "@/hooks/use-near-viewport";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useProfiles } from "@/hooks/use-profiles";
 import { notifyPartner } from "@/lib/notify";
@@ -75,22 +76,25 @@ type Photo = {
 };
 
 function Tile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
-  const { data: url } = useSignedUrl(photo.file_path);
+  const { ref, near } = useNearViewport<HTMLButtonElement>();
+  const { data: url } = useSignedUrl(near ? photo.file_path : null);
   return (
     <button
+      ref={ref}
       onClick={onOpen}
       aria-label={photo.caption ? `Abrir foto: ${photo.caption}` : "Abrir recuerdo compartido"}
-      className="memory-tile group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
+      className="memory-tile memory-tile-stable group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
     >
       {url ? (
         <img
           src={url}
           alt={photo.caption ?? "Recuerdo compartido"}
           loading="lazy"
-          className="w-full object-cover transition-transform duration-300 group-hover:scale-[1.025]"
+          decoding="async"
+          className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.025]"
         />
       ) : (
-        <Skeleton className="h-52 w-full" />
+        <div aria-hidden="true" className="size-full rounded-xl bg-primary/10" />
       )}
       {url && photo.caption && (
         <span aria-hidden="true" className="photo-caption">

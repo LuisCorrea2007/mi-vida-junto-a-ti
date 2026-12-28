@@ -358,7 +358,7 @@ function VideoCard({
     <Card id={`video-${video.id}`} className="scroll-mt-24 overflow-hidden target:ring-2 target:ring-primary">
       <div className="aspect-video bg-black">
         {url && (
-          <video src={url} controls className="h-full w-full" />
+          <video src={url} controls preload="none" playsInline className="h-full w-full" />
         )}
       </div>
       <CardContent className="p-4 space-y-3">
@@ -471,5 +471,6 @@ function useSignedUrl(filePath: string) {
       return data?.signedUrl ?? null;
     },
     enabled: !!filePath,
+    staleTime: 50 * 60 * 1000,
   });
 }

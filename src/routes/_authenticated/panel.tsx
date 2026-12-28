@@ -50,11 +50,20 @@ function useElapsed(since: string | null) {
     const tick = () => {
       if (document.visibilityState === "visible") setNow(Date.now());
     };
-    const id = setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", tick);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const adjust = () => {
+      if (timer !== undefined) clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState === "visible") {
+        tick();
+        timer = setInterval(tick, 1000);
+      }
+    };
+    adjust();
+    document.addEventListener("visibilitychange", adjust);
     return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
+      if (timer !== undefined) clearInterval(timer);
+      document.removeEventListener("visibilitychange", adjust);
     };
   }, []);
   if (!since) return null;
@@ -112,6 +121,7 @@ function PhotoTile({ id, path, caption }: { id: string; path: string; caption: s
           src={url}
           alt={caption ?? "Recuerdo"}
           loading="lazy"
+          decoding="async"
           className="size-full object-cover transition-transform duration-500 hover:scale-105"
         />
       ) : (

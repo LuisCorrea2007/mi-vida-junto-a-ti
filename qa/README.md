@@ -19,3 +19,12 @@ Con el mismo servidor local y las mismas variables sintéticas, ejecutar:
 QA_OUTPUT_DIR=/tmp/nuestro-flow PLAYWRIGHT_MODULE=/ruta/a/playwright node qa/browser-flow.cjs
 ```
 La prueba simula escrituras en memoria y rechazos de notificaciones/guardados; navega por chat, recuerdos, calendario, lista y promesas. No utiliza conexiones reales, fotos personales ni cuentas de producción. La matriz integral sigue comprobando las 41 vistas en escritorio y móvil.
+
+## Brisa: densidad, reflujo, tacto y media
+Con servidor sintético anterior, ejecutar:
+```sh
+QA_OUTPUT_DIR=/tmp/brisa-dpi PLAYWRIGHT_MODULE=/ruta/a/playwright node qa/browser-dpi.cjs
+QA_OUTPUT_DIR=/tmp/brisa-gallery PLAYWRIGHT_MODULE=/ruta/a/playwright node qa/browser-gallery-perf.cjs
+QA_WIDTH=568 QA_HEIGHT=320 QA_DPR=3 QA_OUTPUT_DIR=/tmp/brisa-touch PLAYWRIGHT_MODULE=/ruta/a/playwright node qa/browser-touch.cjs
+```
+La matriz usa anchos CSS de 280–1920 y densidades 1–4; también aumenta el texto al 125%. El caso táctil utiliza un contexto real de Playwright con hasTouch/deviceScaleFactor y verifica ancho y densidad aplicados. Galería de 100 fotos ficticias mide la adquisición inicial de URLs firmadas, luego scroll y apertura de la última foto; no mide una red real.

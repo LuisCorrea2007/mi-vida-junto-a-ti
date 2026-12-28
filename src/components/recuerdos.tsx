@@ -31,6 +31,7 @@ function MemoryThumb({ path }: { path: string }) {
       src={url}
       alt="Recuerdo de un día como hoy"
       loading="lazy"
+      decoding="async"
       className="size-16 shrink-0 rounded-xl object-cover"
     />
   );

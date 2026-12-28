@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { AREAS, familyOf, routeArea, isRouteActive, type Area } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import arcade from "@/assets/arcade-room.jpg";
+import arcade from "@/assets/arcade-room.webp";
 
 const icons = {
   Home,

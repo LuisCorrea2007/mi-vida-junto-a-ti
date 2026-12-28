@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Dices, Flame, Heart, MapPin, Timer, Users, LockKeyhole, LockKeyholeOpen, Check, SkipForward, RotateCcw, Bookmark, Play, Pause, ShieldCheck, ChevronRight, Shuffle, MessageCircle, Sparkles, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import diceCover from '@/assets/love-dice-cover.jpg';
+import diceCover from '@/assets/love-dice-cover.webp';
 import { useAuth } from '@/hooks/use-auth';
 import { useCouple } from '@/hooks/use-couple';
 import { useProfiles } from '@/hooks/use-profiles';
