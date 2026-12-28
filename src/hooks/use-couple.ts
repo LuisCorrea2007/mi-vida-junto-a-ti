@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { obsoleteMemoryScope } from "@/lib/memory-edit";
+import { purgeObsoleteMemoryScope } from "@/lib/memory-edit";
 import { supabase } from "@/integrations/supabase/client";
 
 export type CoupleState = {
@@ -36,10 +36,7 @@ export function useCouple(userId?: string, revalidateOnMount = false) {
   const partnerId = result.data?.partnerId ?? null;
   useEffect(() => {
     if (!fresh || !userId) return;
-    const predicate = (q: { queryKey: readonly unknown[] }) =>
-      obsoleteMemoryScope(q.queryKey, userId, partnerId);
-    void qc.cancelQueries({ predicate });
-    qc.removeQueries({ predicate, type: "inactive" });
+    purgeObsoleteMemoryScope(qc, userId, partnerId);
   }, [fresh, userId, partnerId, qc]);
   return result;
 }

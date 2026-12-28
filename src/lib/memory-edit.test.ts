@@ -99,3 +99,38 @@ test("obsolete memory cache detection removes only former partner scope for this
   ])
     assert.equal(obsoleteMemoryScope(key, "me", key[0] === "photos" ? "current" : null), false);
 });
+
+test("cache purge aborts old in-flight scope and evicts inactive former partner data", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { purgeObsoleteMemoryScope } = await import("./memory-edit");
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const previous = ["notes", { archived: false, userId: "me", partnerId: "former" }] as const;
+  const current = ["notes", { archived: false, userId: "me", partnerId: "current" }] as const;
+  const inflight = ["milestones", "diary", "me", "former"] as const;
+  qc.setQueryData(previous, ["former-data"]);
+  qc.setQueryData(current, ["current-data"]);
+  let aborted = false;
+  const pending = qc
+    .fetchQuery({
+      queryKey: inflight,
+      queryFn: ({ signal }) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              reject(new Error("aborted"));
+            },
+            { once: true },
+          );
+        }),
+    })
+    .catch(() => null);
+  purgeObsoleteMemoryScope(qc, "me", "current");
+  await pending;
+  assert.equal(aborted, true);
+  assert.equal(qc.getQueryData(previous), undefined);
+  assert.equal(qc.getQueryData(inflight), undefined);
+  assert.deepEqual(qc.getQueryData(current), ["current-data"]);
+  qc.clear();
+});

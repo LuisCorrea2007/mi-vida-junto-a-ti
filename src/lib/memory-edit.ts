@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { normalizeSearch } from "./lumen";
 const DAY = 86_400_000;
 function dayNumber(value: string): number {
@@ -113,4 +114,15 @@ export function obsoleteMemoryScope(
   )
     return key[2] === userId && key.length >= 4 && key[3] !== partnerId;
   return false;
+}
+
+export function purgeObsoleteMemoryScope(
+  qc: QueryClient,
+  userId: string,
+  partnerId: string | null,
+): void {
+  const predicate = (q: { queryKey: readonly unknown[] }) =>
+    obsoleteMemoryScope(q.queryKey, userId, partnerId);
+  void qc.cancelQueries({ predicate });
+  qc.removeQueries({ predicate, type: "inactive" });
 }
