@@ -107,7 +107,7 @@ test("all presets and extreme custom seeds derive legible role pairs", () => {
   ]) {
     const t = visualTokens(settings);
     expect(contrastRatio(t.accent, "#ffffff")).toBeGreaterThanOrEqual(4.5);
-    for (const surface of [t.canvas, t.tint, t.panel, t.secondary]) {
+    for (const surface of [t.canvas, t.tint, t.panel, t.secondary, t.bloom, t.chromeFloor]) {
       expect(contrastRatio(t.accent, surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.ink, surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.muted, surface)).toBeGreaterThanOrEqual(4.5);

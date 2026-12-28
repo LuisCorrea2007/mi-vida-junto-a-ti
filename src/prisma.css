@@ -328,12 +328,12 @@ html[data-ne-visual="1"] {
     linear-gradient(150deg,var(--ne-visual-canvas),var(--ne-visual-panel));
   --prisma-film: linear-gradient(145deg,#fff 0%,var(--ne-visual-panel) 58%,var(--ne-visual-canvas) 100%);
   --glass-surface: var(--ne-visual-panel); --glass-strong: #fff; --paper: var(--ne-visual-panel);
-  --ne-film-opacity: 84%; --ne-chrome-blur: 14px;
+  --ne-film-opacity: 91%; --ne-chrome-blur: 14px;
   --ne-chrome-fill: linear-gradient(155deg,
     color-mix(in srgb,white var(--ne-film-opacity),transparent),
     color-mix(in srgb,var(--ne-visual-canvas) var(--ne-film-opacity),transparent));
 }
-html[data-ne-visual][data-ne-film="clear"] { --ne-film-opacity: 75%; }
+html[data-ne-visual][data-ne-film="clear"] { --ne-film-opacity: 84%; }
 html[data-ne-visual][data-ne-film="frosted"] { --ne-film-opacity: 96%; }
 html[data-ne-visual][data-ne-shape="crisp"] { --prisma-radius: 12px; --prisma-control-radius: 9px; --radius: .65rem; }
 html[data-ne-visual][data-ne-shape="soft"] { --prisma-radius: clamp(20px,2.2vw,32px); --prisma-control-radius: 15px; --radius: 1rem; }

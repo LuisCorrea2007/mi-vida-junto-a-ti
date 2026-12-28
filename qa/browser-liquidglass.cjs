@@ -73,6 +73,7 @@ const info = (page) =>
       primary: style.getPropertyValue("--primary").trim(),
       muted: style.getPropertyValue("--muted-foreground").trim(),
       canvas: style.getPropertyValue("--ne-visual-canvas").trim(),
+      bloom: style.getPropertyValue("--ne-visual-bloom").trim(),
       panel: style.getPropertyValue("--ne-visual-panel").trim(),
       tint: style.getPropertyValue("--ne-visual-tint").trim(),
       secondary: style.getPropertyValue("--secondary").trim(),
@@ -101,7 +102,7 @@ function ratio(a, b) {
   return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 }
 function contrast(s) {
-  for (const bg of ["#ffffff", s.canvas, s.panel, s.tint, s.secondary]) {
+  for (const bg of ["#ffffff", s.canvas, s.panel, s.tint, s.secondary, s.bloom]) {
     assert(ratio(s.primary, bg) >= 4.5, s.primary + " " + bg);
     assert(ratio(s.muted, bg) >= 4.5, s.muted + " " + bg);
   }
