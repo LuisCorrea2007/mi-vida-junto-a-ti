@@ -35,6 +35,8 @@ const profiles = ids.map((id, i) => ({
 }));
 let room = null,
   revoked = false;
+const storageDeletes = [],
+  storageUploads = [];
 const writes = [],
   mediaLoads = [],
   pageErrors = [];
@@ -147,6 +149,16 @@ const auth = (id) => {
         if (u.pathname === "/auth/v1/token") return send(session);
         if (u.pathname === "/auth/v1/user") return send(session.user);
         if (u.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
+        if (u.pathname.startsWith("/storage/v1/object/")) {
+          if (method === "DELETE") {
+            storageDeletes.push(req.postDataJSON());
+            return send([]);
+          }
+          if (method === "POST") {
+            storageUploads.push(u.pathname);
+            return send({ error: "Upload failure", message: "Upload failure" }, 409);
+          }
+        }
         const pair = id !== outsider && !revoked,
           table = u.pathname.split("/").at(-1),
           one = (req.headers().accept || "").includes("vnd.pgrst.object");
@@ -218,6 +230,13 @@ const auth = (id) => {
             writes.push({ id, table, p });
             return send(null);
           }
+          if (method === "DELETE") {
+            const idx = films.findIndex(
+              (x) => u.searchParams.get("id")?.includes(x.id) && x.user_id === id,
+            );
+            const removed = idx < 0 ? null : films.splice(idx, 1)[0];
+            return send(removed ? { id: removed.id } : null);
+          }
           if (method === "PATCH") {
             let p = req.postDataJSON();
             const target = films.find(
@@ -235,7 +254,7 @@ const auth = (id) => {
       });
       const page = await ctx.newPage();
       page.on("pageerror", (e) => pageErrors.push({ id, message: e.message }));
-      await page.goto(app + "/auth");
+      await page.goto(app + "/auth", { waitUntil: "domcontentloaded", timeout: 120000 });
       await page.locator("#li-email").fill(session.user.email);
       await page.locator("#li-pass").fill("Synthetic1234!");
       await page
@@ -244,7 +263,7 @@ const auth = (id) => {
         .locator("button[type=submit]")
         .click();
       await page.waitForURL("**/panel", { timeout: 60000 });
-      await page.goto(app + "/cine");
+      await page.goto(app + "/cine", { waitUntil: "domcontentloaded", timeout: 120000 });
       await page
         .getByRole("heading", { name: "Cine juntos", exact: true })
         .waitFor({ timeout: 60000 });
@@ -342,6 +361,55 @@ const auth = (id) => {
     );
     console.log(
       "PASS consent gate, owner library addition, favorites and watched; no source fetch",
+    );
+    // Two historical rows can refer to the same private object. Deleting one
+    // must not remove the object used by the surviving row.
+    const duplicatePath = a + "/fefefefe-fefe-4efe-8efe-fefefefefefe.webm";
+    for (const [id, title] of [
+      ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "Referencia histórica A"],
+      ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", "Referencia histórica B"],
+    ])
+      films.push({
+        id,
+        user_id: a,
+        title,
+        source_es: null,
+        source_en: null,
+        file_path: duplicatePath,
+        is_favorite: false,
+        watched: false,
+        created_at: new Date().toISOString(),
+      });
+    await A.page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
+    const duplicate = A.page.locator("article").filter({ hasText: "Referencia histórica A" });
+    await duplicate.getByRole("button", { name: "Eliminar película" }).click();
+    await duplicate.getByRole("button", { name: "Eliminar", exact: true }).click();
+    await duplicate.waitFor({ state: "detached" });
+    await A.page.getByRole("heading", { name: "Referencia histórica B" }).waitFor();
+    assert.equal(storageDeletes.length, 0, "file still referenced by historical entry was deleted");
+    // Upload failure must never blindly compensate by deleting its path:
+    // a duplicate/collision or interrupted upload response is ambiguous.
+    await A.page.getByRole("button", { name: "Añadir película" }).click();
+    await A.page.getByLabel("Título", { exact: true }).fill("Carga fallida");
+    await A.page.locator("input[type=file]").setInputFiles({
+      name: "silent-original.webm",
+      mimeType: "video/webm",
+      buffer: silent,
+    });
+    await A.page
+      .getByRole("checkbox", { name: "Confirmo que tengo derecho", exact: false })
+      .check();
+    await A.page.getByRole("button", { name: "Guardar película" }).click();
+    await A.page.getByRole("button", { name: "Guardar película" }).waitFor();
+    await A.page
+      .getByText("Si el archivo llegó a subirse, se conserva privado para revisión.", {
+        exact: false,
+      })
+      .waitFor();
+    assert.equal(storageUploads.length, 1, "upload failure branch was not exercised");
+    assert.equal(storageDeletes.length, 0, "failed upload attempted a destructive cleanup");
+    console.log(
+      "PASS historical duplicate survives entry deletion; failed upload retains private objects",
     );
     assert.equal(pageErrors.length, 0, JSON.stringify(pageErrors));
     assert.equal(writes.filter((x) => x.table === "ne_cinema_start").length, 1);

@@ -15,7 +15,6 @@ import {
   CINEMA_MAX_BYTES,
   detectVideo,
   directCinemaUrl,
-  validCinemaFolder,
   type CinemaMovie,
 } from "@/lib/cinema";
 
@@ -189,18 +188,15 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
       }
       if (!alive.current) throw Error("Vista cerrada");
       insertAttempted = true;
-      const { error } = await supabase
-        .from("cinema_movies")
-        .insert({
-          id: movieId,
-          user_id: uid,
-          title: safeTitle,
-          source_es,
-          source_en,
-          file_path: path,
-        });
+      const { error } = await supabase.from("cinema_movies").insert({
+        id: movieId,
+        user_id: uid,
+        title: safeTitle,
+        source_es,
+        source_en,
+        file_path: path,
+      });
       if (error) throw error;
-      path = null; // durable library entry exists; do not compensate after success
       if (alive.current) {
         setAdding(false);
         setTitle("");
@@ -247,10 +243,16 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
           toast.error(
             "No se confirmó el guardado. Revisa tu biblioteca antes de volver a añadirlo.",
           );
-      } else {
-        if (path) await supabase.storage.from("cinema").remove([path]);
-        if (alive.current)
-          toast.error(error instanceof Error ? error.message : "No se pudo añadir la película.");
+      } else if (alive.current) {
+        // A failed upload response is not proof that its object was newly
+        // created. Never delete by path as compensation (collision, retry or
+        // a legacy reference may predate this attempt).
+        const message = error instanceof Error ? error.message : "No se pudo añadir la película.";
+        toast.error(
+          path
+            ? message + " Si el archivo llegó a subirse, se conserva privado para revisión."
+            : message,
+        );
       }
     } finally {
       lock.current = false;
@@ -291,14 +293,18 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
         .select("id")
         .maybeSingle();
       if (error || !data) throw Error("No se pudo eliminar.");
-      if (movie.file_path && validCinemaFolder(uid, movie.file_path)) {
-        const { error: cleanup } = await supabase.storage.from("cinema").remove([movie.file_path]);
-        if (cleanup) toast.error("La entrada se eliminó, pero falta limpiar el archivo privado.");
-      }
+      // Removing a library row is distinct from deleting media bytes. A
+      // historical or concurrent row may reference the same object. Retain
+      // private objects until a verified maintenance process can identify
+      // unreferenced files; a client snapshot cannot establish that.
       if (selected === movie.id) setSelected(null);
       setDeleteId(null);
       void refresh();
-      toast.success("Entrada eliminada");
+      toast.success(
+        movie.file_path
+          ? "Entrada eliminada. El archivo permanece privado hasta revisar sus referencias."
+          : "Entrada eliminada",
+      );
     } catch {
       toast.error("No se pudo eliminar.");
     } finally {
@@ -544,7 +550,10 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
               </div>
               {deleteId === movie.id && (
                 <div className="rounded-xl border border-destructive/25 p-3 text-sm space-y-2">
-                  <p>¿Eliminar esta entrada y su sala privada?</p>
+                  <p>
+                    ¿Eliminar esta entrada y su sala privada? Si tiene un archivo, se conserva
+                    privado hasta comprobar que no tenga otras referencias.
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"

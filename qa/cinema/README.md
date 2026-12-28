@@ -8,14 +8,14 @@ Aplicar `docs/deploy/20261228_restauracion_cine.sql` **solo** al proyecto confir
 
 - Nuevos estados son específicos de la película y los dos miembros, con bloqueo de membresías exactas y CAS de revisión. Los reintentos llevan el mismo UUID; reutilizarlo con datos distintos falla. Las acciones antiguas no se reejecutan ni sobrescriben estados nuevos. Los recibos son privados al servidor. La reproducción individual no genera comandos.
 - La biblioteca conserva la semántica de espacio compartido actual: el propietario puede compartir sus entradas con su pareja vigente, mientras las salas nuevas se fijan a la pareja exacta. Cambiar de pareja no recupera la sala anterior. Bloqueo/ocultación por revocación se verifica periódicamente; no es instantáneo. Las URLs firmadas de Storage expiran en 10 minutos y no son revocables inmediatamente; el navegador puede haber recibido bytes con anterioridad.
-- Comprobación de firma inicial de MP4/WebM/OGG no equivale a escaneo antimalware. El servicio no debe aceptar archivos ajenos a la pareja ni verificar URLs con peticiones secretas. Al fallar una carga antes de insertar se intenta compensar. Una interrupción con inserción ambigua conserva el archivo privado (posible huérfano), para no borrar un archivo válido; revisar y limpiar únicamente después de comprobar metadatos. No se debe limpiar a ciegas.
+- Comprobación de firma inicial de MP4/WebM/OGG no equivale a escaneo antimalware. El servicio no debe aceptar archivos ajenos a la pareja ni verificar URLs con peticiones secretas. Ni una carga fallida (incluso antes de insertar), ni una respuesta ambigua, ni eliminar una entrada provocan el borrado automático de bytes. El esquema histórico permite varias entradas con el mismo archivo y una referencia concurrente puede aparecer entre consultas. Se conserva el objeto privado (posible huérfano) para mantenimiento autorizado; limpiar únicamente después de comprobar referencias y coordinar cambios concurrentes. La eliminación de entrada/sala no es borrado físico del archivo, y así se informa en la interfaz. La app no ofrece todavía eliminación definitiva de los bytes; no se debe limpiar a ciegas.
 - No se incluye catálogo abierto remoto histórico: no demostrar una licencia completa del video y su música impide automatizar su recuperación. Se conserva la posibilidad de añadir una fuente propia o expresamente autorizada.
 
 Si falla QA de producción, revertir el frontend al candidato anterior, conservar tablas/recibos/migración y verificar metadatos; nunca hacer rollback destructivo automático de archivos, películas o salas. El frontend previo no usa las tablas de cine.
 
 ## Pruebas reproducibles
 
-`bun test src/lib/cinema.test.ts`, `bun run test`, `node_modules/.bin/tsc --noEmit`.
+`node --test qa/cinema/non-destructive.cjs` (guardia de regresión contra borrado automático de objetos), `bun test src/lib/cinema.test.ts`, `bun run test`, `node_modules/.bin/tsc --noEmit`.
 
 `bash qa/cinema/run.sh`: levanta un PostgreSQL en directorio temporal con socket privado, aplica fixture base y la migración original 0011, luego la nueva migración. Prueba aislamiento y mutaciones, token idempotente, control CAS, fuente/archivo inválidos, propietario/pareja/extraño, revocación/reemplazo de pareja, inicio simultáneo, comandos concurrentes y revocación en curso. No toca PostgreSQL real.
 
