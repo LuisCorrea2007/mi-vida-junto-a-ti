@@ -9,6 +9,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
+import { applyAppearance, currentAppearance } from "@/lib/appearance";
 import { createAccountCache } from "@/lib/account-cache";
 import { get, set, del } from "idb-keyval";
 import { Toaster } from "@/components/ui/sonner";
@@ -80,7 +81,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#24211f" },
+      { name: "theme-color", content: "#eeedf8" },
       { name: "color-scheme", content: "light" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
@@ -138,6 +139,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   const [online, setOnline] = useState(true);
+  useEffect(()=>{applyAppearance(currentAppearance());},[]);
 
   useEffect(() => {
     const cache = createAccountCache(queryClient, { get, set, del });

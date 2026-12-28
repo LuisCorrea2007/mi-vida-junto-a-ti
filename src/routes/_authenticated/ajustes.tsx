@@ -10,6 +10,7 @@ import { useMyProfile, useProfiles } from "@/hooks/use-profiles";
 import { useCouple } from "@/hooks/use-couple";
 import { compressImage, uploadMedia, useSignedUrl, validateImage } from "@/lib/media";
 import { disablePush, enablePush, pushEnabled, pushSupported } from "@/lib/notify";
+import { AppearanceSettings } from "@/components/appearance-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -163,6 +164,7 @@ function SettingsPage() {
         <p className="text-sm text-muted-foreground">Su perfil y los detalles del espacio.</p>
       </header>
 
+      <AppearanceSettings />
       <section className="settings-group surface space-y-5 p-6">
         <div className="flex items-center gap-4">
           <Avatar className="size-16 border">
