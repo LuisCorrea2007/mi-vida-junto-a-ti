@@ -466,6 +466,64 @@ async function overflow(page, width) {
     assert.equal(values.find((v) => v.class === "glass-header").edge, "none");
     await fallback.evaluate((e) => e.remove());
     assert.notEqual((await info(page)).blur, "none");
+    const ordered = await page.evaluate(() => {
+      const rules = [...document.styleSheets].flatMap((sheet) => {
+        try {
+          return [...sheet.cssRules];
+        } catch {
+          return [];
+        }
+      });
+      const fallback = rules.findIndex(
+        (r) =>
+          r instanceof CSSSupportsRule &&
+          r.conditionText.includes("color-mix") &&
+          r.conditionText.includes("not") &&
+          r.cssText.includes("visual-preview-dock"),
+      );
+      const forced = rules.findIndex(
+        (r) =>
+          r instanceof CSSMediaRule &&
+          r.conditionText.includes("forced-colors") &&
+          r.cssText.includes("visual-preview-dock"),
+      );
+      return { fallback, forced };
+    });
+    assert(
+      ordered.fallback >= 0 && ordered.forced > ordered.fallback,
+      "forced colors must override compatibility fallback",
+    );
+    await page.emulateMedia({ forcedColors: "active" });
+    const forcedValues = await page.evaluate(() => {
+      const sample = document.createElement("span");
+      sample.style.backgroundColor = "Canvas";
+      document.body.append(sample);
+      const canvas = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      const selectors = [
+        ".glass-header",
+        ".area-nav",
+        ".visual-preview-chrome",
+        ".visual-preview-dock",
+      ];
+      return {
+        canvas,
+        values: selectors.map((selector) => {
+          const el = document.querySelector(selector);
+          return {
+            selector,
+            background: getComputedStyle(el).backgroundColor,
+            blur: getComputedStyle(el).backdropFilter,
+          };
+        }),
+      };
+    });
+    for (const v of forcedValues.values) {
+      assert.equal(v.background, forcedValues.canvas, JSON.stringify(v));
+      assert.equal(v.blur, "none");
+    }
+    await page.screenshot({ path: path.join(output, "desktop-forced-colors.png") });
+    await page.emulateMedia({ forcedColors: "none" });
     await button(page, "Cielo").click();
     await button(page, "Claro").click();
     await page.locator(".visual-studio").evaluate((e) => e.scrollIntoView({ block: "start" }));
@@ -486,6 +544,37 @@ async function overflow(page, width) {
     await page.screenshot({ path: path.join(output, "280-dpr4.png") });
     await page.addStyleTag({ content: "html {font-size:200%!important}" });
     await overflow(page, 280);
+    const geometry = await page.locator(".glass-header").evaluate((el) => {
+      const h = el.getBoundingClientRect(),
+        profile = el.querySelector('button[aria-label="Mi perfil"]'),
+        a = profile.firstElementChild.getBoundingClientRect();
+      const controls = [...el.querySelectorAll("button")]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0);
+      return {
+        header: { left: h.left, right: h.right, top: h.top, bottom: h.bottom },
+        avatar: { left: a.left, right: a.right, width: a.width, height: a.height },
+        controls: controls.map((r) => ({
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom,
+        })),
+        scrollPadding: parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingBlockStart,
+        ),
+      };
+    });
+    assert.equal(geometry.avatar.width, 34);
+    assert.equal(geometry.avatar.height, 34);
+    assert(
+      geometry.avatar.right <= geometry.header.right &&
+        geometry.controls.every(
+          (r) => r.left >= geometry.header.left - 1 && r.right <= geometry.header.right + 1,
+        ),
+      JSON.stringify(geometry),
+    );
+    assert(geometry.scrollPadding >= geometry.header.bottom, JSON.stringify(geometry));
     const profile = page.getByRole("button", { name: "Cambiar foto" });
     assert(await profile.isVisible(), "profile photo button remains available");
     const profileGeometry = await profile.evaluate((el) => {
@@ -546,7 +635,15 @@ async function overflow(page, width) {
       ),
       JSON.stringify(profileGeometry),
     );
-    await profile.scrollIntoViewIfNeeded();
+    await profile.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    const anchor = await profile.evaluate((el) => ({
+      y: el.getBoundingClientRect().top,
+      header: document.querySelector(".glass-header").getBoundingClientRect().bottom,
+    }));
+    assert(
+      anchor.y >= anchor.header + 2,
+      "scroll anchor clipped by floating header " + JSON.stringify(anchor),
+    );
     await page.screenshot({ path: path.join(output, "280-text200-profile.png") });
     await button(page, "Recta").focus();
     await page.keyboard.press("Space");

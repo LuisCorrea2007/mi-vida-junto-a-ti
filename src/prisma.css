@@ -579,13 +579,6 @@ html[data-ne-visual][data-glass-preference="solid"] :is(.glass-header,.area-nav,
   }
   html[data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after { display:none; }
 }
-@media(forced-colors:active) {
-  html[data-ne-visual] :is(.prisma-app,.glass-header,.area-nav,.surface,.feature-header,.hub-hero,.glass-panel-hero,.glass-card,.glass-dialog,.lumen-notifications,.lumen-search-dialog) {
-    background:Canvas!important; -webkit-backdrop-filter:none!important; backdrop-filter:none!important; border-color:CanvasText; box-shadow:none;
-  }
-  html[data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
-  html[data-ne-visual] .prisma-app .area-nav-list::before {background:Highlight!important;}
-}
 /* A supporting engine must understand BOTH optical compositing features.
    Older WebViews may support the filter but reject the colour interpolation. */
 @supports not (color:color-mix(in srgb, white, black)) {
@@ -600,5 +593,24 @@ html[data-ne-visual][data-glass-preference="solid"] :is(.glass-header,.area-nav,
    the horizontal safety net without trapping the sticky lens on scroll. */
 @supports (overflow:clip) {
   html[data-ne-visual], html[data-ne-visual] body { overflow-x:clip; }
-  html[data-ne-visual] { scroll-padding-block-start:calc(92px + env(safe-area-inset-top,0px)); }
+  html[data-ne-visual] { scroll-padding-block-start:max(92px,calc(3.25rem + 30px + env(safe-area-inset-top,0px))); }
+}
+
+/* The Radix avatar uses rem-sized utility classes and has no data-slot.
+   Keep its chrome target inside the floating header at 200% font scale. */
+@media(max-width:639px) {
+  html[data-ne-visual] .prisma-app .glass-header button[aria-label="Mi perfil"] {
+    flex:0 0 38px; width:38px; min-width:38px; max-width:38px; height:44px;
+    margin-inline-start:2px; padding:2px; display:flex; align-items:center; justify-content:center;
+  }
+  html[data-ne-visual] .prisma-app .glass-header button[aria-label="Mi perfil"] > span {
+    width:34px; height:34px; min-width:34px; max-width:34px;
+  }
+}
+@media(forced-colors:active) {
+  html[data-ne-visual] :is(.prisma-app,.glass-header,.area-nav,.surface,.feature-header,.hub-hero,.glass-panel-hero,.glass-card,.glass-dialog,.lumen-notifications,.lumen-search-dialog,.visual-preview-chrome,.visual-preview-dock,.visual-live-preview) {
+    background:Canvas!important; -webkit-backdrop-filter:none!important; backdrop-filter:none!important; border-color:CanvasText; box-shadow:none;
+  }
+  html[data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
+  html[data-ne-visual] .prisma-app .area-nav-list::before {background:Highlight!important;}
 }
