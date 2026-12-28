@@ -27,7 +27,12 @@ const modes = [
     detail: "Cristal suave y reflejos luminosos.",
     icon: Layers,
   },
-  { id: "solid", label: "Sólido", detail: "Superficies opacas y claras.", icon: ShieldCheck },
+  {
+    id: "solid",
+    label: "Sólido",
+    detail: "Superficies opacas con buena legibilidad.",
+    icon: ShieldCheck,
+  },
 ] as const;
 const palettes = [
   { id: "aurora", label: "Aurora", color: VISUAL_PALETTE_SEEDS.aurora },
@@ -37,6 +42,7 @@ const palettes = [
 ] as const;
 const equal = (a: VisualPreferences, b: VisualPreferences) =>
   a.mode === b.mode &&
+  a.scheme === b.scheme &&
   a.palette === b.palette &&
   a.custom === b.custom &&
   a.shape === b.shape &&
@@ -75,11 +81,11 @@ function Segments<T extends string>({
   );
 }
 export function AppearanceSettings() {
-  const { committed, preview, commit, discard } = useVisualAppearance();
+  const { committed, systemDark, preview, commit, discard } = useVisualAppearance();
   const [draft, setDraft] = useState(committed);
   useLayoutEffect(() => () => discard(), [discard]);
   const changed = !equal(draft, committed);
-  const currentTokens = visualTokens(draft);
+  const currentTokens = visualTokens(draft, systemDark);
   function update(patch: Partial<VisualPreferences>) {
     const next = { ...draft, ...patch };
     setDraft(next);
@@ -149,6 +155,19 @@ export function AppearanceSettings() {
         </div>
 
         <div className="visual-controls space-y-5">
+          <Segments
+            label="Tema de color"
+            value={draft.scheme}
+            options={[
+              { id: "light", label: "Día" },
+              { id: "dark", label: "Noche" },
+              { id: "system", label: "Del sistema" },
+            ]}
+            onSelect={(scheme) => update({ scheme })}
+          />
+          <p className="text-xs text-muted-foreground">
+            El tema de color y el material del cristal son independientes.
+          </p>
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold">Material</legend>
             <div role="group" aria-label="Estilo visual" className="grid gap-2">

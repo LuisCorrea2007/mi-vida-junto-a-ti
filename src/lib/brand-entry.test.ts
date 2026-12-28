@@ -16,7 +16,7 @@ test("the landing creation CTA deep-links to registration and auth selects the r
   expect(read("src/routes/auth.tsx")).toContain("validateSearch");
 });
 test("new PWA icon revision invalidates the old cached public icon and manifest", () => {
-  expect(read("public/app-sw.js")).toContain("nuestro-espacio-v4");
+  expect(read("public/app-sw.js")).toContain("nuestro-espacio-v6");
   const manifest = JSON.parse(read("public/manifest.json"));
   for (const icon of manifest.icons) {
     expect(icon.src).toContain("?v=3");

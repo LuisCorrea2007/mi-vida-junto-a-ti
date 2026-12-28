@@ -107,7 +107,7 @@ export function AlbumFlipbook({stories,names,year}:Props){
           {i+1}. {s.title.slice(0,65)}
         </button>)}
     </div>}
-    <div className="relative overflow-hidden rounded-[1.6rem] border border-[#e6bdb7] bg-[#ead3c9] p-3 shadow-xl sm:p-8">
+    <div className="nocturna-paper-art relative overflow-hidden rounded-[1.6rem] border border-[#e6bdb7] bg-[#ead3c9] p-3 shadow-xl sm:p-8">
       <div className="absolute inset-x-0 top-0 h-3 bg-gradient-to-r from-[#9d637d] via-[#f3c8cb] to-[#9d637d]"/>
       <div key={story.id} className="relative flex min-h-[400px] flex-col items-center justify-center gap-6 rounded-2xl border border-[#dfb4b4] p-5 text-center shadow-inner sm:min-h-[545px] sm:p-9"
         style={{animation:"pageAppear .43s ease both",backgroundColor:themes.find(t=>t.id===theme)?.background??"#fff8ef"}}>

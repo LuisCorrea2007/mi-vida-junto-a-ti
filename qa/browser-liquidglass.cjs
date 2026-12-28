@@ -1014,6 +1014,7 @@ async function overflow(page, width) {
     const stored = await read(page, 0);
     assert.deepEqual(stored, {
       mode: "system",
+      scheme: "light",
       palette: "aurora",
       custom: "#58438d",
       shape: "soft",
