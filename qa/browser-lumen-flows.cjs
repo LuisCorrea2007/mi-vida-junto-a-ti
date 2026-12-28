@@ -69,6 +69,8 @@ const reqs = [],
   results = [],
   records = new Map();
 const routes = [];
+const bookDedicationReads = [];
+let blockedBookSelects = 0;
 let failNotification = false,
   failMessage = false,
   failResponse = false;
@@ -217,8 +219,19 @@ records.set("trivia_questions", [
         headers: { ...headers, "content-type": "image/jpeg" },
         body: fs.readFileSync(path.join(__dirname, "../src/assets/arcade-room.jpg")),
       });
+    if (u.pathname.endsWith("/rpc/ne_read_book_dedication_v1")) {
+      const id = req.postDataJSON().p_book_id;
+      bookDedicationReads.push(id);
+      const b = (records.get("dedicated_books") || []).find((b) => b.id === id);
+      return route.fulfill({status: 200, headers, json: b && (b.user_id === user.id || Date.parse(b.unlock_at) <= Date.now()) ? b.dedication : null});
+    }
     if (u.pathname.includes("/rpc/")) return route.fulfill({ status: 200, headers, json: null });
     const tab = u.pathname.split("/").pop();
+    if (tab === "dedicated_books" && req.method() === "GET" && /(?:^|,)dedication(?:,|$)|\*/.test(u.searchParams.get("select") || "*")) {
+      blockedBookSelects++;
+      return route.fulfill({status: 403, headers, json: {message:"QA columna privada",code:"42501"}});
+    }
+
     let data = records.get(tab) || [];
     if (tab === "profiles")
       data = u.searchParams.has("id")
@@ -331,6 +344,11 @@ records.set("trivia_questions", [
         const offset = Number(u.searchParams.get("offset") || 0),
           limit = Number(u.searchParams.get("limit") || data.length);
         data = data.slice(offset, offset + limit);
+        if (tab === "dedicated_books") data = data.map(({dedication, ...metadata}) => metadata);
+        if (tab === "dedicated_book_chapters") data = data.filter(c => {
+          const b = (records.get("dedicated_books") || []).find(b => b.id === c.book_id);
+          return b && (b.user_id === user.id || Date.parse(b.unlock_at) <= Date.now());
+        });
       }
     }
     if (req.method() === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
@@ -344,6 +362,7 @@ records.set("trivia_questions", [
     errors.push({ url: page.url().replace(app, ""), message: e.message.slice(0, 300) }),
   );
   async function test(name, fn) {
+    if (process.env.QA_FOCUS && name !== "Login sintético" && !name.includes(process.env.QA_FOCUS)) return;
     try {
       await fn();
       results.push({ name, success: true });
@@ -528,6 +547,26 @@ records.set("trivia_questions", [
     await page.getByLabel("Veces que se puede usar").fill("3");
     await page.getByRole("button", { name: "Regalar cupón" }).click();
     await assertRecord("coupons", (r) => r.title === "Cupón QA" && r.uses_total === 3);
+  });
+  await test("Libro seguro: portada bloqueada visible y dedicatoria solicitada solo al abrir", async () => {
+    const openId=uid(3301), lockedId=uid(3302);
+    records.set("dedicated_books", [
+      {id:openId,user_id:partner,title:"Libro abierto QA",subtitle:"Portada abierta",dedication:"Dedicatoria privada QA",author:"QA",cover_color:"rose",unlock_at:"2020-01-01T00:00:00Z",created_at:"2020-01-01T00:00:00Z",is_test:false},
+      {id:lockedId,user_id:partner,title:"Libro cerrado QA",subtitle:"Portada visible",dedication:"Secreto antes de fecha QA",author:"QA",cover_color:"rose",unlock_at:"2099-01-01T00:00:00Z",created_at:"2020-01-01T00:00:00Z",is_test:false},
+    ]);
+    records.set("dedicated_book_chapters", [
+      {id:uid(3303),book_id:openId,position:0,title:"Capítulo abierto QA",text:"Texto permitido"},
+      {id:uid(3304),book_id:lockedId,position:0,title:"Capítulo sellado QA",text:"Texto sellado"},
+    ]);
+    await goto("libros");
+    await page.getByRole("button", {name:/Libro cerrado QA: se abre/}).waitFor({timeout:4000});
+    if (!await page.getByRole("button", {name:/Libro cerrado QA: se abre/}).isDisabled()) throw Error("Portada bloqueada permite abrir");
+    if (bookDedicationReads.length || blockedBookSelects) throw Error("La lista solicitó una dedicatoria privada");
+    await page.getByRole("button", {name:"Leer Libro abierto QA"}).click();
+    await page.getByRole("dialog").getByText("Dedicatoria privada QA",{exact:true}).waitFor({timeout:4000});
+    if (bookDedicationReads.length!==1 || bookDedicationReads[0]!==openId) throw Error("RPC de lectura no limitado al libro permitido");
+    if (await page.getByText("Secreto antes de fecha QA",{exact:true}).count()) throw Error("Secreto visible");
+    await page.keyboard.press("Escape");
   });
   await test("Libro dedicado: guardar portada y capítulo en tablas nuevas simuladas", async () => {
     await goto("libros");
