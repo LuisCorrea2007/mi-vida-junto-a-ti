@@ -36,6 +36,20 @@ WITH checks AS (
   AND NOT EXISTS(SELECT 1 FROM pg_policies
    WHERE schemaname='public' AND tablename='couple_members' AND cmd IN ('ALL','INSERT','UPDATE'))
  UNION ALL
+ SELECT 'member_id_random_default', EXISTS(SELECT 1 FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum
+  WHERE d.adrelid='public.couple_members'::regclass AND a.attname='id' AND pg_get_expr(d.adbin,d.adrelid) IN ('gen_random_uuid()','pg_catalog.gen_random_uuid()'))
+ UNION ALL
+ SELECT 'member_capacity_trigger', (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.couple_members'::regclass AND NOT tgisinternal)=1
+ AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.couple_members'::regclass AND NOT tgisinternal AND tgname='couple_members_capacity'
+   AND tgtype=7 AND tgenabled='O' AND tgfoid=to_regprocedure('public.enforce_couple_capacity()'))
+ UNION ALL
+ SELECT 'member_generation_rpc_contracts', (
+  SELECT count(*)=3 FROM (VALUES ('public.enforce_couple_capacity()','1ffd420a96d7760ff4f1095d67926b04',false),
+    ('public.create_couple_space()','188a443db3d74028819bdc874440db5e',true),
+    ('public.join_couple_space(text)','941beee917444ac3a148b13b77050d26',true)) e(signature,hash,auth_can_execute)
+  JOIN pg_proc p ON p.oid=to_regprocedure(e.signature) WHERE p.prosecdef AND p.provolatile='v' AND p.proconfig=ARRAY['search_path=pg_catalog']
+    AND md5(p.prosrc)=e.hash AND has_function_privilege('authenticated',p.oid,'EXECUTE')=e.auth_can_execute AND NOT has_function_privilege('anon',p.oid,'EXECUTE'))
+ UNION ALL
  SELECT 'service_role_trusted_bypass', COALESCE((SELECT rolbypassrls FROM pg_roles WHERE rolname='service_role'),false)
 )
 SELECT item,ok IS TRUE AS ok FROM checks ORDER BY item;

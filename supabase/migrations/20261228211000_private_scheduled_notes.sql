@@ -28,6 +28,31 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='couple_members'
    AND cmd='DELETE' AND roles='{authenticated}'::name[] AND qual='(user_id = auth.uid())' AND with_check IS NULL)
  THEN RAISE EXCEPTION 'unexpected membership identity or authorization metadata'; END IF;
+ -- Do not rely on a generation token if a changed join/create path can reuse
+ -- a deleted membership UUID. Pin the deployed source contracts, not IDs.
+ IF NOT EXISTS(SELECT 1 FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum
+  WHERE d.adrelid='public.couple_members'::regclass AND a.attname='id'
+    AND pg_get_expr(d.adbin,d.adrelid) IN ('gen_random_uuid()','pg_catalog.gen_random_uuid()'))
+ OR (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.couple_members'::regclass AND NOT tgisinternal)<>1
+ OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.couple_members'::regclass AND NOT tgisinternal
+   AND tgname='couple_members_capacity' AND tgenabled='O' AND tgtype=7
+   AND tgfoid=to_regprocedure('public.enforce_couple_capacity()'))
+ OR NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enforce_couple_capacity()')
+   AND prosecdef AND provolatile='v' AND proconfig=ARRAY['search_path=pg_catalog']
+   AND md5(prosrc)='1ffd420a96d7760ff4f1095d67926b04')
+ OR NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_couple_space()')
+   AND prosecdef AND provolatile='v' AND proconfig=ARRAY['search_path=pg_catalog']
+   AND md5(prosrc)='188a443db3d74028819bdc874440db5e')
+ OR NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.join_couple_space(text)')
+   AND prosecdef AND provolatile='v' AND proconfig=ARRAY['search_path=pg_catalog']
+   AND md5(prosrc)='941beee917444ac3a148b13b77050d26')
+ OR has_function_privilege('authenticated','public.enforce_couple_capacity()','EXECUTE')
+ OR has_function_privilege('anon','public.enforce_couple_capacity()','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.create_couple_space()','EXECUTE')
+ OR has_function_privilege('anon','public.create_couple_space()','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.join_couple_space(text)','EXECUTE')
+ OR has_function_privilege('anon','public.join_couple_space(text)','EXECUTE')
+ THEN RAISE EXCEPTION 'unexpected membership generation or approved RPC metadata'; END IF;
 END $guard$;
 
 CREATE SCHEMA ne_note_private;
@@ -206,30 +231,44 @@ END $$;
 
 CREATE FUNCTION public.scheduled_note_list_v1(box text,after_at timestamptz DEFAULT NULL,after_id uuid DEFAULT NULL,page_limit integer DEFAULT 30) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE actor uuid:=ne_note_private.require_actor(); server_now timestamptz:=statement_timestamp(); items jsonb;
+DECLARE actor uuid:=ne_note_private.require_actor(); server_now timestamptz:=statement_timestamp(); items jsonb; locked_ids uuid[];
 BEGIN
  IF box IS NULL OR box NOT IN ('owned','received') OR page_limit IS NULL OR page_limit NOT BETWEEN 1 AND 100
  OR (after_at IS NULL)<>(after_id IS NULL) OR (after_at IS NOT NULL AND NOT isfinite(after_at))
  THEN RAISE EXCEPTION 'invalid_note_page' USING ERRCODE='22023'; END IF;
- SELECT coalesce(jsonb_agg(ne_note_private.note_json(n.row_value,actor,server_now,false) ORDER BY n.created_at DESC,n.id DESC),'[]'::jsonb) INTO items
- FROM (
-   SELECT s AS row_value,s.created_at,s.id FROM ne_note_private.scheduled_notes_v1 s
+ -- Read row locks serialize with edits/cancel at the publication boundary.
+ -- Initial authorization may be stale if the SELECT waits. Retain only IDs
+ -- under lock and explicitly reauthorize + serialize in the next statement.
+ SELECT coalesce(array_agg(n.id),'{}'::uuid[]) INTO locked_ids FROM (
+   SELECT s.id FROM ne_note_private.scheduled_notes_v1 s
    WHERE ((box='owned' AND s.owner_id=actor) OR (box='received' AND s.recipient_id=actor
      AND s.canceled_at IS NULL AND coalesce(s.release_override_at,s.original_release_at)<=server_now AND ne_note_private.exact_link(s)))
    AND (after_at IS NULL OR (s.created_at,s.id)<(after_at,after_id))
    ORDER BY s.created_at DESC,s.id DESC LIMIT page_limit FOR SHARE
  ) n;
+ server_now:=clock_timestamp();
+ SELECT coalesce(jsonb_agg(ne_note_private.note_json(s,actor,server_now,false) ORDER BY s.created_at DESC,s.id DESC),'[]'::jsonb) INTO items
+ FROM ne_note_private.scheduled_notes_v1 s WHERE s.id=ANY(locked_ids)
+ AND ((box='owned' AND s.owner_id=actor) OR (box='received' AND s.recipient_id=actor
+     AND s.canceled_at IS NULL AND coalesce(s.release_override_at,s.original_release_at)<=server_now AND ne_note_private.exact_link(s)));
  RETURN jsonb_build_object('server_now',server_now,'items',items);
 END $$;
 CREATE FUNCTION public.scheduled_note_get_v1(note_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE actor uuid:=ne_note_private.require_actor(); server_now timestamptz:=statement_timestamp(); s ne_note_private.scheduled_notes_v1;
+DECLARE actor uuid:=ne_note_private.require_actor(); server_now timestamptz:=statement_timestamp(); locked_id uuid; result jsonb;
 BEGIN
- SELECT * INTO s FROM ne_note_private.scheduled_notes_v1 n WHERE n.id=note_id AND
+ SELECT n.id INTO locked_id FROM ne_note_private.scheduled_notes_v1 n WHERE n.id=note_id AND
  (n.owner_id=actor OR (n.recipient_id=actor AND n.canceled_at IS NULL
   AND coalesce(n.release_override_at,n.original_release_at)<=server_now AND ne_note_private.exact_link(n))) FOR SHARE;
  IF NOT FOUND THEN RETURN NULL; END IF;
- RETURN ne_note_private.note_json(s,actor,server_now,true);
+ -- A recipient may have unlinked while waiting on the note row. The
+ -- recheck and serialization are in one fresh statement snapshot so a
+ -- revoked link can never become a link_changed reply containing payload.
+ server_now:=clock_timestamp();
+ SELECT ne_note_private.note_json(n,actor,server_now,true) INTO result FROM ne_note_private.scheduled_notes_v1 n
+ WHERE n.id=locked_id AND (n.owner_id=actor OR (n.recipient_id=actor AND n.canceled_at IS NULL
+  AND coalesce(n.release_override_at,n.original_release_at)<=server_now AND ne_note_private.exact_link(n)));
+ RETURN result;
 END $$;
 CREATE FUNCTION public.scheduled_note_edit_v1(note_id uuid,expected_revision bigint,local_time timestamp,
  zone_name text,instant timestamptz,note_title text,note_content text,note_category text) RETURNS jsonb
