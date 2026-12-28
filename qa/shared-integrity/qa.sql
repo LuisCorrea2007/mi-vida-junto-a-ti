@@ -1,0 +1,78 @@
+-- Each case rolls back independently; no traffic outside a local socket.
+CREATE FUNCTION pg_temp.expect_forbidden(label text, statement text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+ BEGIN EXECUTE statement; RAISE EXCEPTION 'unexpected permitted write' USING ERRCODE='P0002';
+ EXCEPTION WHEN insufficient_privilege OR check_violation THEN RETURN 'PASS '||label;
+ WHEN no_data_found THEN RETURN 'FAIL '||label;
+ END;
+END $$;
+SET ROLE authenticated;
+SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+SELECT pg_temp.expect_forbidden('task spoof actor',$q$UPDATE public.couple_tasks SET is_done=true,done_by='11111111-1111-4111-8111-111111111111',done_at='2001-01-01' WHERE id='10000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('task assigned to outsider',$q$UPDATE public.couple_tasks SET assigned_to='33333333-3333-4333-8333-333333333333' WHERE id='10000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('watchlist author',$q$UPDATE public.watchlist SET user_id=auth.uid() WHERE id='20000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('trivia author',$q$UPDATE public.trivia_questions SET user_id=auth.uid() WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('trivia recipient changes answer',$q$UPDATE public.trivia_questions SET answer='forged' WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('trivia recipient judges',$q$UPDATE public.trivia_questions SET correct=true WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+BEGIN;
+UPDATE public.couple_tasks SET is_done=true,done_by=auth.uid(),done_at='2001-01-01' WHERE id='10000000-0000-4000-8000-000000000001';
+SELECT CASE WHEN done_by=auth.uid() AND done_at>=current_timestamp-interval '5 seconds' THEN 'PASS server time task' ELSE 'FAIL server time task' END FROM public.couple_tasks WHERE id='10000000-0000-4000-8000-000000000001';
+ROLLBACK;
+BEGIN;
+UPDATE public.trivia_questions SET guess='legitimate',guessed_at='2001-01-01' WHERE id='30000000-0000-4000-8000-000000000001';
+SELECT CASE WHEN guess='legitimate' AND guessed_at>=current_timestamp-interval '5 seconds' THEN 'PASS server time trivia' ELSE 'FAIL server time trivia' END FROM public.trivia_questions WHERE id='30000000-0000-4000-8000-000000000001';
+ROLLBACK;
+RESET ROLE;
+SET ROLE authenticated;
+SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+SELECT pg_temp.expect_forbidden('task pending with forged receipt',$q$UPDATE public.couple_tasks SET done_by=auth.uid(),done_at=now() WHERE id='10000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('task insert forged completion',$q$INSERT INTO public.couple_tasks(user_id,title,is_done,done_by) VALUES(auth.uid(),'test',true,'11111111-1111-4111-8111-111111111111')$q$);
+SELECT pg_temp.expect_forbidden('trivia insert forged grade',$q$INSERT INTO public.trivia_questions(user_id,question,answer,correct) VALUES(auth.uid(),'test','answer',true)$q$);
+SELECT pg_temp.expect_forbidden('watchlist id immutable',$q$UPDATE public.watchlist SET id=gen_random_uuid() WHERE id='20000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('trivia id immutable',$q$UPDATE public.trivia_questions SET id=gen_random_uuid() WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+BEGIN;
+UPDATE public.couple_tasks SET assigned_to=auth.uid(),title='shared edit' WHERE id='10000000-0000-4000-8000-000000000001';
+SELECT CASE WHEN title='shared edit' AND assigned_to=auth.uid() AND NOT is_done THEN 'PASS legitimate task edit and assignment' ELSE 'FAIL legitimate task edit and assignment' END FROM public.couple_tasks WHERE id='10000000-0000-4000-8000-000000000001';
+UPDATE public.couple_tasks SET is_done=true,done_by=auth.uid(),done_at=now() WHERE id='10000000-0000-4000-8000-000000000001';
+SELECT pg_temp.expect_forbidden('completed history immutable',$q$UPDATE public.couple_tasks SET done_at='2001-01-01' WHERE id='10000000-0000-4000-8000-000000000001'$q$);
+UPDATE public.couple_tasks SET is_done=false,done_by=NULL,done_at=NULL WHERE id='10000000-0000-4000-8000-000000000001';
+SELECT CASE WHEN NOT is_done AND done_by IS NULL AND done_at IS NULL THEN 'PASS legitimate reopen' ELSE 'FAIL legitimate reopen' END FROM public.couple_tasks WHERE id='10000000-0000-4000-8000-000000000001';
+UPDATE public.watchlist SET title='shared edit',watched=true,rating=4 WHERE id='20000000-0000-4000-8000-000000000001';
+SELECT CASE WHEN title='shared edit' AND watched AND rating=4 AND user_id='11111111-1111-4111-8111-111111111111' THEN 'PASS legitimate movie edit' ELSE 'FAIL legitimate movie edit' END FROM public.watchlist WHERE id='20000000-0000-4000-8000-000000000001';
+UPDATE public.trivia_questions SET guess='legitimate',guessed_at=now() WHERE id='30000000-0000-4000-8000-000000000001';
+SELECT pg_temp.expect_forbidden('trivia first guess immutable',$q$UPDATE public.trivia_questions SET guess='retry' WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+SELECT pg_temp.expect_forbidden('trivia author changes guess',$q$UPDATE public.trivia_questions SET guess='forged' WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('trivia answer locked after guess',$q$UPDATE public.trivia_questions SET answer='forged' WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+UPDATE public.trivia_questions SET correct=true WHERE id='30000000-0000-4000-8000-000000000001';
+SELECT CASE WHEN correct=true AND guess='legitimate' THEN 'PASS author judges' ELSE 'FAIL author judges' END FROM public.trivia_questions WHERE id='30000000-0000-4000-8000-000000000001';
+SELECT pg_temp.expect_forbidden('trivia result immutable',$q$UPDATE public.trivia_questions SET correct=false WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+ROLLBACK;
+BEGIN;
+SET request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';
+WITH changed AS (UPDATE public.couple_tasks SET title='outside' WHERE id='10000000-0000-4000-8000-000000000001' RETURNING id)
+SELECT CASE WHEN count(*)=0 THEN 'PASS outsider task blocked' ELSE 'FAIL outsider task blocked' END FROM changed;
+WITH changed AS (UPDATE public.watchlist SET title='outside' WHERE id='20000000-0000-4000-8000-000000000001' RETURNING id)
+SELECT CASE WHEN count(*)=0 THEN 'PASS outsider movie blocked' ELSE 'FAIL outsider movie blocked' END FROM changed;
+WITH changed AS (UPDATE public.trivia_questions SET guess='outside' WHERE id='30000000-0000-4000-8000-000000000001' RETURNING id)
+SELECT CASE WHEN count(*)=0 THEN 'PASS outsider trivia blocked' ELSE 'FAIL outsider trivia blocked' END FROM changed;
+ROLLBACK;
+RESET ROLE;
+SET ROLE authenticated;
+SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+SELECT pg_temp.expect_forbidden('trivia author guesses own unanswered question',$q$UPDATE public.trivia_questions SET guess='owner guess' WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+SELECT pg_temp.expect_forbidden('trivia author judges before response',$q$UPDATE public.trivia_questions SET correct=true WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+BEGIN;
+INSERT INTO public.couple_tasks(id,user_id,title,is_done,done_by,done_at) VALUES ('10000000-0000-4000-8000-000000000009',auth.uid(),'new completed',true,NULL,NULL);
+SELECT CASE WHEN done_by=auth.uid() AND done_at>=current_timestamp-interval '5 seconds' THEN 'PASS completed insert server receipt' ELSE 'FAIL completed insert server receipt' END FROM public.couple_tasks WHERE id='10000000-0000-4000-8000-000000000009';
+INSERT INTO public.trivia_questions(id,user_id,question,answer) VALUES ('30000000-0000-4000-8000-000000000009',auth.uid(),'new question','new answer');
+SELECT CASE WHEN guess IS NULL AND guessed_at IS NULL AND correct IS NULL THEN 'PASS new unanswered trivia' ELSE 'FAIL new unanswered trivia' END FROM public.trivia_questions WHERE id='30000000-0000-4000-8000-000000000009';
+ROLLBACK;
+BEGIN;
+UPDATE public.couple_tasks SET title='legacy updated without falsifying history' WHERE id='10000000-0000-4000-8000-000000000003';
+SELECT CASE WHEN done_by='22222222-2222-4222-8222-222222222222' AND done_at='2024-01-01' THEN 'PASS historical completion preserved' ELSE 'FAIL historical completion preserved' END FROM public.couple_tasks WHERE id='10000000-0000-4000-8000-000000000003';
+SELECT CASE WHEN guess='legacy guess' AND guessed_at='2024-01-01' AND correct=false THEN 'PASS historical trivia preserved' ELSE 'FAIL historical trivia preserved' END FROM public.trivia_questions WHERE id='30000000-0000-4000-8000-000000000003';
+ROLLBACK;
+SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+SELECT pg_temp.expect_forbidden('trivia blank response',$q$UPDATE public.trivia_questions SET guess='   ' WHERE id='30000000-0000-4000-8000-000000000001'$q$);
+RESET ROLE;
