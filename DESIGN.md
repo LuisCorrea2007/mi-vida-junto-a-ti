@@ -1,0 +1,3 @@
+# Nuestro Espacio · Café
+Reference: Coffee Shop Mobile App Design (Community), Figma node 421:1289, visual review 27 Dec 2026. Adapted for an intimate two-person app, no coffee-commerce copy/assets.
+Palette: espresso #24211F, background #FAF8F5, white #FFFFFF, dark caramel #955834 (accessible controls), light caramel #B47A52 accent, ink #28231F. Figtree for UI/display; Fraunces only for intentional quotations. Spacing 4/8/12/16/24/36. Rounded 10–20 px, restrained shadows. Header dark, photo or graphic card faces, horizontal secondary categories, five bottom destinations. Cohesive shared UI tokens in src/styles.css; private photo cards continue to use signed URLs. All routes, auth, forms, reads/writes remain in existing modules. Navigation is a presentation layer only.

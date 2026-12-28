@@ -33,16 +33,20 @@ import { Route as AuthenticatedDiversionRouteImport } from './routes/_authentica
 import { Route as AuthenticatedEstadisticasRouteImport } from './routes/_authenticated/estadisticas'
 import { Route as AuthenticatedGaleriaRouteImport } from './routes/_authenticated/galeria'
 import { Route as AuthenticatedJuegosRouteImport } from './routes/_authenticated/juegos'
+import { Route as AuthenticatedJuntosRouteImport } from './routes/_authenticated/juntos'
 import { Route as AuthenticatedLibroRouteImport } from './routes/_authenticated/libro'
 import { Route as AuthenticatedLibrosRouteImport } from './routes/_authenticated/libros'
 import { Route as AuthenticatedLugaresRouteImport } from './routes/_authenticated/lugares'
 import { Route as AuthenticatedMensajesRouteImport } from './routes/_authenticated/mensajes'
 import { Route as AuthenticatedMetasRouteImport } from './routes/_authenticated/metas'
 import { Route as AuthenticatedMundoRouteImport } from './routes/_authenticated/mundo'
+import { Route as AuthenticatedNosotrosRouteImport } from './routes/_authenticated/nosotros'
 import { Route as AuthenticatedPanelRouteImport } from './routes/_authenticated/panel'
 import { Route as AuthenticatedPelisRouteImport } from './routes/_authenticated/pelis'
+import { Route as AuthenticatedPlanesRouteImport } from './routes/_authenticated/planes'
 import { Route as AuthenticatedPromesasRouteImport } from './routes/_authenticated/promesas'
 import { Route as AuthenticatedRecetasRouteImport } from './routes/_authenticated/recetas'
+import { Route as AuthenticatedRecuerdosRouteImport } from './routes/_authenticated/recuerdos'
 import { Route as AuthenticatedRetosRouteImport } from './routes/_authenticated/retos'
 import { Route as AuthenticatedRitualesRouteImport } from './routes/_authenticated/rituales'
 import { Route as AuthenticatedRuletaRouteImport } from './routes/_authenticated/ruleta'
@@ -176,6 +180,11 @@ const AuthenticatedJuegosRoute = AuthenticatedJuegosRouteImport.update({
   path: '/juegos',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedJuntosRoute = AuthenticatedJuntosRouteImport.update({
+  id: '/juntos',
+  path: '/juntos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedLibroRoute = AuthenticatedLibroRouteImport.update({
   id: '/libro',
   path: '/libro',
@@ -206,6 +215,11 @@ const AuthenticatedMundoRoute = AuthenticatedMundoRouteImport.update({
   path: '/mundo',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNosotrosRoute = AuthenticatedNosotrosRouteImport.update({
+  id: '/nosotros',
+  path: '/nosotros',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPanelRoute = AuthenticatedPanelRouteImport.update({
   id: '/panel',
   path: '/panel',
@@ -216,6 +230,11 @@ const AuthenticatedPelisRoute = AuthenticatedPelisRouteImport.update({
   path: '/pelis',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPlanesRoute = AuthenticatedPlanesRouteImport.update({
+  id: '/planes',
+  path: '/planes',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPromesasRoute = AuthenticatedPromesasRouteImport.update({
   id: '/promesas',
   path: '/promesas',
@@ -224,6 +243,11 @@ const AuthenticatedPromesasRoute = AuthenticatedPromesasRouteImport.update({
 const AuthenticatedRecetasRoute = AuthenticatedRecetasRouteImport.update({
   id: '/recetas',
   path: '/recetas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedRecuerdosRoute = AuthenticatedRecuerdosRouteImport.update({
+  id: '/recuerdos',
+  path: '/recuerdos',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedRetosRoute = AuthenticatedRetosRouteImport.update({
@@ -308,16 +332,20 @@ export interface FileRoutesByFullPath {
   '/estadisticas': typeof AuthenticatedEstadisticasRoute
   '/galeria': typeof AuthenticatedGaleriaRoute
   '/juegos': typeof AuthenticatedJuegosRoute
+  '/juntos': typeof AuthenticatedJuntosRoute
   '/libro': typeof AuthenticatedLibroRoute
   '/libros': typeof AuthenticatedLibrosRoute
   '/lugares': typeof AuthenticatedLugaresRoute
   '/mensajes': typeof AuthenticatedMensajesRoute
   '/metas': typeof AuthenticatedMetasRoute
   '/mundo': typeof AuthenticatedMundoRoute
+  '/nosotros': typeof AuthenticatedNosotrosRoute
   '/panel': typeof AuthenticatedPanelRoute
   '/pelis': typeof AuthenticatedPelisRoute
+  '/planes': typeof AuthenticatedPlanesRoute
   '/promesas': typeof AuthenticatedPromesasRoute
   '/recetas': typeof AuthenticatedRecetasRoute
+  '/recuerdos': typeof AuthenticatedRecuerdosRoute
   '/retos': typeof AuthenticatedRetosRoute
   '/rituales': typeof AuthenticatedRitualesRoute
   '/ruleta': typeof AuthenticatedRuletaRoute
@@ -354,16 +382,20 @@ export interface FileRoutesByTo {
   '/estadisticas': typeof AuthenticatedEstadisticasRoute
   '/galeria': typeof AuthenticatedGaleriaRoute
   '/juegos': typeof AuthenticatedJuegosRoute
+  '/juntos': typeof AuthenticatedJuntosRoute
   '/libro': typeof AuthenticatedLibroRoute
   '/libros': typeof AuthenticatedLibrosRoute
   '/lugares': typeof AuthenticatedLugaresRoute
   '/mensajes': typeof AuthenticatedMensajesRoute
   '/metas': typeof AuthenticatedMetasRoute
   '/mundo': typeof AuthenticatedMundoRoute
+  '/nosotros': typeof AuthenticatedNosotrosRoute
   '/panel': typeof AuthenticatedPanelRoute
   '/pelis': typeof AuthenticatedPelisRoute
+  '/planes': typeof AuthenticatedPlanesRoute
   '/promesas': typeof AuthenticatedPromesasRoute
   '/recetas': typeof AuthenticatedRecetasRoute
+  '/recuerdos': typeof AuthenticatedRecuerdosRoute
   '/retos': typeof AuthenticatedRetosRoute
   '/rituales': typeof AuthenticatedRitualesRoute
   '/ruleta': typeof AuthenticatedRuletaRoute
@@ -402,16 +434,20 @@ export interface FileRoutesById {
   '/_authenticated/estadisticas': typeof AuthenticatedEstadisticasRoute
   '/_authenticated/galeria': typeof AuthenticatedGaleriaRoute
   '/_authenticated/juegos': typeof AuthenticatedJuegosRoute
+  '/_authenticated/juntos': typeof AuthenticatedJuntosRoute
   '/_authenticated/libro': typeof AuthenticatedLibroRoute
   '/_authenticated/libros': typeof AuthenticatedLibrosRoute
   '/_authenticated/lugares': typeof AuthenticatedLugaresRoute
   '/_authenticated/mensajes': typeof AuthenticatedMensajesRoute
   '/_authenticated/metas': typeof AuthenticatedMetasRoute
   '/_authenticated/mundo': typeof AuthenticatedMundoRoute
+  '/_authenticated/nosotros': typeof AuthenticatedNosotrosRoute
   '/_authenticated/panel': typeof AuthenticatedPanelRoute
   '/_authenticated/pelis': typeof AuthenticatedPelisRoute
+  '/_authenticated/planes': typeof AuthenticatedPlanesRoute
   '/_authenticated/promesas': typeof AuthenticatedPromesasRoute
   '/_authenticated/recetas': typeof AuthenticatedRecetasRoute
+  '/_authenticated/recuerdos': typeof AuthenticatedRecuerdosRoute
   '/_authenticated/retos': typeof AuthenticatedRetosRoute
   '/_authenticated/rituales': typeof AuthenticatedRitualesRoute
   '/_authenticated/ruleta': typeof AuthenticatedRuletaRoute
@@ -450,16 +486,20 @@ export interface FileRouteTypes {
     | '/estadisticas'
     | '/galeria'
     | '/juegos'
+    | '/juntos'
     | '/libro'
     | '/libros'
     | '/lugares'
     | '/mensajes'
     | '/metas'
     | '/mundo'
+    | '/nosotros'
     | '/panel'
     | '/pelis'
+    | '/planes'
     | '/promesas'
     | '/recetas'
+    | '/recuerdos'
     | '/retos'
     | '/rituales'
     | '/ruleta'
@@ -496,16 +536,20 @@ export interface FileRouteTypes {
     | '/estadisticas'
     | '/galeria'
     | '/juegos'
+    | '/juntos'
     | '/libro'
     | '/libros'
     | '/lugares'
     | '/mensajes'
     | '/metas'
     | '/mundo'
+    | '/nosotros'
     | '/panel'
     | '/pelis'
+    | '/planes'
     | '/promesas'
     | '/recetas'
+    | '/recuerdos'
     | '/retos'
     | '/rituales'
     | '/ruleta'
@@ -543,16 +587,20 @@ export interface FileRouteTypes {
     | '/_authenticated/estadisticas'
     | '/_authenticated/galeria'
     | '/_authenticated/juegos'
+    | '/_authenticated/juntos'
     | '/_authenticated/libro'
     | '/_authenticated/libros'
     | '/_authenticated/lugares'
     | '/_authenticated/mensajes'
     | '/_authenticated/metas'
     | '/_authenticated/mundo'
+    | '/_authenticated/nosotros'
     | '/_authenticated/panel'
     | '/_authenticated/pelis'
+    | '/_authenticated/planes'
     | '/_authenticated/promesas'
     | '/_authenticated/recetas'
+    | '/_authenticated/recuerdos'
     | '/_authenticated/retos'
     | '/_authenticated/rituales'
     | '/_authenticated/ruleta'
@@ -744,6 +792,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedJuegosRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/juntos': {
+      id: '/_authenticated/juntos'
+      path: '/juntos'
+      fullPath: '/juntos'
+      preLoaderRoute: typeof AuthenticatedJuntosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/libro': {
       id: '/_authenticated/libro'
       path: '/libro'
@@ -786,6 +841,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMundoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/nosotros': {
+      id: '/_authenticated/nosotros'
+      path: '/nosotros'
+      fullPath: '/nosotros'
+      preLoaderRoute: typeof AuthenticatedNosotrosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/panel': {
       id: '/_authenticated/panel'
       path: '/panel'
@@ -800,6 +862,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPelisRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/planes': {
+      id: '/_authenticated/planes'
+      path: '/planes'
+      fullPath: '/planes'
+      preLoaderRoute: typeof AuthenticatedPlanesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/promesas': {
       id: '/_authenticated/promesas'
       path: '/promesas'
@@ -812,6 +881,13 @@ declare module '@tanstack/react-router' {
       path: '/recetas'
       fullPath: '/recetas'
       preLoaderRoute: typeof AuthenticatedRecetasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/recuerdos': {
+      id: '/_authenticated/recuerdos'
+      path: '/recuerdos'
+      fullPath: '/recuerdos'
+      preLoaderRoute: typeof AuthenticatedRecuerdosRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/retos': {
@@ -914,16 +990,20 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedEstadisticasRoute: typeof AuthenticatedEstadisticasRoute
   AuthenticatedGaleriaRoute: typeof AuthenticatedGaleriaRoute
   AuthenticatedJuegosRoute: typeof AuthenticatedJuegosRoute
+  AuthenticatedJuntosRoute: typeof AuthenticatedJuntosRoute
   AuthenticatedLibroRoute: typeof AuthenticatedLibroRoute
   AuthenticatedLibrosRoute: typeof AuthenticatedLibrosRoute
   AuthenticatedLugaresRoute: typeof AuthenticatedLugaresRoute
   AuthenticatedMensajesRoute: typeof AuthenticatedMensajesRoute
   AuthenticatedMetasRoute: typeof AuthenticatedMetasRoute
   AuthenticatedMundoRoute: typeof AuthenticatedMundoRoute
+  AuthenticatedNosotrosRoute: typeof AuthenticatedNosotrosRoute
   AuthenticatedPanelRoute: typeof AuthenticatedPanelRoute
   AuthenticatedPelisRoute: typeof AuthenticatedPelisRoute
+  AuthenticatedPlanesRoute: typeof AuthenticatedPlanesRoute
   AuthenticatedPromesasRoute: typeof AuthenticatedPromesasRoute
   AuthenticatedRecetasRoute: typeof AuthenticatedRecetasRoute
+  AuthenticatedRecuerdosRoute: typeof AuthenticatedRecuerdosRoute
   AuthenticatedRetosRoute: typeof AuthenticatedRetosRoute
   AuthenticatedRitualesRoute: typeof AuthenticatedRitualesRoute
   AuthenticatedRuletaRoute: typeof AuthenticatedRuletaRoute
@@ -957,16 +1037,20 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEstadisticasRoute: AuthenticatedEstadisticasRoute,
   AuthenticatedGaleriaRoute: AuthenticatedGaleriaRoute,
   AuthenticatedJuegosRoute: AuthenticatedJuegosRoute,
+  AuthenticatedJuntosRoute: AuthenticatedJuntosRoute,
   AuthenticatedLibroRoute: AuthenticatedLibroRoute,
   AuthenticatedLibrosRoute: AuthenticatedLibrosRoute,
   AuthenticatedLugaresRoute: AuthenticatedLugaresRoute,
   AuthenticatedMensajesRoute: AuthenticatedMensajesRoute,
   AuthenticatedMetasRoute: AuthenticatedMetasRoute,
   AuthenticatedMundoRoute: AuthenticatedMundoRoute,
+  AuthenticatedNosotrosRoute: AuthenticatedNosotrosRoute,
   AuthenticatedPanelRoute: AuthenticatedPanelRoute,
   AuthenticatedPelisRoute: AuthenticatedPelisRoute,
+  AuthenticatedPlanesRoute: AuthenticatedPlanesRoute,
   AuthenticatedPromesasRoute: AuthenticatedPromesasRoute,
   AuthenticatedRecetasRoute: AuthenticatedRecetasRoute,
+  AuthenticatedRecuerdosRoute: AuthenticatedRecuerdosRoute,
   AuthenticatedRetosRoute: AuthenticatedRetosRoute,
   AuthenticatedRitualesRoute: AuthenticatedRitualesRoute,
   AuthenticatedRuletaRoute: AuthenticatedRuletaRoute,

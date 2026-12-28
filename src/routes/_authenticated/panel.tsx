@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CalendarHeart, Heart, Images, NotebookPen, Stars, Laugh, Video, HandHeart } from "lucide-react";
+import {
+  Activity,
+  CalendarHeart,
+  Heart,
+  HandHeart,
+  MessageCircleHeart,
+  ArrowRight,
+  Camera,
+  ChevronRight,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
@@ -19,9 +28,12 @@ export const Route = createFileRoute("/_authenticated/panel")({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { title: "Panel — Nuestro Espacio" },
-      { name: "description", content: "Resumen del día: tiempo juntos, próximas citas y últimos recuerdos." },
-      { property: "og:title", content: "Panel — Nuestro Espacio" },
+      { title: "Inicio — Nuestro Espacio" },
+      {
+        name: "description",
+        content: "Resumen del día: tiempo juntos, próximas citas y últimos recuerdos.",
+      },
+      { property: "og:title", content: "Inicio — Nuestro Espacio" },
       { property: "og:description", content: "Resumen diario de la pareja." },
     ],
   }),
@@ -124,107 +136,92 @@ function Panel() {
         supabase.from("events").select("id", { count: "exact", head: true }),
         supabase.from("wishes").select("id", { count: "exact", head: true }),
       ]);
-      return { notas: n.count ?? 0, fotos: p.count ?? 0, citas: e.count ?? 0, deseos: w.count ?? 0 };
+      return {
+        notas: n.count ?? 0,
+        fotos: p.count ?? 0,
+        citas: e.count ?? 0,
+        deseos: w.count ?? 0,
+      };
     },
   });
 
+  const { data: cover } = useSignedUrl(photos?.[0]?.file_path);
   const me = profiles?.find((p) => p.id === user?.id);
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      <section className="surface warm-gradient animate-fade-up relative overflow-hidden p-6 text-left sm:p-10 lg:min-h-72">
-        <p className="text-xs uppercase tracking-[0.25em] text-primary">
-          {greeting(me?.name)}
-        </p>
-        {elapsed ? (
-          <>
-            <h1 className="mt-4 max-w-3xl font-display text-4xl font-semibold sm:text-6xl">
-              {elapsed.dias.toLocaleString("es")} días juntos
-            </h1>
-            <p className="mt-3 font-mono text-sm text-muted-foreground">
-              {elapsed.horas}h {elapsed.minutos}m {elapsed.segundos}s
-            </p>
-          </>
-        ) : (
-          <div className="mt-3">
-            <h1 className="font-display text-3xl font-semibold">¿Desde cuándo son ustedes?</h1>
-            <Button asChild variant="outline" className="mt-4 rounded-full">
-              <Link to="/ajustes">Añadir fecha de aniversario</Link>
-            </Button>
-          </div>
-        )}
-        {anniversaryIn !== null && (
-          <p className="mt-4 inline-block rounded-full bg-primary/15 px-4 py-1.5 text-xs text-primary">
-            {anniversaryIn === 0
-              ? "¡Hoy es su aniversario!"
-              : `Faltan ${anniversaryIn} ${anniversaryIn === 1 ? "día" : "días"} para su aniversario`}
-          </p>
-        )}
-        <p className="mt-8 max-w-xl text-sm italic text-muted-foreground">“{quote}”</p>
-      </section>
-
-      <section className="surface p-6 sm:p-8">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="rounded-2xl bg-primary/15 p-3">
-              <HandHeart className="size-6 text-primary" />
-            </div>
-            <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-primary">Cuidarnos mejor</p>
-              <h2 className="mt-1 font-display text-xl font-semibold">Compartan lo que les hace bien</h2>
-              <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-                Guarden sus necesidades, límites y pequeñas formas de acompañarse.
+      <section className="cafe-panel-hero">
+        <div className="cafe-hero-copy">
+          <p className="hub-eyebrow">{greeting(me?.name)}</p>
+          {elapsed ? (
+            <>
+              <h1 className="mt-3 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">
+                {elapsed.dias.toLocaleString("es")} días juntos
+              </h1>
+              <p className="mt-3 text-sm tabular-nums text-stone-300">
+                {elapsed.horas}h {elapsed.minutos}m {elapsed.segundos}s
               </p>
+            </>
+          ) : (
+            <div className="mt-3">
+              <h1 className="font-display text-3xl font-semibold">¿Desde cuándo son ustedes?</h1>
+              <Button
+                asChild
+                className="mt-4 rounded-lg bg-[#955834] text-white hover:bg-[#78472b]"
+              >
+                <Link to="/ajustes">Añadir fecha de aniversario</Link>
+              </Button>
             </div>
-          </div>
-          <Button asChild className="rounded-full shrink-0">
-            <Link to="/cuidarnos">Abrir Cuidarnos</Link>
-          </Button>
+          )}
+          {anniversaryIn !== null && (
+            <p className="mt-4 anniversary-badge">
+              {anniversaryIn === 0
+                ? "¡Hoy es su aniversario!"
+                : `Faltan ${anniversaryIn} ${anniversaryIn === 1 ? "día" : "días"} para su aniversario`}
+            </p>
+          )}
+          <p className="mt-6 max-w-xl hero-quote">“{quote}”</p>
+        </div>
+        <div className="cafe-hero-art" aria-hidden="true">
+          <div className="cafe-ring cafe-ring-one" />
+          <div className="cafe-ring cafe-ring-two" />
+          <Heart className="cafe-ring-heart" />
+          {cover && (
+            <img
+              src={cover}
+              alt=""
+              className="cafe-cover"
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+            />
+          )}
         </div>
       </section>
 
-      <section className="surface p-5">
-        <p className="text-xs uppercase tracking-[0.2em] text-primary">Accesos rápidos</p>
-        <div className="mt-4 flex flex-wrap gap-2">
+      <section aria-label="Accesos rápidos">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">Hoy, juntos</h2>
+          <Link to="/nosotros" className="text-sm font-semibold text-primary">
+            Ver más <ChevronRight className="inline size-4" />
+          </Link>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
-            { label: "Escribir una nota", to: "/notas" as const },
-            { label: "Subir una foto", to: "/galeria" as const },
-            { label: "Crear una cita", to: "/calendario" as const },
-            { label: "Grabar un video", to: "/videos" as const },
-            { label: "Dedicarle algo", to: "/dedicatorias" as const },
-            { label: "Check-in del día", to: "/conexion" as const },
-            { label: "Guardar un deseo", to: "/deseos" as const },
-            { label: "Cápsula del tiempo", to: "/capsulas" as const },
-            { label: "Regalar un cupón", to: "/cupones" as const },
-            { label: "Nueva meta juntos", to: "/metas" as const },
-            { label: "Nuestros rituales", to: "/rituales" as const },
-            { label: "Cuidarnos mejor", to: "/cuidarnos" as const },
-            { label: "Añadir un pendiente", to: "/tareas" as const },
+            { label: "Enviar mensaje", to: "/mensajes" as const, icon: MessageCircleHeart },
+            { label: "Compartir cómo estoy", to: "/conexion" as const, icon: HandHeart },
+            { label: "Guardar recuerdo", to: "/galeria" as const, icon: Camera },
+            { label: "Crear una cita", to: "/calendario" as const, icon: CalendarHeart },
           ].map((a) => (
-            <Button key={a.label} asChild variant="outline" size="sm" className="rounded-full">
-              <Link to={a.to}>{a.label}</Link>
-            </Button>
+            <Link key={a.to} to={a.to} className="cafe-shortcut">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                <a.icon className="size-5" />
+              </span>
+              <span>{a.label}</span>
+            </Link>
           ))}
         </div>
       </section>
-
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {[
-          { label: "Notas", value: stats?.notas, icon: NotebookPen, to: "/notas" as const },
-          { label: "Fotos", value: stats?.fotos, icon: Images, to: "/galeria" as const },
-          { label: "Citas", value: stats?.citas, icon: CalendarHeart, to: "/calendario" as const },
-          { label: "Deseos", value: stats?.deseos, icon: Stars, to: "/deseos" as const },
-          { label: "Diversión", value: "∞", icon: Laugh, to: "/diversion" as const },
-          { label: "Videos", value: "", icon: Video, to: "/videos" as const },
-        ].map((s) => (
-          <Link key={s.label} to={s.to} className="surface group p-4">
-            <s.icon className="size-4 text-primary transition-transform duration-200 group-hover:scale-110" />
-            <p className="mt-3 font-display text-2xl font-semibold">{s.value ?? "—"}</p>
-            <p className="text-xs text-muted-foreground">{s.label}</p>
-          </Link>
-        ))}
-      </section>
-
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="surface p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -319,6 +316,7 @@ function Panel() {
       </section>
 
       <MoodBar />
+      {user && <ActivityWidget userId={user.id} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <NextCapsule />
@@ -341,10 +339,29 @@ function Panel() {
         </section>
       </div>
 
-      {user && <ActivityWidget userId={user.id} />}
-
       <Recuerdos />
 
+      <section className="surface p-4" aria-label="Nuestros números">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Nuestra historia en números</h2>
+          <Link to="/estadisticas" className="text-xs font-semibold text-primary">
+            Ver detalle <ArrowRight className="inline size-3" />
+          </Link>
+        </div>
+        <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+          {[
+            { label: "Notas", value: stats?.notas, to: "/notas" as const },
+            { label: "Fotos", value: stats?.fotos, to: "/galeria" as const },
+            { label: "Citas", value: stats?.citas, to: "/calendario" as const },
+            { label: "Deseos", value: stats?.deseos, to: "/deseos" as const },
+          ].map((v) => (
+            <Link key={v.to} to={v.to} className="rounded-xl bg-muted p-2 hover:bg-accent">
+              <span className="block text-xl font-bold tabular-nums">{v.value ?? "—"}</span>
+              <span className="text-xs text-muted-foreground">{v.label}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
       <section className="surface p-6 text-center">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Pregunta de hoy</p>
         <p className="mt-3 font-display text-xl">{question}</p>
@@ -377,8 +394,8 @@ function ActivityWidget({ userId }: { userId: string }) {
     <section className="surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-xl font-semibold">Lo último de tu pareja</h2>
-        <Link to="/cerca" className="text-xs text-primary hover:underline">
-          ¿Qué hace ahora?
+        <Link to="/mensajes" className="text-xs text-primary hover:underline">
+          Mensajes
         </Link>
       </div>
       {activity?.length ? (
@@ -393,7 +410,9 @@ function ActivityWidget({ userId }: { userId: string }) {
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{a.title}</span>
                   {a.message && (
-                    <span className="block truncate text-xs text-muted-foreground">{a.message}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {a.message}
+                    </span>
                   )}
                 </span>
                 <span className="shrink-0 text-[11px] text-muted-foreground">
