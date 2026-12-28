@@ -1,5 +1,5 @@
 /** Browser-only helpers for virtual albums, timeline and a bounded local PDF export. */
-export type MemoryKind = "foto" | "nota" | "video" | "cita";
+export type MemoryKind = "foto" | "nota" | "video" | "cita" | "hito";
 export type MemoryEntry = {
   id: string;
   kind: MemoryKind;
@@ -51,6 +51,7 @@ type MemoryRows = {
   }[];
   videos: readonly { id: string; titulo: string; created_at: string }[];
   events: readonly { id: string; title: string; date: string }[];
+  milestones?: readonly { id: string; title: string; date: string }[];
 };
 export function memoryHistory(rows: MemoryRows, today: string): MemoryEntry[] {
   const result: MemoryEntry[] = [];
@@ -86,7 +87,12 @@ export function memoryHistory(rows: MemoryRows, today: string): MemoryEntry[] {
     if (date && date <= today)
       result.push({ id: e.id, kind: "cita", title: e.title.trim() || "Una cita", date });
   }
-  const kinds: MemoryKind[] = ["foto", "nota", "video", "cita"];
+  for (const h of rows.milestones ?? []) {
+    const date = memoryDateKey(h.date);
+    if (date && date <= today)
+      result.push({ id: h.id, kind: "hito", title: h.title.trim() || "Un hito", date });
+  }
+  const kinds: MemoryKind[] = ["foto", "nota", "video", "cita", "hito"];
   return result.sort(
     (a, b) =>
       b.date.localeCompare(a.date) ||

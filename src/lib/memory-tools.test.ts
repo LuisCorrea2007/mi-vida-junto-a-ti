@@ -75,15 +75,19 @@ describe("recuerdos", () => {
           { id: "e", title: "Salida", date: "2025-02-02" },
           { id: "f", title: "Futura", date: "2027-01-01" },
         ],
+        milestones: [
+          { id: "h", title: "Nuestro primer viaje", date: "2025-02-01" },
+          { id: "i", title: "Aún no", date: "2027-01-01" },
+        ],
       },
       "2026-01-01",
     );
-    expect(rows.map((r) => r.id)).toEqual(["c", "p", "v", "e"]);
+    expect(rows.map((r) => r.id)).toEqual(["c", "p", "v", "e", "h"]);
     expect(
       filterMemories(rows, { month: "2025-02", kind: "foto", term: "CAFE" }).map((r) => r.id),
     ).toEqual(["p"]);
     expect(planExport(rows, 2).map((r) => r.id)).toEqual(["c", "p"]);
-    expect(planExport(rows, 100).length).toBe(4);
+    expect(planExport(rows, 100).length).toBe(5);
     expect(
       planExport(
         Array.from({ length: 40 }, () => rows[0]!),

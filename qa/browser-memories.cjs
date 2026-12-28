@@ -111,6 +111,10 @@ const records = {
     { id: uid(7), user_id: user.id, title: "Cita de febrero", date: "2025-02-02" },
     { id: uid(8), user_id: user.id, title: "CITA_FUTURA", date: "2099-02-01" },
   ],
+  milestones: [
+    { id: uid(9), user_id: partner, title: "Primer viaje", date: "2025-02-01" },
+    { id: uid(10), user_id: user.id, title: "HITO_FUTURO", date: "2099-01-01" },
+  ],
   albums: [],
   photo_reactions: [],
   photo_comments: [],
@@ -122,6 +126,8 @@ const results = [],
   writes = [];
 let jpeg = Buffer.alloc(0),
   denySelected = false,
+  denyMilestone = false,
+  denyDirect = false,
   denyDownload = false,
   denyAfterDownload = false,
   uploads = 0;
@@ -196,10 +202,16 @@ let jpeg = Buffer.alloc(0),
     let rows = records[table] ?? [];
     const filter = (row) =>
       [...u.searchParams.entries()].every(([key, value]) => {
-        if (value.startsWith("eq.")) return String(row[key]) === value.slice(3);
+        if (value.startsWith("eq."))
+          return (
+            String(row[key]) === value.slice(3) &&
+            !(denyDirect && table === "photos" && key === "id")
+          );
         if (value.startsWith("in.("))
           return (
-            value.slice(4, -1).split(",").includes(row[key]) && !(denySelected && row.id === uid(1))
+            value.slice(4, -1).split(",").includes(row[key]) &&
+            !(denySelected && row.id === uid(1)) &&
+            !(denyMilestone && row.id === uid(9))
           );
         if (value.startsWith("lte.")) return String(row[key]) <= value.slice(4);
         return true;
@@ -282,13 +294,37 @@ let jpeg = Buffer.alloc(0),
     assert.equal(await tl.getByText("Carta de febrero", { exact: true }).count(), 1);
     assert.equal(await tl.getByText("Video de febrero", { exact: true }).count(), 1);
     assert.equal(await tl.getByText("Cita de febrero", { exact: true }).count(), 1);
-    for (const absent of ["NOTA_ARCHIVADA", "NOTA_FUTURA", "CITA_FUTURA"])
+    await tl.getByText("Primer viaje", { exact: true }).waitFor();
+    for (const absent of ["NOTA_ARCHIVADA", "NOTA_FUTURA", "CITA_FUTURA", "HITO_FUTURO"])
       assert.equal(await tl.getByText(absent, { exact: true }).count(), 0);
     await page.locator("#memory-month").selectOption("2025-02");
     await page.locator("#memory-kind").selectOption("foto");
     await page.locator("#memory-search").fill("CAFE");
     await tl.getByText("1 recuerdo encontrado", { exact: true }).waitFor();
     await page.screenshot({ path: path.join(out, "timeline-mobile.png"), fullPage: true });
+  });
+  await test("Hitos del diario: filtro, enlace y RLS de exportación", async () => {
+    await page.locator("#memory-kind").selectOption("hito");
+    await page.locator("#memory-search").fill("");
+    const row = page.getByRole("link", { name: /Primer viaje/ });
+    await row.waitFor();
+    assert.equal(await row.getAttribute("href"), "/diario");
+    assert.equal(await page.getByText("HITO_FUTURO", { exact: true }).count(), 0);
+    denyMilestone = true;
+    await page.getByRole("button", { name: "Descargar PDF" }).click();
+    await page
+      .getByText(/Los recuerdos cambiaron/)
+      .last()
+      .waitFor();
+    await page.getByRole("button", { name: "Descargar PDF" }).waitFor();
+    denyMilestone = false;
+    const dlWait = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Descargar PDF" }).click();
+    const dl = await dlWait;
+    await dl.saveAs(path.join(out, "hito-privado.pdf"));
+    assert(requests.some((r) => r.includes("/rest/v1/milestones") && r.includes("id=in.")));
+    await page.locator("#memory-kind").selectOption("foto");
+    await page.locator("#memory-search").fill("CAFE");
   });
   await test("PDF real descargado: una página, JPEG válido y acceso revalidado", async () => {
     const downloadPromise = page.waitForEvent("download");
@@ -310,7 +346,11 @@ let jpeg = Buffer.alloc(0),
     };
     page.on("download", listener);
     await page.getByRole("button", { name: "Descargar PDF" }).click();
-    await page.getByText(/Los recuerdos cambiaron/).waitFor();
+    await page
+      .getByText(/Los recuerdos cambiaron/)
+      .last()
+      .waitFor();
+    await page.getByRole("button", { name: "Descargar PDF" }).waitFor();
     assert.equal(downloaded, false);
     page.off("download", listener);
     denySelected = false;
@@ -322,12 +362,20 @@ let jpeg = Buffer.alloc(0),
       downloaded = true;
     };
     page.on("download", listener);
-    await page.getByRole("button", { name: "Descargar PDF" }).click();
-    await page.getByText(/Los recuerdos cambiaron/).waitFor();
-    assert.equal(downloaded, false);
-    page.off("download", listener);
-    denySelected = false;
-    denyAfterDownload = false;
+    try {
+      await page.getByRole("button", { name: "Descargar PDF" }).click();
+      await page
+        .getByText(/Los recuerdos cambiaron/)
+        .last()
+        .waitFor();
+      await page.getByRole("button", { name: "Descargar PDF" }).waitFor();
+      assert.equal(denySelected, true, "Debe revocarse durante una descarga de foto");
+      assert.equal(downloaded, false);
+    } finally {
+      page.off("download", listener);
+      denySelected = false;
+      denyAfterDownload = false;
+    }
   });
   await test("Foto sin permiso de almacenamiento: PDF conserva título y avisa", async () => {
     denyDownload = true;
@@ -427,6 +475,86 @@ let jpeg = Buffer.alloc(0),
     await page.getByRole("link", { name: "Ver línea de tiempo" }).click();
     await page.getByRole("heading", { name: "Línea de tiempo", exact: true }).waitFor();
     await page.screenshot({ path: path.join(out, "timeline-desktop.png") });
+  });
+  await test("Galería grande: render limitado, firma diferida y carga progresiva", async () => {
+    for (let i = 0; i < 120; i++)
+      records.photos.push({
+        id: uid(500 + i),
+        user_id: user.id,
+        file_path: `photos/${user.id}/fixture-${i}.jpg`,
+        caption: `Fixture ${i}`,
+        taken_at: null,
+        created_at: "2026-03-01T12:00:00Z",
+        album_id: null,
+        is_favorite: false,
+      });
+    const countSigned = () =>
+      requests.filter((s) => s.startsWith("POST /storage/v1/object/sign/")).length;
+    const before = countSigned();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(app + "/galeria");
+    await page.waitForFunction(() => document.querySelectorAll(".memory-tile").length === 100);
+    await page.waitForTimeout(800);
+    assert.equal(await page.locator(".memory-tile").count(), 100);
+    assert(countSigned() - before <= 25, "Se firmaron demasiadas imágenes al inicio");
+    await page.getByRole("button", { name: /Mostrar más fotos/ }).click();
+    assert.equal(await page.locator(".memory-tile").count(), records.photos.length);
+    await page.getByRole("button", { name: "Abrir foto: Fixture 119" }).click();
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+  });
+  await test("Inicio: un día como hoy usa fecha de captura y abre la foto exacta", async () => {
+    const d = new Date();
+    let day = d.getDate(),
+      month = d.getMonth() + 1,
+      year = d.getFullYear() - 1;
+    if (month === 2 && day === 29) year = d.getFullYear() - 4;
+    const same = year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    const uploaded = "2026-01-01T12:00:00Z";
+    records.photos.push({
+      id: uid(45),
+      user_id: user.id,
+      file_path: `photos/${user.id}/aniversario.jpg`,
+      caption: "ANIVERSARIO_CAPTURADO",
+      taken_at: same,
+      created_at: uploaded,
+      album_id: null,
+      is_favorite: false,
+    });
+    records.notes.push(
+      {
+        id: uid(46),
+        user_id: user.id,
+        title: "ANIVERSARIO_NOTA_ARCHIVADA",
+        created_at: same + "T12:00:00Z",
+        scheduled_date: null,
+        is_archived: true,
+      },
+      {
+        id: uid(47),
+        user_id: user.id,
+        title: "ANIVERSARIO_NOTA_PROGRAMADA",
+        created_at: same + "T12:00:00Z",
+        scheduled_date: "2099-01-01",
+        is_archived: false,
+      },
+    );
+    await page.goto(app + "/panel");
+    const card = page.getByRole("heading", { name: "Un día como hoy" }).locator("xpath=../..");
+    const link = card.getByRole("link", { name: /ANIVERSARIO_CAPTURADO/ });
+    await link.waitFor();
+    assert.equal(await card.getByText("ANIVERSARIO_NOTA_ARCHIVADA", { exact: true }).count(), 0);
+    assert.equal(await card.getByText("ANIVERSARIO_NOTA_PROGRAMADA", { exact: true }).count(), 0);
+    await link.click();
+    await page.waitForURL("**/galeria?foto=" + uid(45));
+    await page.getByRole("dialog").waitFor();
+  });
+  await test("Enlace directo de foto revocado no abre visor", async () => {
+    denyDirect = true;
+    await page.goto(app + "/galeria?foto=" + uid(45));
+    await page.getByText(/La foto no está disponible o ya no tienes acceso/).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    denyDirect = false;
   });
   await test("Sin solicitudes externas nuevas ni errores JavaScript (fuentes externas preexistentes bloqueadas)", async () => {
     assert(

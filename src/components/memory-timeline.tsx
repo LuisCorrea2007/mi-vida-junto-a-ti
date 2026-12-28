@@ -26,6 +26,7 @@ const types = {
   nota: { label: "Notas", icon: NotebookPen },
   video: { label: "Videos", icon: Video },
   cita: { label: "Citas", icon: CalendarHeart },
+  hito: { label: "Hitos del diario", icon: Heart },
 };
 const PAGE_SIZE = 100;
 const MAX_ROWS_PER_KIND = 1000;
@@ -81,6 +82,12 @@ function TimelineRow({ entry }: { entry: MemoryEntry }) {
           {copy}
         </Link>
       );
+    case "hito":
+      return (
+        <Link className={className} to="/diario">
+          {copy}
+        </Link>
+      );
     case "video":
       return (
         <Link className={className} to="/videos">
@@ -107,7 +114,7 @@ function TimelineForUser({ userId }: { userId: string }) {
   const [progress, setProgress] = useState(0);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
-  useRealtime("photos", "notes", "videos_diarios", "events");
+  useRealtime("photos", "notes", "videos_diarios", "events", "milestones");
   const photos = useQuery({
     queryKey: ["photos", "timeline", userId, limit],
     queryFn: async ({ signal }) => {
@@ -166,7 +173,22 @@ function TimelineForUser({ userId }: { userId: string }) {
       return data ?? [];
     },
   });
-  const queries = [photos, notes, videos, events];
+  const milestones = useQuery({
+    queryKey: ["milestones", "timeline", userId, limit, today],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase
+        .from("milestones")
+        .select("id,title,date")
+        .lte("date", today)
+        .order("date", { ascending: false })
+        .order("id", { ascending: false })
+        .range(0, limit - 1)
+        .abortSignal(signal);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const queries = [photos, notes, videos, events, milestones];
   const pending = queries.some((q) => q.isLoading);
   const error = queries.some((q) => q.isError);
   const hasMore = queries.some((q) => (q.data?.length ?? 0) >= limit);
@@ -178,10 +200,11 @@ function TimelineForUser({ userId }: { userId: string }) {
           notes: notes.data ?? [],
           videos: videos.data ?? [],
           events: events.data ?? [],
+          milestones: milestones.data ?? [],
         },
         today,
       ),
-    [photos.data, notes.data, videos.data, events.data, today],
+    [photos.data, notes.data, videos.data, events.data, milestones.data, today],
   );
   const months = useMemo(() => [...new Set(rows.map((r) => r.date.slice(0, 7)))], [rows]);
   const filtered = useMemo(
@@ -226,7 +249,7 @@ function TimelineForUser({ userId }: { userId: string }) {
       // bounded selected records under current RLS, and abort rather than silently omit.
       const ids = (k: MemoryKind) => filtered.filter((r) => r.kind === k).map((r) => r.id);
       const readSelection = async () => {
-        const [p, n, v, e] = await Promise.all([
+        const [p, n, v, e, h] = await Promise.all([
           ids("foto").length
             ? supabase
                 .from("photos")
@@ -255,12 +278,25 @@ function TimelineForUser({ userId }: { userId: string }) {
                 .in("id", ids("cita"))
                 .abortSignal(ctrl.signal)
             : Promise.resolve({ data: [], error: null }),
+          ids("hito").length
+            ? supabase
+                .from("milestones")
+                .select("id,title,date")
+                .in("id", ids("hito"))
+                .abortSignal(ctrl.signal)
+            : Promise.resolve({ data: [], error: null }),
         ]);
         await checkSession();
-        if (p.error || n.error || v.error || e.error)
+        if (p.error || n.error || v.error || e.error || h.error)
           throw new Error("No se pudo verificar el acceso actual a los recuerdos.");
         const fresh = memoryHistory(
-          { photos: p.data ?? [], notes: n.data ?? [], videos: v.data ?? [], events: e.data ?? [] },
+          {
+            photos: p.data ?? [],
+            notes: n.data ?? [],
+            videos: v.data ?? [],
+            events: e.data ?? [],
+            milestones: h.data ?? [],
+          },
           today,
         );
         const current = filterMemories(fresh, { month, kind, term });
@@ -341,7 +377,7 @@ function TimelineForUser({ userId }: { userId: string }) {
             Línea de tiempo
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Fotos, notas, videos y citas pasadas en un solo lugar.
+            Fotos, notas, videos, citas e hitos del diario en un solo lugar.
           </p>
         </div>
         <Link

@@ -78,7 +78,13 @@ export async function preparePhoto(file: File, optimize: boolean) {
   }
 }
 
-const labels = { foto: "Foto", nota: "Nota", video: "Video", cita: "Cita" };
+const labels = {
+  foto: "Foto",
+  nota: "Nota",
+  video: "Video",
+  cita: "Cita",
+  hito: "Hito del diario",
+};
 function wrap(
   ctx: CanvasRenderingContext2D,
   text: string,

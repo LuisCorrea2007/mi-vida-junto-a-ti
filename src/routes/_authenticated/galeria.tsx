@@ -666,6 +666,7 @@ function GalleryPage() {
   } = useQuery({
     queryKey: ["photos", "gallery-v3", user?.id],
     enabled: !!user,
+    staleTime: 0,
     refetchOnMount: "always",
     queryFn: async ({ signal }): Promise<Photo[]> => {
       // Fetch metadata in bounded pages. Signing is still deferred to viewport tiles.
@@ -695,11 +696,35 @@ function GalleryPage() {
     },
   });
 
+  // A notification may reference a photo newer than the cached gallery or outside the
+  // bounded gallery list. Always verify the exact ID under current RLS.
+  const validPhotoId = !!foto && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(foto);
+  const direct = useQuery({
+    queryKey: ["photos", "direct", user?.id, foto],
+    enabled: !!user && validPhotoId,
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+    queryFn: async ({ signal }): Promise<Photo | null> => {
+      const { data, error } = await supabase
+        .from("photos")
+        .select("id, file_path, caption, is_favorite, album_id, user_id, created_at, taken_at")
+        .eq("id", foto!)
+        .abortSignal(signal)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const allPhotos = useMemo(() => {
+    if (!foto || !direct.data || direct.isError) return photos ?? [];
+    return [direct.data, ...(photos ?? []).filter((p) => p.id !== direct.data?.id)];
+  }, [photos, foto, direct.data, direct.isError]);
   const term = query.trim().toLowerCase();
-  const months = useMemo(() => groupMonths(photos ?? []), [photos]);
+  const months = useMemo(() => groupMonths(allPhotos), [allPhotos]);
   const visible = useMemo(
     () =>
-      (photos ?? [])
+      allPhotos
         .filter(
           (p) =>
             (album === "todos" || p.album_id === album) &&
@@ -714,7 +739,7 @@ function GalleryPage() {
             : (photoDate(b) ?? b.created_at).localeCompare(photoDate(a) ?? a.created_at) ||
               b.created_at.localeCompare(a.created_at),
         ),
-    [photos, album, smartMonth, onlyFav, term, order],
+    [allPhotos, album, smartMonth, onlyFav, term, order],
   );
   useEffect(() => setRenderCount(100), [album, smartMonth, onlyFav, term, order]);
   const selectedIndex = photoIndex(visible, lightbox);
@@ -735,19 +760,44 @@ function GalleryPage() {
     requestAnimationFrame(() => lastTile.current?.focus());
   }, []);
 
-  // Abre directamente la foto que viene en un aviso (/galeria?foto=…).
+  // Abre el enlace sólo después de que una lectura nueva del servidor autorice el ID.
   useEffect(() => {
-    if (!foto || !photos || openedDeepLink.current === foto) return;
+    if (!foto) {
+      openedDeepLink.current = null;
+      return;
+    }
+    if (!user || openedDeepLink.current === `${user.id}:${foto}`) return;
+    if (validPhotoId && (!direct.isFetchedAfterMount || direct.isFetching)) return;
+    openedDeepLink.current = `${user.id}:${foto}`;
+    if (!validPhotoId || direct.isError || !direct.data) {
+      toast.error("La foto no está disponible o ya no tienes acceso.");
+      return;
+    }
     setAlbum("todos");
     setSmartMonth("todos");
     setOnlyFav(false);
     setQuery("");
-    if (photos.some((p) => p.id === foto)) {
-      openedDeepLink.current = foto;
-      setLightbox(foto);
-    }
-  }, [foto, photos]);
+    setLightbox(foto);
+  }, [
+    foto,
+    user,
+    validPhotoId,
+    direct.isFetchedAfterMount,
+    direct.isFetching,
+    direct.isError,
+    direct.data,
+  ]);
 
+  useEffect(() => {
+    if (
+      foto === lightbox &&
+      direct.isFetchedAfterMount &&
+      !direct.isFetching &&
+      (direct.isError || !direct.data)
+    ) {
+      setLightbox(null);
+    }
+  }, [foto, lightbox, direct.isFetchedAfterMount, direct.isFetching, direct.isError, direct.data]);
   async function saveCaption(p: Photo, text: string) {
     if (busy || p.user_id !== user?.id) return false;
     setBusy(true);
