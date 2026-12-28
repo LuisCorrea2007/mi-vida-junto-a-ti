@@ -114,3 +114,26 @@ negativos sintéticos deshabilitan el trigger, retiran UNIQUE, y otorgan
 INSERT en columna por separado, verificando rechazo y preservación de
 todas las marcas. El resumen de UI no muestra conteos cacheados sin
 lectura exitosa posterior al montaje o cuando la consulta está pausada.
+
+### Preflight / postflight SQL editor (solo lectura)
+
+`python3 qa/ritual-history/preflight_sql.py --check` verifica que los
+dos SELECT generados correspondan byte a byte al guard de la migración.
+
+- `preflight-readonly.sql`: 12 booleans (11 grupos de condiciones
+  exactas del guard + RPC/política nueva ausentes), 2 filas de conteo y
+  huella de tabla. Los cuerpos de tres funciones se comparan internamente;
+  no se muestran cuerpos, valores, hashes individuales ni datos personales.
+- `postflight-readonly.sql`: 5 booleans (RLS, política nueva, digest de
+  cuerpo RPC esperado, permisos efectivos navegador/servicio) y mismas
+  dos huellas. No ejecutar ningún RPC de escritura para comprobar.
+- Ejecutar cada SELECT en el editor de SQL autorizado usando el rol
+  previsto para migrar; si una condición es false, falta salida o hay
+  error, detener. Comparar huellas pre/post; un cambio concurrente real
+  podría alterarlas, no equivale automáticamente a pérdida de datos.
+  La migración vuelve a ejecutar los guards bajo lock y transacción.
+- Los SELECT solo retornan estructura booleana y conteo/huella agregada
+  de `couple_rituals` y `ritual_completions`; ninguna consulta a filas
+  de auth/storage/couples/members, ni ni siquiera hash individual.
+- `run.sh` comprueba salida exacta y huellas en fixture sintético.
+  No usar producción para depurar.

@@ -42,7 +42,23 @@ else
  p -c 'REVOKE INSERT(user_id) ON public.couple_members FROM authenticated;' >/dev/null
  echo 'PASS membership preflight refuses disabled capacity, missing unique, column INSERT; no historical changes'
 fi
+# Production-shaped SELECT-only preflight/postflight also verified against
+# the synthetic schema. Exact aggregate fingerprint must remain unchanged.
+if [[ "${RITUAL_RED_BASELINE:-0}" != 1 ]]; then
+ python3 "$root/qa/ritual-history/preflight_sql.py" --check >/dev/null
+ p -Atq -f "$root/qa/ritual-history/preflight-readonly.sql" >"$tmp/preflight.tsv"
+ test "$(grep -c '^guard|.*|t||$' "$tmp/preflight.tsv")" = 12
+ test "$(grep -c '^table|' "$tmp/preflight.tsv")" = 2
+fi
 p -f "$migration" >/dev/null
+if [[ "${RITUAL_RED_BASELINE:-0}" != 1 ]]; then
+ p -Atq -f "$root/qa/ritual-history/postflight-readonly.sql" >"$tmp/postflight.tsv"
+ test "$(grep -c '^guard|.*|t||$' "$tmp/postflight.tsv")" = 5
+ grep '^table|' "$tmp/preflight.tsv" >"$tmp/pre-rows.tsv"
+ grep '^table|' "$tmp/postflight.tsv" >"$tmp/post-rows.tsv"
+ cmp "$tmp/pre-rows.tsv" "$tmp/post-rows.tsv"
+ echo 'PASS read-only exact preflight/postflight and both table fingerprints'
+fi
 test "$(fingerprint)" = "$before"
 echo 'PASS exact historical fixture fingerprint preserved during migration'
 p -f "$root/qa/ritual-history/cases.sql"
