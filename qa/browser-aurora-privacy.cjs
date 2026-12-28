@@ -377,7 +377,13 @@ const results = [],
         .filter({ hasText: "Conexión recuperada" })
         .waitFor({ timeout: 30000 });
       const caches = await page.evaluate(async () => {
-        const c = await window.caches.open("nuestro-espacio-v4");
+        const names = await window.caches.keys();
+        if (
+          !names.includes("nuestro-espacio-v6") ||
+          names.some((n) => n.startsWith("nuestro-espacio") && n !== "nuestro-espacio-v6")
+        )
+          throw new Error("No se activó la caché actual o queda una versión obsoleta");
+        const c = await window.caches.open("nuestro-espacio-v6");
         return (await c.keys()).map((k) => new URL(k.url).pathname);
       });
       assert(caches.includes("/offline.html"));

@@ -1,4 +1,6 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { appRelease } from "./scripts/app-release.mjs";
+import { fileURLToPath } from "node:url";
 
 // Valores públicos del backend (clave publicable, segura en el cliente).
 // Se incrustan en la compilación para que el sitio publicado nunca quede sin conexión.
@@ -8,11 +10,20 @@ const PUBLIC_BACKEND = {
   VITE_SUPABASE_PROJECT_ID: "jutbwoquwasjmwcdrivm",
 } as const;
 
+// Use exactly the same allowlisted effective values for the fingerprint and for Vite.
+const effectivePublicBackend = Object.fromEntries(
+  Object.entries(PUBLIC_BACKEND).map(([key, value]) => [key, process.env[key] || value]),
+);
 export default defineConfig({
-  define: Object.fromEntries(
-    Object.entries(PUBLIC_BACKEND).map(([key, value]) => [
-      `import.meta.env.${key}`,
-      JSON.stringify(process.env[key] || value),
-    ]),
-  ),
+  define: {
+    "import.meta.env.VITE_APP_RELEASE": JSON.stringify(
+      appRelease(fileURLToPath(new URL(".", import.meta.url)), effectivePublicBackend),
+    ),
+    ...Object.fromEntries(
+      Object.entries(effectivePublicBackend).map(([key, value]) => [
+        `import.meta.env.${key}`,
+        JSON.stringify(value),
+      ]),
+    ),
+  },
 });
