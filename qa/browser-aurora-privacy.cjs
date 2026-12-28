@@ -3,7 +3,7 @@ const assert = require("node:assert/strict"),
   fs = require("node:fs"),
   path = require("node:path");
 const app = process.env.QA_APP_URL || "http://127.0.0.1:18895",
-  backend = "http://127.0.0.1:18765";
+  backend = process.env.QA_BACKEND_URL || "http://127.0.0.1:18765";
 const output = process.env.QA_OUTPUT_DIR || "/tmp/ne-aurora-privacy-browser";
 fs.mkdirSync(output, { recursive: true });
 const A = "11111111-1111-4111-8111-111111111111",

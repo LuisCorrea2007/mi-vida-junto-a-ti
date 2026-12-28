@@ -14,7 +14,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '
 const ctx=await browser.newContext({viewport:{width:1366,height:900},serviceWorkers:'block',permissions:[]});
 await ctx.route('**/*',async route=>{
  const req=route.request(),u=new URL(req.url()); if(u.origin===app) {if(req.method()!=='GET' && req.method()!=='HEAD'){blocked.push('local non-GET '+u.pathname);return route.fulfill({status:200,json:{sent:0}})}return route.continue();}
- if(u.origin!=='http://127.0.0.1:18765'){blocked.push(u.hostname);return route.abort();}
+ if(u.origin!==(process.env.QA_BACKEND_URL||'http://127.0.0.1:18765')){blocked.push(u.hostname);return route.abort();}
  reqs.push(req.method()+' '+u.pathname);
  const headers={'access-control-allow-origin':app,'access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-expose-headers':'content-range','content-range':'0-0/0'};
  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});

@@ -73,6 +73,7 @@ const REALTIME_RELATED: Record<string, string[]> = {
   notifications: ["activity", "notifications-count"],
   couple_members: [
     "couple",
+    "scheduled-note",
     "profiles",
     "notes",
     "note",

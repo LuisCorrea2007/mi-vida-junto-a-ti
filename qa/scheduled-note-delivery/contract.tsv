@@ -1,0 +1,38 @@
+id	layer	actor/scenario	expected
+D01	PG	owner paired create future	match exact generation; one row; owned visible immediately from own list/detail
+D02	PG	recipient before release	list/count/search/detail return no row, ID or payload
+D03	PG	recipient at exact server instant	due visibility independent of client clock
+D04	PG	unlink either member before/during release	new transactions deny recipient, owner retained
+D05	PG	rejoin same user same space new member ID	old note denied even after release
+D06	PG	re-pair with new recipient	account not inferred; no access old note
+D07	PG	outsider / unauthenticated / guessed ID	direct table/RPC deny or same nonexistence result; no payload/count
+D08	PG	overcapacity/mismatched membership tokens	create/publish-now reject, no writes
+D09	PG	idempotent create exact UUID+payload	retry returns same owned row, no duplicate; stale scope retry never retargets
+D10	PG	create with reused UUID different payload or owner	generic failure; original unchanged; no existence leak content
+D11	PG	edit pending / stale revision / recipient edit	valid owner CAS increments revision only; stale/forbidden no changes
+D12	PG	edit/cancel after timestamp	lock-time server check prevents changing potentially visible content
+D13	PG	cancellation before due, after unlink	owner can cancel, stays private forever; never reactivates
+D14	PG	publish now concurrent with cancel/edit	one CAS transition only; generation verified, server timestamp
+D15	PG	unlink vs publish-now, deterministic lock	wait/barrier; no unauthorized reads after unlink committed
+D16	PG	no delete endpoint or direct table privileges	soft cancellation only; no legacy or new rows/objects deleted
+D17	PG	legacy future/null/due notes and child rows unchanged	fingerprint and counts exact pre/post; legacy semantics unchanged
+D18	PG	role/publication guard	preflight rejects ALL TABLES/schema publication/effective unintended grants; no raw Realtime table
+D19	PG	invalid title/content/category/pagination/UUID	reject bounds; no mutation or arbitrary query
+D20	PG	tz invalid/infinite/gap/mismatch zone	deny invalid civil/zone/instant; finite canonical valid only
+D21	PG	tz fold offsets + Ecuador/Kiritimati/leap day	persist explicit matching instant; exact server boundary
+D22	HTTP	read REST direct / guessed join / RPC / raw Realtime	no table/column/ID/count leaks pre-release; after due exact recipient only RPC
+D23	HTTP	legacy child insert with known scheduled UUID	no FK-compatible parent or visibility; no uploads/signing from module
+D24	Browser	normal notes date optional vs opt-in mode	copy accurate and existing records intact; no auto-conversion
+D25	Browser	create no fresh pair / membership changes during form	disable or reject; user reconfirms exact recipient
+D26	Browser	pending owned vs recipient empty, owner edit/cancel/publish	now state reflects server response; stale CAS kept, no duplicate
+D27	Browser	release app open/closed / return online or focus	query refreshed; no promise push; no pre-release client timestamp bypass
+D28	Browser	switch account/unlink/rejoin/error while detail open	cancel/clear scope; no obsolete body flashes or stale cached data
+D29	Browser	global search, panel, timeline, stats, album/PDF, legacy detail	no scheduled content fetched/previews/counts or hidden side effects
+D30	Browser	backup export	owner-only safe export or explicit excluded UI; no received payload
+D31	Browser	no notification/upload/legacy DML	interceptor asserts zero such calls; no persisted private data
+D32	Browser	280 width DPR4 text200 landscape, keyboard/touch/reduced motion	no overflow/truncated action; visible timezone/confirmation and error; focus valid
+D33	PG	recipient detail/list waits on row lock; concurrent unlink commits before lock release	recheck exact generation against fresh serialization snapshot, null/empty result; deterministic proof via pg_blocking_pids
+D34	PG	member id default or approved join/create function/trigger changed	migration metadata guard rejects and leaves private schema absent
+D35	SDK/unit/browser	account A→B→A during asynchronous bearer resolution/late response	explicit captured A JWT sent, subject matches actor, session generation event aborts; wrong response never populates A key; no token logs
+D36	unit/browser	detail RPC response ID mismatches requested ID	reject entire response rather than displaying unintended body
+D37	unit/browser	draft same actor+generation offline/visibility transition, successful commit with lost ACK	form and request UUID retained in memory, writes disabled until fresh verification, retry identical one row

@@ -138,7 +138,7 @@ const routes = [
       }
       return route.continue();
     }
-    if (u.origin !== "http://127.0.0.1:18765") {
+    if (u.origin !== (process.env.QA_BACKEND_URL || "http://127.0.0.1:18765")) {
       blocked.push(u.hostname);
       return route.abort();
     }
