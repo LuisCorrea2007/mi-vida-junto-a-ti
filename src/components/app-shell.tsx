@@ -289,20 +289,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="cafe-header">
+    <div className="min-h-screen glass-app">
+      <header className="glass-header">
         <div className="mx-auto flex min-h-16 max-w-6xl min-w-0 items-center gap-2 px-4 py-2 sm:px-6">
           <Link
             to="/panel"
             className="flex min-w-0 items-center gap-2"
             aria-label="Nuestro Espacio · Inicio"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#b47a52] text-white">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl glass-brand bg-primary text-primary-foreground">
               <Heart className="size-5 fill-current" />
             </span>
-            <span className="min-w-0 font-semibold leading-tight text-white">
+            <span className="min-w-0 font-semibold leading-tight text-foreground">
               <span className="block truncate text-sm sm:text-lg">Nuestro Espacio</span>
-              <span className="hidden text-[11px] font-normal text-stone-300 sm:block">
+              <span className="hidden text-[11px] font-normal text-muted-foreground sm:block">
                 Solo para ustedes
               </span>
             </span>

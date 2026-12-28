@@ -150,15 +150,15 @@ function Panel() {
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      <section className="cafe-panel-hero">
-        <div className="cafe-hero-copy">
+      <section className="glass-panel-hero">
+        <div className="glass-hero-copy">
           <p className="hub-eyebrow">{greeting(me?.name)}</p>
           {elapsed ? (
             <>
               <h1 className="mt-3 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">
                 {elapsed.dias.toLocaleString("es")} días juntos
               </h1>
-              <p className="mt-3 text-sm tabular-nums text-stone-300">
+              <p className="mt-3 text-sm tabular-nums text-muted-foreground">
                 {elapsed.horas}h {elapsed.minutos}m {elapsed.segundos}s
               </p>
             </>
@@ -167,7 +167,7 @@ function Panel() {
               <h1 className="font-display text-3xl font-semibold">¿Desde cuándo son ustedes?</h1>
               <Button
                 asChild
-                className="mt-4 rounded-lg bg-[#955834] text-white hover:bg-[#78472b]"
+                className="mt-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 <Link to="/ajustes">Añadir fecha de aniversario</Link>
               </Button>
@@ -182,15 +182,15 @@ function Panel() {
           )}
           <p className="mt-6 max-w-xl hero-quote">“{quote}”</p>
         </div>
-        <div className={cover?"cafe-hero-art has-photo":"cafe-hero-art"} aria-hidden="true">
-          <div className="cafe-ring cafe-ring-one" />
-          <div className="cafe-ring cafe-ring-two" />
-          <Heart className="cafe-ring-heart" />
+        <div className={cover?"glass-hero-art has-photo":"glass-hero-art"} aria-hidden="true">
+          <div className="glass-ring glass-ring-one" />
+          <div className="glass-ring glass-ring-two" />
+          <Heart className="glass-ring-heart" />
           {cover && (
             <img
               src={cover}
               alt=""
-              className="cafe-cover"
+              className="glass-cover"
               onError={(e) => {
                 e.currentTarget.style.display = "none";
               }}
@@ -213,7 +213,7 @@ function Panel() {
             { label: "Guardar recuerdo", to: "/galeria" as const, icon: Camera },
             { label: "Crear una cita", to: "/calendario" as const, icon: CalendarHeart },
           ].map((a) => (
-            <Link key={a.to} to={a.to} className="cafe-shortcut">
+            <Link key={a.to} to={a.to} className="glass-shortcut">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
                 <a.icon className="size-5" />
               </span>

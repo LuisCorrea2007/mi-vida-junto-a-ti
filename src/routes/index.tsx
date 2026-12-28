@@ -77,15 +77,15 @@ function Landing() {
         </div>
       </header>
 
-      <section className="cafe-landing relative mx-auto max-w-6xl overflow-hidden rounded-[1.5rem] sm:rounded-[2rem]">
+      <section className="glass-landing relative mx-auto max-w-6xl overflow-hidden rounded-[1.5rem] sm:rounded-[2rem]">
         <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:py-24">
-          <p className="animate-fade-up text-xs font-medium uppercase tracking-[0.18em] text-[#e6c0a0]">
+          <p className="animate-fade-up text-xs font-medium uppercase tracking-[0.18em] text-primary">
             privado · sin ruido · para dos
           </p>
-          <h1 className="animate-fade-up mt-5 font-display text-4xl font-bold leading-tight text-white sm:text-7xl">
-            Todo lo nuestro, en un<span className="text-[#e6c0a0]"> solo lugar</span>
+          <h1 className="animate-fade-up mt-5 font-display text-4xl font-bold leading-tight text-foreground sm:text-7xl">
+            Todo lo nuestro, en un<span className="text-primary"> solo lugar</span>
           </h1>
-          <p className="animate-fade-up mx-auto mt-6 max-w-xl text-base text-stone-200">
+          <p className="animate-fade-up mx-auto mt-6 max-w-xl text-base text-muted-foreground">
             Un espacio íntimo donde guardar las notas que se escriben, las fotos que toman, las
             citas que planean y los hitos que quieren recordar siempre.
           </p>
@@ -101,12 +101,12 @@ function Landing() {
               asChild
               size="lg"
               variant="outline"
-              className="w-full rounded-xl px-6 bg-transparent text-white border-white/50 hover:text-white hover:bg-white/10 min-[420px]:w-auto sm:px-8"
+              className="w-full rounded-xl px-6 bg-white/50 text-primary border-white hover:text-primary hover:bg-white/80 min-[420px]:w-auto sm:px-8"
             >
               <Link to="/auth">Ya tenemos cuenta</Link>
             </Button>
           </div>
-          <Heart className="mx-auto mt-12 size-9 fill-[#b47a52]/25 text-[#e6c0a0]" />
+          <Heart className="mx-auto mt-12 size-9 fill-primary/25 text-primary" />
         </div>
       </section>
 

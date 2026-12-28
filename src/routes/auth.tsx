@@ -205,10 +205,10 @@ function AuthPage() {
   }
 
   return (
-    <div className="cafe-auth flex min-h-screen items-center justify-center px-4 py-12">
+    <div className="glass-auth flex min-h-screen items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
-        <Link to="/" className="mb-8 flex items-center justify-center gap-2 text-white">
-          <Heart className="size-6 fill-[#b47a52] text-[#e6c0a0]" />
+        <Link to="/" className="mb-8 flex items-center justify-center gap-2 text-foreground">
+          <Heart className="size-6 fill-primary/25 text-primary" />
           <span className="font-display text-2xl font-semibold">Nuestro Espacio</span>
         </Link>
 

@@ -143,7 +143,9 @@ export function AreaHub({ area }: { area: Area }) {
         <div className="relative">
           <span className="hub-eyebrow">Nuestro Espacio</span>
           <h1 className="mt-2 text-3xl font-bold sm:text-4xl">{area.label}</h1>
-          <p className="mt-2 max-w-lg text-sm text-stone-200 sm:text-base">{area.description}</p>
+          <p className="mt-2 max-w-lg text-sm text-muted-foreground sm:text-base">
+            {area.description}
+          </p>
         </div>
         {area.to === "/nosotros" && pair?.length ? (
           <div className="hub-pair" aria-hidden="true">
