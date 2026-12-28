@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +12,10 @@ import {
   Search,
   ArrowDown,
   Loader2,
+  Paperclip,
+  Pencil,
+  WifiOff,
+  LockKeyhole,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,7 +27,7 @@ import { notifyPartner } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { chronological, notifyAfterSave, localDateKey } from "@/lib/flow";
+import { chronological, localDateKey } from "@/lib/flow";
 
 export const Route = createFileRoute("/_authenticated/mensajes")({
   head: () => ({
@@ -44,48 +48,107 @@ export const Route = createFileRoute("/_authenticated/mensajes")({
 
 const EMOJIS = ["heart", "laugh", "kiss", "wow", "cry", "fire"];
 
-type Msg = {
-  id: string;
-  user_id: string;
-  content: string;
-  reply_to: string | null;
-  read_at: string | null;
-  created_at: string;
-};
+import {
+  CHAT_ACCEPT,
+  CHAT_TEXT_LIMIT,
+  sendAttempt,
+  validateChatAttachment,
+  type ChatAttachment,
+  type ChatAttempt,
+} from "@/lib/aurora-chat";
+import {
+  CHAT_BUCKET,
+  commitChatAttempt,
+  fetchChatHistory,
+  uploadChatAttempt,
+  type ChatMessage as Msg,
+} from "@/lib/aurora-chat-api";
+import {
+  ChatAttachmentPreview,
+  ChatMediaView,
+  VoiceRecorder,
+} from "@/components/aurora-chat-media";
+
 type Reaction = { id: string; message_id: string; user_id: string; emoji: string };
 
 function MensajesPage() {
   const { user } = useAuth();
+  const { data: couple, isPending } = useCouple(user?.id);
+  if (!user || isPending)
+    return (
+      <p role="status" className="flow-status">
+        Cargando conversación privada…
+      </p>
+    );
+  return (
+    <ChatThread
+      key={user.id + ":" + couple?.coupleId + ":" + couple?.partnerId}
+      userId={user.id}
+      couple={couple}
+    />
+  );
+}
+function ChatThread({
+  userId,
+  couple,
+}: {
+  userId: string;
+  couple: { coupleId: string | null; partnerId: string | null } | undefined;
+}) {
+  const user = { id: userId };
   const qc = useQueryClient();
-  const { data: couple } = useCouple(user?.id);
   const { data: profiles = [] } = useProfiles();
   useRealtime("private_messages", "private_message_reactions");
-
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
+  const [attachment, setAttachment] = useState<ChatAttachment | null>(null);
+  const [validating, setValidating] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [pending, setPending] = useState<ChatAttempt | null>(null);
+  const [editing, setEditing] = useState<Msg | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  const alive = useRef(true),
+    selection = useRef(0);
   const [picker, setPicker] = useState<string | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
-  const nearBottom = useRef(true);
-  const sending = useRef(false);
-  const olderHeight = useRef<number | null>(null);
-  const [away, setAway] = useState(false);
-  const threadRef = useRef<HTMLDivElement>(null);
-
+  const composerRef = useRef<HTMLTextAreaElement>(null),
+    fileRef = useRef<HTMLInputElement>(null);
+  const nearBottom = useRef(true),
+    sending = useRef(false),
+    olderHeight = useRef<number | null>(null);
+  const [away, setAway] = useState(false),
+    threadRef = useRef<HTMLDivElement>(null);
+  const [q, setQ] = useState("");
+  const search = useDeferredValue(q.trim());
+  const scope = [userId, couple?.coupleId ?? null, couple?.partnerId ?? null];
+  useEffect(() => {
+    alive.current = true;
+    const refresh = () => setOnline(navigator.onLine);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    return () => {
+      alive.current = false;
+      selection.current++;
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    };
+  }, []);
+  useEffect(() => {
+    if (!pending && !voiceBusy && !text && !attachment) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [pending, voiceBusy, text, attachment]);
   const history = useInfiniteQuery({
-    queryKey: ["private_messages", "history-v2"],
+    queryKey: ["private_messages", "aurora", ...scope, search],
+    initialPageParam: null as Msg | null,
     refetchOnMount: "always",
-    initialPageParam: 0,
-    queryFn: async ({ pageParam }): Promise<Msg[]> => {
-      const { data, error } = await supabase
-        .from("private_messages")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(pageParam, pageParam + 99);
-      if (error) throw error;
-      return data ?? [];
-    },
-    getNextPageParam: (last, pages) => (last.length === 100 ? pages.length * 100 : undefined),
+    queryFn: ({ pageParam }) => fetchChatHistory(pageParam, search),
+    getNextPageParam: (last) => (last.length === 50 ? (last.at(-1) ?? undefined) : undefined),
+    gcTime: 0,
   });
   const msgs = useMemo(
     () =>
@@ -94,25 +157,45 @@ function MensajesPage() {
       ]),
     [history.data],
   );
+  const ids = useMemo(() => msgs.map((m) => m.id), [msgs]);
   const { data: reactions = [] } = useQuery({
-    queryKey: ["private_message_reactions"],
+    queryKey: ["private_message_reactions", ...scope, ids],
+    enabled: ids.length > 0,
+    gcTime: 0,
     queryFn: async (): Promise<Reaction[]> => {
-      const { data, error } = await supabase
-        .from("private_message_reactions")
-        .select("id,message_id,user_id,emoji");
-      if (error) throw error;
-      return data ?? [];
+      const result: Reaction[] = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const { data, error } = await supabase
+          .from("private_message_reactions")
+          .select("id,message_id,user_id,emoji")
+          .in("message_id", ids.slice(i, i + 50))
+          .limit(600);
+        if (error) throw error;
+        result.push(...(data ?? []));
+      }
+      return result;
     },
   });
-
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
-  const [q, setQ] = useState("");
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return s ? msgs.filter((m) => m.content.toLowerCase().includes(s)) : msgs;
-  }, [msgs, q]);
+  const shown = msgs;
   const nameOf = (id: string) =>
-    id === user?.id ? "Tú" : profiles.find((p) => p.id === id)?.name || "Tu pareja";
+    id === userId ? "Tú" : profiles.find((p) => p.id === id)?.name || "Tu pareja";
+  const snippet = (m: Msg) =>
+    m.content.slice(0, 80) ||
+    { image: "Foto", audio: "Audio", video: "Video" }[m.attachment_kind ?? "image"];
+  async function chooseFile(file: File) {
+    const n = ++selection.current;
+    setValidating(true);
+    try {
+      const m = await validateChatAttachment(file);
+      if (alive.current && n === selection.current) setAttachment({ ...m, file });
+    } catch (e) {
+      if (alive.current && n === selection.current)
+        toast.error(e instanceof Error ? e.message : "Archivo no válido");
+    } finally {
+      if (alive.current && n === selection.current) setValidating(false);
+    }
+  }
 
   function bottom() {
     const thread = threadRef.current;
@@ -135,56 +218,85 @@ function MensajesPage() {
     if (result.isError || result.data?.pages.at(-1)?.length === 0) olderHeight.current = null;
   }
 
-  // Marcar como leídos los mensajes de la pareja
   useEffect(() => {
-    if (!user) return;
-    const unread = msgs.filter((m) => m.user_id !== user.id && !m.read_at).map((m) => m.id);
-    if (unread.length) {
+    if (search || document.visibilityState !== "visible") return;
+    const unread = msgs.filter((m) => m.user_id !== userId && !m.read_at).map((m) => m.id);
+    if (unread.length)
       void supabase
         .from("private_messages")
         .update({ read_at: new Date().toISOString() })
-        .in("id", unread);
-    }
-  }, [msgs, user]);
-
+        .in("id", unread)
+        .is("read_at", null);
+  }, [msgs, userId, search]);
   const send = useMutation({
-    mutationFn: async ({ content, replyId }: { content: string; replyId: string | null }) => {
-      if (!user || !content) throw new Error("Escribe un mensaje");
-      const { error } = await supabase
-        .from("private_messages")
-        .insert({ user_id: user.id, content, reply_to: replyId });
-      if (error) throw error;
-      if (couple?.partnerId) {
-        await notifyAfterSave(
-          () =>
-            notifyPartner({
-              toUserId: couple.partnerId!,
+    networkMode: "always",
+    mutationFn: async (a: ChatAttempt) => {
+      if (!couple?.partnerId || !couple.coupleId) throw Error("Conecta primero con tu pareja");
+      const recipient = couple.partnerId,
+        space = couple.coupleId;
+      return sendAttempt(a, {
+        upload: (x) => uploadChatAttempt(x, userId),
+        commit: (x) => commitChatAttempt(x, userId, recipient, space),
+        notice: async () => {
+          if (alive.current)
+            await notifyPartner({
+              toUserId: recipient,
               type: "mensaje",
               title: "Nuevo mensaje",
-              message: content.slice(0, 80),
+              message: "Tienes un mensaje privado.",
               link: "/mensajes",
-            }),
-          () => toast.warning("Mensaje guardado, pero no se pudo avisar a tu pareja"),
-        );
-      }
+            });
+        },
+      });
     },
-    onSuccess: (_data, sent) => {
-      setText((current) => (current.trim() === sent.content ? "" : current));
-      setReplyTo((current) => (current?.id === sent.replyId ? null : current));
+    onSuccess: () => {
+      if (!alive.current) return;
+      setPending(null);
+      setText("");
+      setAttachment(null);
+      setReplyTo(null);
       nearBottom.current = true;
       setQ("");
-      qc.invalidateQueries({ queryKey: ["private_messages"] });
+      void qc.invalidateQueries({ queryKey: ["private_messages"] });
     },
-    onError: () => toast.error("No se pudo enviar. Tu texto sigue aquí."),
+    onError: () => {
+      if (alive.current) toast.error("No se pudo confirmar el envío. Reintenta el mismo mensaje.");
+    },
     onSettled: () => {
       sending.current = false;
     },
   });
-
-  function submit() {
-    if (sending.current || !text.trim() || !user) return;
+  async function submit() {
+    if (sending.current || validating || voiceBusy || !couple?.partnerId || !online) return;
+    if (editing) {
+      if (!text.trim() && !editing.attachment_path) return;
+      sending.current = true;
+      const { error } = await supabase
+        .from("private_messages")
+        .update({ content: text.trim() })
+        .eq("id", editing.id)
+        .eq("user_id", userId);
+      sending.current = false;
+      if (!alive.current) return;
+      if (error) {
+        toast.error("No se pudo editar.");
+        return;
+      }
+      setEditing(null);
+      setText("");
+      void qc.invalidateQueries({ queryKey: ["private_messages"] });
+      return;
+    }
+    if (!pending && !text.trim() && !attachment) return;
+    const a = pending ?? {
+      id: crypto.randomUUID(),
+      content: text.trim(),
+      replyId: replyTo?.id ?? null,
+      attachment,
+    };
     sending.current = true;
-    send.mutate({ content: text.trim(), replyId: replyTo?.id ?? null });
+    setPending(a);
+    send.mutate(a);
   }
   const toggleReaction = async (messageId: string, emoji: string) => {
     if (!user) return;
@@ -202,9 +314,27 @@ function MensajesPage() {
   };
 
   const remove = async (id: string) => {
-    const { error } = await supabase.from("private_messages").delete().eq("id", id);
-    if (error) toast.error("No se pudo borrar");
-    qc.invalidateQueries({ queryKey: ["private_messages"] });
+    const m = byId.get(id);
+    const { error } = await supabase
+      .from("private_messages")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", userId);
+    if (error) {
+      toast.error("No se pudo borrar");
+      return;
+    }
+    if (m?.attachment_path) {
+      const { error: mediaError } = await supabase.storage
+        .from(CHAT_BUCKET)
+        .remove([m.attachment_path]);
+      if (mediaError)
+        toast.warning(
+          "Mensaje borrado; el archivo pendiente de limpieza no es visible a tu pareja.",
+        );
+    }
+    setDeleteId(null);
+    void qc.invalidateQueries({ queryKey: ["private_messages"] });
   };
 
   return (
@@ -213,7 +343,8 @@ function MensajesPage() {
         <div>
           <h1 className="font-display text-3xl font-semibold">Mensajes</h1>
           <p className="text-sm text-muted-foreground">
-            Solo para los dos. Toca un mensaje para responder o reaccionar.
+            <LockKeyhole className="inline size-3" aria-hidden="true" /> Solo para los dos. Fotos,
+            videos y notas de voz privadas.
           </p>
         </div>
         <div className="chat-search">
@@ -221,6 +352,7 @@ function MensajesPage() {
           <input
             aria-label="Buscar mensajes"
             value={q}
+            maxLength={200}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Buscar mensajes…"
             className="min-w-0 flex-1 bg-transparent px-1 text-sm outline-none"
@@ -256,7 +388,7 @@ function MensajesPage() {
               onClick={loadOlder}
               disabled={history.isFetchingNextPage}
             >
-              {history.isFetchingNextPage ? "Cargando…" : "Cargar mensajes anteriores"}
+              {history.isFetchingNextPage ? "Cargando…" : "Cargar más mensajes"}
             </Button>
           </div>
         )}
@@ -273,7 +405,7 @@ function MensajesPage() {
             </Button>
           </div>
         )}
-        {!history.isPending && !history.isError && msgs.length === 0 && (
+        {!history.isPending && !history.isError && !q && msgs.length === 0 && (
           <div className="chat-empty">
             <Heart className="size-9 text-primary" />
             <h2 className="font-semibold">Su conversación empieza aquí</h2>
@@ -282,9 +414,9 @@ function MensajesPage() {
             </p>
           </div>
         )}
-        {q && shown.length === 0 && (
+        {q && !history.isPending && shown.length === 0 && (
           <p className="py-12 text-center text-sm text-muted-foreground">
-            No hay coincidencias en los mensajes cargados.
+            No hay coincidencias en el historial.
           </p>
         )}
         {shown.map((m, index) => {
@@ -325,15 +457,24 @@ function MensajesPage() {
                   {parent && (
                     <div className="mb-1 border-l-2 border-current/40 pl-2 text-xs opacity-75">
                       <span className="font-medium">{nameOf(parent.user_id)}:</span>{" "}
-                      {parent.content.slice(0, 80)}
+                      {snippet(parent)}
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  {m.reply_to && !parent && (
+                    <p className="text-xs opacity-75">Respuesta a un mensaje anterior</p>
+                  )}
+                  {m.attachment_path && <ChatMediaView key={m.id} message={m} />}
+                  {m.content && (
+                    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      {m.content}
+                    </p>
+                  )}
                   <p className="mt-1 text-[10px] opacity-70">
                     {new Date(m.created_at).toLocaleString("es", {
                       dateStyle: "short",
                       timeStyle: "short",
                     })}
+                    {m.edited_at && " · Editado"}
                     {mine && (m.read_at ? " · Visto" : " · Enviado")}
                   </p>
                 </div>
@@ -359,9 +500,10 @@ function MensajesPage() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-7 w-7"
+                    className="h-10 w-10"
                     aria-label="Responder"
                     onClick={() => {
+                      if (pending || editing || voiceBusy) return;
                       setReplyTo(m);
                       composerRef.current?.focus();
                     }}
@@ -371,25 +513,64 @@ function MensajesPage() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-7 w-7"
+                    className="h-10 w-10"
                     aria-label="Reaccionar"
                     aria-expanded={picker === m.id}
                     onClick={() => setPicker(picker === m.id ? null : m.id)}
                   >
                     <SmilePlus className="h-3.5 w-3.5" />
                   </Button>
+                  {mine && !pending && !editing && !voiceBusy && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-10 w-10"
+                      aria-label="Editar mensaje"
+                      onClick={() => {
+                        setEditing(m);
+                        setText(m.content);
+                        setReplyTo(null);
+                        setAttachment(null);
+                        selection.current++;
+                        setValidating(false);
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  )}
                   {mine && (
                     <Button
                       size="icon"
                       variant="ghost"
-                      className="h-7 w-7"
+                      className="h-10 w-10"
                       aria-label="Borrar"
-                      onClick={() => remove(m.id)}
+                      onClick={() => setDeleteId(m.id)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}
                 </div>
+                {deleteId === m.id && (
+                  <div
+                    role="group"
+                    aria-label="Confirmar borrado"
+                    className="flex flex-wrap gap-2 text-xs"
+                  >
+                    <span>¿Borrar para ambos?</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => remove(m.id)}
+                    >
+                      Borrar
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setDeleteId(null)}>
+                      Cancelar
+                    </Button>
+                  </div>
+                )}
                 {picker === m.id && (
                   <div className="reaction-tray flex flex-wrap gap-1 rounded-full border border-border bg-card px-2 py-1">
                     {EMOJIS.map((e) => (
@@ -418,54 +599,173 @@ function MensajesPage() {
       {replyTo && (
         <div className="flow-reveal flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2 text-sm">
           <span className="truncate">
-            Respondiendo a <b>{nameOf(replyTo.user_id)}</b>: {replyTo.content.slice(0, 60)}
+            Respondiendo a <b>{nameOf(replyTo.user_id)}</b>: {snippet(replyTo)}
           </span>
           <Button
             size="icon"
             variant="ghost"
-            className="h-7 w-7"
+            className="h-10 w-10"
             aria-label="Cancelar respuesta"
+            disabled={!!pending}
             onClick={() => setReplyTo(null)}
           >
             <X className="h-4 w-4" />
           </Button>
         </div>
       )}
+      {!online && (
+        <p role="status" className="text-xs text-muted-foreground flex gap-2 items-center">
+          <WifiOff className="size-4" /> Sin conexión. Conservamos el borrador solo mientras esta
+          pantalla está abierta.
+        </p>
+      )}
+      {!couple?.partnerId && (
+        <p className="text-sm text-muted-foreground">
+          Vincula a tu pareja para empezar a enviar mensajes.
+        </p>
+      )}
+      {pending && (
+        <div role="status" className="rounded-xl border border-border p-2 text-xs">
+          {send.isPending
+            ? "Enviando de forma privada…"
+            : "Envío sin confirmar. Reintenta sin duplicarlo. El borrador no se guarda fuera de esta pantalla."}
+          {!send.isPending && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setPending(null);
+                setAttachment(null);
+                setText("");
+                setReplyTo(null);
+                setQ("");
+                void qc.invalidateQueries({ queryKey: ["private_messages"] });
+              }}
+            >
+              Descartar borrador (podría haberse enviado)
+            </Button>
+          )}
+        </div>
+      )}
+      {editing && (
+        <div className="flex justify-between items-center text-sm rounded-xl border border-border p-2">
+          Editando mensaje
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setText("");
+            }}
+          >
+            Cancelar
+          </Button>
+        </div>
+      )}
+      {attachment && (
+        <div className="flex min-w-0 justify-between items-center rounded-xl bg-card border p-2 gap-2 text-sm">
+          <ChatAttachmentPreview attachment={attachment} />
+          <span className="truncate">
+            {attachment.kind === "audio" ? "Audio" : attachment.kind === "video" ? "Video" : "Foto"}{" "}
+            · {(attachment.size / 1024 / 1024).toFixed(2)} MB
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="Quitar adjunto"
+            disabled={!!pending}
+            onClick={() => setAttachment(null)}
+          >
+            <X className="size-4" />
+          </Button>
+        </div>
+      )}
       <form
-        className="chat-composer flex items-end gap-2"
+        className="chat-composer flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
       >
-        <Textarea
-          ref={composerRef}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              submit();
+        {!editing && (
+          <div className="flex flex-wrap items-center gap-1">
+            <input
+              ref={fileRef}
+              type="file"
+              accept={CHAT_ACCEPT}
+              className="hidden"
+              aria-label="Seleccionar archivo"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void chooseFile(f);
+              }}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              disabled={!!pending || validating || voiceBusy || !couple?.partnerId}
+              aria-label="Adjuntar foto, video o audio"
+              onClick={() => fileRef.current?.click()}
+            >
+              <Paperclip className="size-5" />
+            </Button>
+            <VoiceRecorder
+              onFile={(f) => void chooseFile(f)}
+              onBusy={setVoiceBusy}
+              disabled={!!pending || validating || voiceBusy || !couple?.partnerId}
+            />
+            <span className="text-xs text-muted-foreground">
+              {validating ? "Revisando archivo…" : "Fotos/audio 8 MB · video 25 MB"}
+            </span>
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          <Textarea
+            ref={composerRef}
+            value={text}
+            maxLength={CHAT_TEXT_LIMIT}
+            disabled={!!pending || !couple?.partnerId}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            aria-label="Escribir mensaje"
+            placeholder="Escribe algo bonito…"
+            rows={1}
+            className="min-h-11 resize-none min-w-0"
+            style={{ minHeight: 44, maxHeight: 112 }}
+          />
+          <Button
+            type="submit"
+            className="min-h-11 shrink-0"
+            disabled={
+              !online ||
+              validating ||
+              voiceBusy ||
+              send.isPending ||
+              !couple?.partnerId ||
+              (!pending && !text.trim() && !attachment && !editing?.attachment_path)
             }
-          }}
-          aria-label="Escribir mensaje"
-          placeholder="Escribe algo bonito…"
-          rows={1}
-          className="min-h-11 resize-none"
-        />
-        <Button
-          type="submit"
-          size="icon"
-          className="h-11 w-11 shrink-0"
-          disabled={!text.trim() || send.isPending}
-          aria-label="Enviar"
-        >
-          {send.isPending ? (
-            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-          ) : (
-            <Send className="h-4 w-4" />
-          )}
-        </Button>
+            aria-label={editing ? "Guardar edición" : pending ? "Reintentar envío" : "Enviar"}
+          >
+            {send.isPending ? (
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+            ) : editing ? (
+              <Pencil className="size-4" />
+            ) : (
+              <Send className="size-4" />
+            )}
+            {editing ? "Guardar" : pending && !send.isPending ? "Reintentar" : ""}
+          </Button>
+        </div>
       </form>
     </div>
   );

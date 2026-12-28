@@ -1,3 +1,4 @@
+const {mockHistory,sampleMessages}=require("./aurora-chat/mock-history.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fs = require("fs");
 const path = require("path");
@@ -154,6 +155,8 @@ const routes = [
       return route.fulfill({ status: 200, headers, json: session });
     if (u.pathname === "/auth/v1/user") return route.fulfill({ status: 200, headers, json: user });
     if (u.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
+
+    if(u.pathname.endsWith("/rpc/ne_chat_history_v1")) return route.fulfill({status:200,headers,json:mockHistory(sampleMessages(user,partner),req.postDataJSON())});
     if (u.pathname.includes("/rpc/")) return route.fulfill({ status: 200, headers, json: null });
     if (u.pathname.includes("/storage/v1/object/sign/") && req.method() === "POST")
       return route.fulfill({

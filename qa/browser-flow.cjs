@@ -1,3 +1,4 @@
+const {mockHistory,sampleMessages}=require("./aurora-chat/mock-history.cjs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fs = require("fs");
 const path = require("path");
@@ -182,6 +183,16 @@ records.set("events", [
         headers: { ...headers, "content-type": "image/jpeg" },
         body: fs.readFileSync(path.join(__dirname, "../src/assets/arcade-room.jpg")),
       });
+
+    if(u.pathname.endsWith("/rpc/ne_chat_history_v1")) return route.fulfill({status:200,headers,json:mockHistory(records.get("private_messages")||[],req.postDataJSON())});
+    if(u.pathname.endsWith("/rpc/ne_chat_send_v1")){
+      writes.push("POST private_messages");
+      if(failMessage)return route.fulfill({status:403,headers,json:{message:"QA rechazo simulado",code:"42501"}});
+      const a=req.postDataJSON(),rows=records.get("private_messages")||[];
+      if(rows.some(m=>m.id===a.p_id))return route.fulfill({status:200,headers,json:false});
+      records.set("private_messages",[...rows,{id:a.p_id,user_id:user.id,content:a.p_content,reply_to:a.p_reply,read_at:null,created_at:new Date().toISOString()}]);
+      return route.fulfill({status:200,headers,json:true});
+    }
     if (u.pathname.includes("/rpc/")) return route.fulfill({ status: 200, headers, json: null });
     const tab = u.pathname.split("/").pop();
     let data = records.get(tab) || [];
@@ -289,12 +300,14 @@ records.set("events", [
       .click();
     await page.waitForURL("**/panel");
   });
-  await test("Chat carga últimos 100 y permite recuperar los anteriores", async () => {
+  await test("Chat carga últimos 50 y permite recuperar los anteriores", async () => {
     await page.goto(app + "/mensajes");
     await page.getByText("Mensaje QA 120", { exact: true }).waitFor();
     if (await page.getByText("Mensaje QA 1", { exact: true }).count())
       throw Error("Loaded oldest prematurely");
-    await page.getByRole("button", { name: "Cargar mensajes anteriores" }).click();
+    await page.getByRole("button", { name: "Cargar más mensajes" }).click();
+    await page.getByText("Mensaje QA 21",{exact:true}).waitFor();
+    await page.getByRole("button", { name: "Cargar más mensajes" }).click();
     await page.getByText("Mensaje QA 1", { exact: true }).waitFor();
     if ((await page.getByText("Mensaje QA 120", { exact: true }).count()) !== 1)
       throw Error("Duplicate message");
@@ -304,14 +317,14 @@ records.set("events", [
     await composer.fill("QA mensaje que debe persistir");
     failMessage = true;
     await page.getByRole("button", { name: "Enviar", exact: true }).click();
-    await page.getByText(/No se pudo enviar. Tu texto sigue aquí/).waitFor();
+    await page.getByRole("button", {name:"Reintentar envío"}).waitFor();
     if ((await composer.inputValue()) !== "QA mensaje que debe persistir")
       throw Error("Lost draft");
     failMessage = false;
     failNotification = true;
-    await page.getByRole("button", { name: "Enviar", exact: true }).click();
+    await page.getByRole("button", { name: "Reintentar envío" }).click();
     await page.getByText("QA mensaje que debe persistir", { exact: true }).waitFor();
-    await page.getByText(/Mensaje guardado, pero no se pudo avisar/).waitFor();
+    if(!writes.includes("POST notifications"))throw Error("Missing notification attempt");
     if (
       records.get("private_messages").filter((r) => r.content === "QA mensaje que debe persistir")
         .length !== 1
