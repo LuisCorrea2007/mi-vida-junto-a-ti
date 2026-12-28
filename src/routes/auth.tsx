@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { Heart, Loader2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, Mail, X } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
+import { EntryArt } from "@/components/entry-art";
+import { recoveryFlow, markRecoveryPending, clearRecovery } from "@/lib/auth-recovery";
 import { toast } from "sonner";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: (search: Record<string, unknown>): { mode?: "login" | "signup" } =>
+    search["mode"] === "signup" || search["mode"] === "login" ? { mode: search["mode"] } : {},
   head: () => ({
     meta: [
       { property: "og:type", content: "website" },
@@ -39,7 +44,19 @@ function readSaved(): SavedAccount[] {
   try {
     const raw = window.localStorage.getItem(SAVED_KEY);
     const list = raw ? (JSON.parse(raw) as SavedAccount[]) : [];
-    return Array.isArray(list) ? list.slice(0, 4) : [];
+    return Array.isArray(list)
+      ? list
+          .filter(
+            (a) =>
+              a &&
+              typeof a.name === "string" &&
+              typeof a.email === "string" &&
+              emailSchema.safeParse(a.email).success &&
+              (a.provider === "password" || a.provider === "google"),
+          )
+          .slice(0, 4)
+          .map(({ email, name, provider }) => ({ email, name, provider }))
+      : [];
   } catch {
     return [];
   }
@@ -62,30 +79,118 @@ function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState<SavedAccount[]>([]);
   const [picked, setPicked] = useState<SavedAccount | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const { mode: initialMode } = Route.useSearch();
+  const [mode, setMode] = useState<"login" | "signup">(
+    initialMode === "signup" ? "signup" : "login",
+  );
+  const [showAll, setShowAll] = useState(initialMode === "signup");
+  const [showReset, setShowReset] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [recoveryState, setRecoveryState] = useState<"normal" | "awaiting" | "verified">("normal");
+  const recoveryAccount = useRef<string | null>(null);
+  const recoveryIntent = useRef(false);
+  useEffect(() => {
+    if (initialMode === "signup") {
+      setMode("signup");
+      setShowAll(true);
+      setPicked(null);
+    } else if (initialMode === "login") {
+      setMode("login");
+      setShowReset(false);
+    }
+  }, [initialMode]);
 
   useEffect(() => {
+    let active = true;
     setSaved(readSaved());
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/panel", replace: true });
-    });
-  }, [navigate]);
-
-  useEffect(() => {
-    // Al volver de Google, recordamos la cuenta usada.
+    // Keep the callback on /auth until the SDK verifies the recovery session.
+    // The URL only signals intent; the trusted event enables the password form.
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    if (hash.get("type") === "recovery") markRecoveryPending();
+    recoveryIntent.current = recoveryFlow.requested;
+    recoveryAccount.current = recoveryFlow.accountId;
+    if (recoveryFlow.accountId) setRecoveryState("verified");
+    else if (recoveryFlow.requested) setRecoveryState("awaiting");
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_IN" && session?.user.email) {
+      if (!active) return;
+      if (event === "PASSWORD_RECOVERY" && session?.user.id) {
+        markRecoveryPending(session.user.id);
+        recoveryIntent.current = true;
+        recoveryAccount.current = session.user.id;
+        setRecoveryState("verified");
+        setShowReset(false);
+        return;
+      }
+      if (event === "SIGNED_OUT") {
+        recoveryAccount.current = null;
+        recoveryIntent.current = false;
+        clearRecovery();
+        setRecoveryState("normal");
+      }
+      if (event === "SIGNED_IN" && session?.user.email && !recoveryIntent.current) {
         const meta = session.user.user_metadata as { name?: string; full_name?: string };
-        const isGoogle = session.user.app_metadata["provider"] === "google";
         rememberAccount({
           email: session.user.email,
           name: meta.name ?? meta.full_name ?? session.user.email.split("@")[0]!,
-          provider: isGoogle ? "google" : "password",
+          provider: session.user.app_metadata["provider"] === "google" ? "google" : "password",
         });
       }
     });
-    return () => data.subscription.unsubscribe();
-  }, []);
+    supabase.auth.getSession().then(({ data }) => {
+      if (active && data.session && !recoveryFlow.requested && !recoveryFlow.accountId)
+        void navigate({ to: "/panel", replace: true });
+    });
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
+  }, [navigate]);
+
+  async function finishRecovery(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!recoveryAccount.current || loading) return;
+    const form = new FormData(e.currentTarget);
+    const password = passSchema.safeParse(form.get("password"));
+    if (!password.success || password.data !== form.get("confirm-password")) {
+      toast.error("Las contraseñas deben coincidir y tener al menos 8 caracteres");
+      return;
+    }
+    setLoading(true);
+    try {
+      const current = await supabase.auth.getUser();
+      if (current.error || current.data.user?.id !== recoveryAccount.current) {
+        setRecoveryState("awaiting");
+        recoveryAccount.current = null;
+        recoveryFlow.accountId = null;
+        toast.error("Enlace no válido o sesión diferente");
+        return;
+      }
+      const { error } = await supabase.auth.updateUser({ password: password.data });
+      if (error) {
+        toast.error("No pudimos actualizar tu contraseña. Inténtalo nuevamente.");
+        return;
+      }
+      recoveryAccount.current = null;
+      recoveryIntent.current = false;
+      clearRecovery();
+      toast.success("Contraseña actualizada");
+      void navigate({ to: "/panel", replace: true });
+    } catch {
+      toast.error("No pudimos conectar. Intenta de nuevo.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function requestAnotherLink() {
+    recoveryAccount.current = null;
+    recoveryIntent.current = true;
+    recoveryFlow.accountId = null;
+    markRecoveryPending();
+    setRecoveryState("normal");
+    setResetEmail("");
+    setShowReset(true);
+  }
 
   async function signInWith(email: string, password: string) {
     if (!passSchema.safeParse(password).success) {
@@ -93,13 +198,19 @@ function AuthPage() {
       return;
     }
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (error) {
-      toast.error("Contraseña incorrecta");
-      return;
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        toast.error("Contraseña incorrecta");
+        return;
+      }
+      clearRecovery();
+      void navigate({ to: "/panel", replace: true });
+    } catch {
+      toast.error("No pudimos conectar. Intenta de nuevo.");
+    } finally {
+      setLoading(false);
     }
-    navigate({ to: "/panel", replace: true });
   }
 
   async function signIn(e: React.FormEvent<HTMLFormElement>) {
@@ -117,22 +228,28 @@ function AuthPage() {
     }
 
     setLoading(true);
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.data,
-      password: password.data,
-    });
-    setLoading(false);
-    if (error) {
-      toast.error("No pudimos entrar: revisa el correo y la contraseña");
-      return;
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.data,
+        password: password.data,
+      });
+      if (error || !data.user) {
+        toast.error("No pudimos entrar: revisa el correo y la contraseña");
+        return;
+      }
+      const meta = data.user.user_metadata as { name?: string };
+      rememberAccount({
+        email: email.data,
+        name: meta.name ?? email.data.split("@")[0]!,
+        provider: "password",
+      });
+      clearRecovery();
+      void navigate({ to: "/panel", replace: true });
+    } catch {
+      toast.error("No pudimos conectar. Intenta de nuevo.");
+    } finally {
+      setLoading(false);
     }
-    const meta = data.user.user_metadata as { name?: string };
-    rememberAccount({
-      email: email.data,
-      name: meta.name ?? email.data.split("@")[0]!,
-      provider: "password",
-    });
-    navigate({ to: "/panel", replace: true });
   }
 
   async function signUp(e: React.FormEvent<HTMLFormElement>) {
@@ -155,21 +272,29 @@ function AuthPage() {
     }
 
     setLoading(true);
-    const { error } = await supabase.auth.signUp({
-      email: email.data,
-      password: password.data,
-      options: {
-        data: { name: name.data },
-        emailRedirectTo: `${window.location.origin}/panel`,
-      },
-    });
-    setLoading(false);
-    if (error) {
-      toast.error(error.message);
-      return;
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.data,
+        password: password.data,
+        options: { data: { name: name.data }, emailRedirectTo: `${window.location.origin}/panel` },
+      });
+      if (error) {
+        toast.error("No pudimos crear la cuenta. Revisa los datos e inténtalo de nuevo.");
+        return;
+      }
+      if (data.session) {
+        toast.success("Cuenta creada");
+        void navigate({ to: "/panel", replace: true });
+      } else {
+        toast.success("Cuenta creada. Revisa tu bandeja para confirmar el correo antes de entrar.");
+        setMode("login");
+        setShowAll(true);
+      }
+    } catch {
+      toast.error("No pudimos conectar. Intenta de nuevo.");
+    } finally {
+      setLoading(false);
     }
-    toast.success("Cuenta creada. Si te pedimos confirmar el correo, revisa tu bandeja.");
-    navigate({ to: "/panel", replace: true });
   }
 
   async function google() {
@@ -186,96 +311,200 @@ function AuthPage() {
     navigate({ to: "/panel", replace: true });
   }
 
-  async function reset() {
-    const email = window.prompt("¿A qué correo enviamos el enlace de recuperación?");
-    if (!email) return;
-    const parsed = emailSchema.safeParse(email);
+  async function reset(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const parsed = emailSchema.safeParse(resetEmail);
     if (!parsed.success) {
       toast.error("Correo inválido");
       return;
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, {
-      redirectTo: `${window.location.origin}/auth`,
-    });
-    if (error) {
-      toast.error(error.message);
-      return;
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, {
+        redirectTo: `${window.location.origin}/auth`,
+      });
+      if (error) {
+        toast.error("No pudimos solicitar el enlace. Intenta de nuevo.");
+        return;
+      }
+      toast.success("Si la cuenta existe, recibirás un enlace para restablecer tu contraseña");
+      setShowReset(false);
+    } catch {
+      toast.error("No pudimos conectar. Intenta de nuevo.");
+    } finally {
+      setLoading(false);
     }
-    toast.success("Te enviamos un enlace para restablecer la contraseña");
   }
 
   return (
-    <div className="glass-auth flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md">
-        <Link to="/" className="mb-8 flex items-center justify-center gap-2 text-foreground">
-          <Heart className="size-6 fill-primary/25 text-primary" />
-          <span className="font-display text-2xl font-semibold">Nuestro Espacio</span>
+    <div className="entry-page entry-auth">
+      <header className="entry-nav">
+        <Link to="/" className="entry-wordmark" aria-label="Nuestro Espacio · Inicio">
+          <BrandMark size={43} />
+          <span>
+            Nuestro Espacio<small>Solo para ustedes</small>
+          </span>
         </Link>
-
-        {saved.length > 0 && !showAll ? (
-          <div className="surface animate-fade-up p-6 sm:p-8">
-            {picked ? (
+        <Link to="/" className="entry-header-link entry-back">
+          <ArrowLeft size={16} /> <span>Volver al inicio</span>
+        </Link>
+      </header>
+      <main className="entry-auth-layout">
+        <aside className="entry-auth-aside" aria-label="Nuestro Espacio">
+          <span className="entry-eyebrow">
+            <LockKeyhole size={14} /> UN ESPACIO PARA DOS
+          </span>
+          <h2>
+            Hoy también es parte
+            <br />
+            <em>de su historia.</em>
+          </h2>
+          <p>Regresen a sus notas, recuerdos y planes. Todo lo que comparten, en un solo lugar.</p>
+          <EntryArt compact />
+        </aside>
+        <section className="entry-auth-card" data-entry-auth="true">
+          <div className="entry-auth-heading">
+            <span className="entry-auth-mini">
+              <BrandMark size={48} />
+            </span>
+            <span className="entry-auth-kicker">SU ESPACIO ESTÁ AQUÍ</span>
+            <h1>
+              {recoveryState === "verified"
+                ? "Crea una nueva contraseña"
+                : recoveryState === "awaiting"
+                  ? "Verifica tu enlace"
+                  : showReset
+                    ? "Recupera tu acceso"
+                    : picked
+                      ? "Qué bueno tenerte de vuelta"
+                      : mode === "signup" && (showAll || saved.length === 0)
+                        ? "Creen su espacio"
+                        : "Bienvenidos de vuelta"}
+            </h1>
+            <p>
+              {recoveryState === "verified"
+                ? "El enlace está verificado. Define tu nueva contraseña."
+                : recoveryState === "awaiting"
+                  ? "Si el enlace no funciona, pide uno nuevo."
+                  : showReset
+                    ? "Solicita un enlace de recuperación para tu cuenta."
+                    : "Entren a su historia o empiecen un nuevo capítulo."}
+            </p>
+          </div>
+          {recoveryState === "verified" ? (
+            <form onSubmit={finishRecovery} className="entry-form">
+              <div className="space-y-2">
+                <Label htmlFor="re-new">Nueva contraseña</Label>
+                <PasswordField id="re-new" autoComplete="new-password" minLength={8} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="re-confirm">Confirmar contraseña</Label>
+                <PasswordField
+                  id="re-confirm"
+                  name="confirm-password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </div>
+              <Button type="submit" className="entry-primary w-full" disabled={loading}>
+                {loading && <Loader2 className="size-4 animate-spin" />} Actualizar contraseña
+              </Button>
+            </form>
+          ) : recoveryState === "awaiting" ? (
+            <div className="entry-form" role="status">
+              <p className="entry-field-hint">
+                Esperando la verificación del enlace de recuperación.
+              </p>
+              <Button className="entry-secondary w-full" onClick={requestAnotherLink}>
+                Solicitar nuevo enlace
+              </Button>
+            </div>
+          ) : showReset ? (
+            <form onSubmit={reset} className="entry-form">
+              <div className="space-y-2">
+                <Label htmlFor="reset-email">Correo de tu cuenta</Label>
+                <Input
+                  id="reset-email"
+                  type="email"
+                  autoComplete="email"
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="tu@email.com"
+                  required
+                />
+              </div>
+              <Button type="submit" className="entry-primary w-full" disabled={loading}>
+                {loading ? <Loader2 className="size-4 animate-spin" /> : <Mail size={18} />} Enviar
+                enlace
+              </Button>
+              <button
+                className="entry-text-button"
+                type="button"
+                onClick={() => {
+                  setShowReset(false);
+                  clearRecovery();
+                  recoveryIntent.current = false;
+                }}
+                disabled={loading}
+              >
+                Volver a entrar
+              </button>
+            </form>
+          ) : saved.length > 0 && !showAll ? (
+            picked ? (
               <form
-                className="space-y-4"
+                className="entry-form"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const fd = new FormData(e.currentTarget);
-                  fd.set("email", picked.email);
-                  signInWith(picked.email, String(fd.get("password") ?? ""));
+                  void signInWith(picked.email, String(fd.get("password") ?? ""));
                 }}
               >
-                <div className="flex items-center gap-3">
-                  <div className="flex size-11 items-center justify-center rounded-full bg-primary/15 font-display text-lg text-primary">
-                    {picked.name.charAt(0).toUpperCase()}
-                  </div>
+                <div className="entry-saved-person">
+                  <div className="entry-avatar">{picked.name.charAt(0).toUpperCase()}</div>
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{picked.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{picked.email}</p>
+                    <p className="truncate font-semibold">{picked.name}</p>
+                    <p className="truncate text-sm text-muted-foreground">{picked.email}</p>
                   </div>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="pk-pass">Contraseña</Label>
-                  <Input
-                    id="pk-pass"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    autoFocus
-                    required
-                  />
+                  <PasswordField id="pk-pass" autoComplete="current-password" autoFocus required />
                 </div>
-                <Button type="submit" className="w-full rounded-full" disabled={loading}>
-                  {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
-                  Entrar
+                <Button type="submit" className="w-full entry-primary" disabled={loading}>
+                  {loading && <Loader2 className="size-4 animate-spin" />} Entrar{" "}
+                  <ArrowRight size={18} />
                 </Button>
                 <button
                   type="button"
+                  className="entry-text-button"
                   onClick={() => setPicked(null)}
-                  className="w-full text-center text-xs text-muted-foreground hover:underline"
+                  disabled={loading}
                 >
                   Elegir otra cuenta
                 </button>
               </form>
             ) : (
-              <div className="space-y-3">
-                <p className="text-center text-sm text-muted-foreground">¿Quién entra?</p>
+              <div className="entry-form">
+                <p className="entry-saved-label">Cuentas recordadas en este dispositivo</p>
                 {saved.map((acc) => (
-                  <div key={acc.email} className="flex items-center gap-2">
+                  <div className="entry-account-row" key={acc.email}>
                     <button
                       type="button"
-                      className="flex flex-1 items-center gap-3 rounded-2xl border border-border p-3 text-left transition-colors hover:bg-muted/60"
-                      onClick={() => (acc.provider === "google" ? google() : setPicked(acc))}
+                      className="entry-account-button"
+                      disabled={loading}
+                      onClick={() => (acc.provider === "google" ? void google() : setPicked(acc))}
                     >
-                      <div className="flex size-10 items-center justify-center rounded-full bg-primary/15 font-display text-primary">
-                        {acc.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{acc.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
+                      <span className="entry-avatar">{acc.name.charAt(0).toUpperCase()}</span>
+                      <span className="min-w-0 flex-1 text-left">
+                        <strong className="block truncate">{acc.name}</strong>
+                        <small className="block truncate">
                           {acc.email}
                           {acc.provider === "google" ? " · Google" : ""}
-                        </p>
-                      </div>
+                        </small>
+                      </span>
+                      <ArrowRight size={17} />
                     </button>
                     <Button
                       variant="ghost"
@@ -285,104 +514,194 @@ function AuthPage() {
                         forgetAccount(acc.email);
                         setSaved(readSaved());
                       }}
+                      disabled={loading}
                     >
-                      <X className="size-4" />
+                      <X size={17} />
                     </Button>
                   </div>
                 ))}
                 <button
                   type="button"
-                  onClick={() => setShowAll(true)}
-                  className="w-full pt-2 text-center text-xs text-muted-foreground hover:underline"
+                  className="entry-text-button"
+                  onClick={() => {
+                    setShowAll(true);
+                    setMode("login");
+                  }}
                 >
                   Usar otra cuenta o crear una nueva
                 </button>
               </div>
-            )}
-          </div>
-        ) : (
-          <div className="surface animate-fade-up p-6 sm:p-8">
-            <Tabs defaultValue="login">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="login">Entrar</TabsTrigger>
-                <TabsTrigger value="signup">Crear cuenta</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="login" className="mt-6">
-                <form onSubmit={signIn} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="li-email">Correo</Label>
-                    <Input id="li-email" name="email" type="email" autoComplete="email" required />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="li-pass">Contraseña</Label>
-                    <Input
-                      id="li-pass"
-                      name="password"
-                      type="password"
-                      autoComplete="current-password"
-                      required
-                    />
-                  </div>
-                  <Button type="submit" className="w-full rounded-full" disabled={loading}>
-                    {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
+            )
+          ) : (
+            <div>
+              <Tabs
+                value={mode}
+                onValueChange={(v) => {
+                  if (v === "login" || v === "signup") setMode(v);
+                }}
+              >
+                <TabsList className="entry-tabs grid w-full grid-cols-2" aria-label="Acceso">
+                  <TabsTrigger value="login" disabled={loading}>
                     Entrar
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={reset}
-                    className="w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
-                  >
-                    Olvidé mi contraseña
-                  </button>
-                </form>
-              </TabsContent>
-
-              <TabsContent value="signup" className="mt-6">
-                <form onSubmit={signUp} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="su-name">¿Cómo te llamamos?</Label>
-                    <Input id="su-name" name="name" maxLength={60} required />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="su-email">Correo</Label>
-                    <Input id="su-email" name="email" type="email" autoComplete="email" required />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="su-pass">Contraseña</Label>
-                    <Input
-                      id="su-pass"
-                      name="password"
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      required
-                    />
-                  </div>
-                  <Button type="submit" className="w-full rounded-full" disabled={loading}>
-                    {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
+                  </TabsTrigger>
+                  <TabsTrigger value="signup" disabled={loading}>
                     Crear cuenta
-                  </Button>
-                </form>
-              </TabsContent>
-            </Tabs>
-
-            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" /> o{" "}
-              <span className="h-px flex-1 bg-border" />
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="login" className="entry-tab-panel">
+                  <form onSubmit={signIn} className="entry-form">
+                    <div className="space-y-2">
+                      <Label htmlFor="li-email">Correo</Label>
+                      <Input
+                        id="li-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="tu@email.com"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="entry-label-row">
+                        <Label htmlFor="li-pass">Contraseña</Label>
+                        <button
+                          type="button"
+                          className="entry-text-button entry-forgot"
+                          disabled={loading}
+                          onClick={() => {
+                            setResetEmail("");
+                            setShowReset(true);
+                          }}
+                        >
+                          Olvidé mi contraseña
+                        </button>
+                      </div>
+                      <PasswordField id="li-pass" autoComplete="current-password" required />
+                    </div>
+                    <Button type="submit" className="w-full entry-primary" disabled={loading}>
+                      {loading && <Loader2 className="size-4 animate-spin" />} Entrar{" "}
+                      <ArrowRight size={18} />
+                    </Button>
+                  </form>
+                </TabsContent>
+                <TabsContent value="signup" className="entry-tab-panel">
+                  <form onSubmit={signUp} className="entry-form">
+                    <div className="space-y-2">
+                      <Label htmlFor="su-name">¿Cómo te llamamos?</Label>
+                      <Input
+                        id="su-name"
+                        name="name"
+                        autoComplete="given-name"
+                        placeholder="Tu nombre"
+                        maxLength={60}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="su-email">Correo</Label>
+                      <Input
+                        id="su-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="tu@email.com"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="su-pass">Contraseña</Label>
+                      <PasswordField
+                        id="su-pass"
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
+                      />
+                      <p className="entry-field-hint">Mínimo 8 caracteres.</p>
+                    </div>
+                    <Button type="submit" className="w-full entry-primary" disabled={loading}>
+                      {loading && <Loader2 className="size-4 animate-spin" />} Crear cuenta{" "}
+                      <ArrowRight size={18} />
+                    </Button>
+                  </form>
+                </TabsContent>
+              </Tabs>
+              <div className="entry-divider">
+                <span />o continuar con
+                <span />
+              </div>
+              <Button
+                variant="outline"
+                className="entry-google w-full"
+                onClick={google}
+                disabled={loading}
+              >
+                <span className="entry-google-letter" aria-hidden="true">
+                  G
+                </span>{" "}
+                Continuar con Google
+              </Button>
+              {saved.length > 0 && (
+                <button
+                  type="button"
+                  className="entry-text-button entry-choose"
+                  onClick={() => {
+                    setShowAll(false);
+                    setPicked(null);
+                    setMode("login");
+                  }}
+                >
+                  Elegir cuenta recordada
+                </button>
+              )}
             </div>
+          )}
+          <p className="entry-privacy">
+            <LockKeyhole size={15} /> Tu acceso y tus recuerdos permanecen en tu espacio.
+          </p>
+        </section>
+      </main>
+      <footer className="entry-auth-footer">Nuestro Espacio · Hecho para ustedes dos.</footer>
+    </div>
+  );
+}
 
-            <Button
-              variant="outline"
-              className="w-full rounded-full"
-              onClick={google}
-              disabled={loading}
-            >
-              Continuar con Google
-            </Button>
-          </div>
-        )}
-      </div>
+function PasswordField({
+  id,
+  name = "password",
+  autoComplete,
+  autoFocus,
+  required,
+  minLength,
+}: {
+  id: string;
+  name?: string;
+  autoComplete: string;
+  autoFocus?: boolean;
+  required?: boolean;
+  minLength?: number;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="entry-password">
+      <Input
+        id={id}
+        name={name}
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        autoFocus={autoFocus}
+        required={required}
+        minLength={minLength}
+        placeholder="••••••••"
+      />
+      <button
+        type="button"
+        aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
+        aria-pressed={visible}
+        className="entry-password-button"
+        onClick={() => setVisible((v) => !v)}
+      >
+        {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+      </button>
     </div>
   );
 }

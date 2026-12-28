@@ -1,9 +1,10 @@
+import { BrandMark } from "@/components/brand-mark";
 import { useEffect, useState, type ReactNode } from "react";
 import { ThinkingOfYou } from "@/components/thinking-of-you";
 import { MusicPlayer } from "@/components/music-player";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellRing, Heart, LogOut, MapPin, Settings, X } from "lucide-react";
+import { Bell, BellRing, LogOut, MapPin, Settings, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -414,9 +415,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="flex min-w-0 items-center gap-2"
             aria-label="Nuestro Espacio · Inicio"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl glass-brand bg-primary text-primary-foreground">
-              <Heart className="size-5 fill-current" />
-            </span>
+            <BrandMark size={38} className="glass-brand rounded-xl" />
             <span className="min-w-0 font-semibold leading-tight text-foreground">
               <span className="block truncate text-sm sm:text-lg">Nuestro Espacio</span>
               <span className="hidden text-[11px] font-normal text-muted-foreground sm:block">

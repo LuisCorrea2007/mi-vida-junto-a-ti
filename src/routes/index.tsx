@@ -1,8 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CalendarHeart, Heart, Images, NotebookPen, Stars } from "lucide-react";
+import { ArrowRight, CalendarHeart, Images, LockKeyhole, NotebookPen, Stars } from "lucide-react";
 import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { BrandMark } from "@/components/brand-mark";
+import { EntryArt } from "@/components/entry-art";
+import { recoveryFlow } from "@/lib/auth-recovery";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -28,23 +31,27 @@ export const Route = createFileRoute("/")({
 const FEATURES = [
   {
     icon: NotebookPen,
-    title: "Notas que se responden",
-    text: "Cartas, agradecimientos y recuerdos con hilos de conversación y reacciones.",
+    title: "Palabras que se quedan",
+    text: "Notas, cartas y mensajes para decirse lo que importa.",
+    tint: "orchid",
   },
   {
     icon: Images,
-    title: "Galería compartida",
-    text: "Fotos organizadas en álbumes, con favoritas, etiquetas y visor a pantalla completa.",
+    title: "Su álbum de recuerdos",
+    text: "Fotos y momentos favoritos, ordenados a su manera.",
+    tint: "sky",
   },
   {
     icon: CalendarHeart,
-    title: "Citas y aniversarios",
-    text: "Propón planes, acepta invitaciones y no vuelvas a olvidar una fecha importante.",
+    title: "Planes para los dos",
+    text: "Citas, aniversarios, metas y pequeñas aventuras.",
+    tint: "rose",
   },
   {
     icon: Stars,
-    title: "Deseos y diario",
-    text: "Lista de deseos con votos y una línea de tiempo con los hitos de la relación.",
+    title: "Diversión compartida",
+    text: "Retos, preguntas, juegos y una sala retro para descubrir.",
+    tint: "sea",
   },
 ];
 
@@ -53,10 +60,16 @@ function Landing() {
   useEffect(() => {
     let active = true;
     supabase.auth.getSession().then(({ data }) => {
-      if (active && data.session) void navigate({ to: "/panel", replace: true });
+      if (active && data.session && !recoveryFlow.requested)
+        void navigate({ to: "/panel", replace: true });
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (active && session && (event === "INITIAL_SESSION" || event === "SIGNED_IN"))
+      if (
+        active &&
+        session &&
+        !recoveryFlow.requested &&
+        (event === "INITIAL_SESSION" || event === "SIGNED_IN")
+      )
         void navigate({ to: "/panel", replace: true });
     });
     return () => {
@@ -64,72 +77,76 @@ function Landing() {
       sub.subscription.unsubscribe();
     };
   }, [navigate]);
+
   return (
-    <div className="min-h-screen">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-6">
-        <span className="flex items-center gap-2 font-display text-lg font-semibold">
-          <Heart className="size-5 fill-primary text-primary" /> Nuestro Espacio
-        </span>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="ghost" className="rounded-full">
-            <Link to="/auth">Entrar</Link>
-          </Button>
-        </div>
+    <div className="entry-page entry-landing min-h-screen">
+      <header className="entry-nav">
+        <Link to="/" className="entry-wordmark" aria-label="Nuestro Espacio · Inicio">
+          <BrandMark size={43} />
+          <span>
+            Nuestro Espacio<small>Solo para ustedes</small>
+          </span>
+        </Link>
+        <Link to="/auth" search={{ mode: "login" }} className="entry-header-link">
+          Entrar <ArrowRight size={16} />
+        </Link>
       </header>
-
-      <section className="glass-landing relative mx-auto max-w-6xl overflow-hidden rounded-[1.5rem] sm:rounded-[2rem]">
-        <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:py-24">
-          <p className="animate-fade-up text-xs font-medium uppercase tracking-[0.18em] text-primary">
-            privado · sin ruido · para dos
-          </p>
-          <h1 className="animate-fade-up mt-5 font-display text-4xl font-bold leading-tight text-foreground sm:text-7xl">
-            Todo lo nuestro, en un<span className="text-primary"> solo lugar</span>
-          </h1>
-          <p className="animate-fade-up mx-auto mt-6 max-w-xl text-base text-muted-foreground">
-            Un espacio íntimo donde guardar las notas que se escriben, las fotos que toman, las
-            citas que planean y los hitos que quieren recordar siempre.
-          </p>
-          <div className="animate-fade-up mt-9 flex flex-wrap justify-center gap-3">
-            <Button
-              asChild
-              size="lg"
-              className="w-full rounded-xl px-6 shadow-[var(--shadow-lift)] min-[420px]:w-auto sm:px-8"
-            >
-              <Link to="/auth">Crear nuestro espacio</Link>
-            </Button>
-            <Button
-              asChild
-              size="lg"
-              variant="outline"
-              className="w-full rounded-xl px-6 bg-white/50 text-primary border-white hover:text-primary hover:bg-white/80 min-[420px]:w-auto sm:px-8"
-            >
-              <Link to="/auth">Ya tenemos cuenta</Link>
-            </Button>
+      <main className="entry-landing-main">
+        <section className="entry-hero">
+          <div className="entry-hero-copy">
+            <span className="entry-eyebrow">
+              <LockKeyhole size={14} /> SU RINCÓN, SUS REGLAS
+            </span>
+            <h1>
+              Todo lo nuestro.
+              <br />
+              <em>En un solo lugar.</em>
+            </h1>
+            <p>
+              Un pequeño universo para ustedes dos. Guarden sus recuerdos, planeen lo que viene y
+              hagan especiales los días normales.
+            </p>
+            <div className="entry-actions">
+              <Button asChild size="lg" className="entry-primary">
+                <Link to="/auth" search={{ mode: "signup" }}>
+                  Crear nuestro espacio <ArrowRight size={19} />
+                </Link>
+              </Button>
+              <Button asChild size="lg" variant="outline" className="entry-secondary">
+                <Link to="/auth" search={{ mode: "login" }}>
+                  Ya tenemos cuenta
+                </Link>
+              </Button>
+            </div>
+            <span className="entry-trust">
+              <LockKeyhole size={16} /> Cada pareja tiene su propio espacio privado.
+            </span>
           </div>
-          <Heart className="mx-auto mt-12 size-9 fill-primary/25 text-primary" />
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-5xl px-4 py-20">
-        <h2 className="text-center font-display text-3xl font-semibold">
-          Lo que pueden hacer juntos
-        </h2>
-        <div className="mt-10 grid gap-5 sm:grid-cols-2">
-          {FEATURES.map((f) => (
-            <article
-              key={f.title}
-              className="surface p-6 transition-shadow hover:shadow-[var(--shadow-lift)]"
-            >
-              <f.icon className="size-6 text-primary" />
-              <h3 className="mt-4 font-display text-xl font-semibold">{f.title}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{f.text}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <footer className="border-t py-10 text-center text-sm text-muted-foreground">
-        Hecho con cariño para dos personas. Sus datos son solo suyos.
+          <EntryArt />
+        </section>
+        <section className="entry-features" aria-labelledby="entry-features-title">
+          <div className="entry-section-head">
+            <p>PEQUEÑAS COSAS, GRANDES RECUERDOS</p>
+            <h2 id="entry-features-title">Su historia merece su espacio.</h2>
+          </div>
+          <div className="entry-feature-grid">
+            {FEATURES.map(({ icon: Icon, title, text, tint }) => (
+              <article key={title} className="entry-feature" data-tint={tint}>
+                <span className="entry-feature-icon">
+                  <Icon size={23} />
+                </span>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      </main>
+      <footer className="entry-footer">
+        <span>
+          <BrandMark size={26} /> Nuestro Espacio
+        </span>
+        <p>Hecho para acompañar sus días, a su ritmo.</p>
       </footer>
     </div>
   );
