@@ -189,7 +189,7 @@ export function PrivateBackupSettings({ owner }: { owner: string }) {
         mensajes enviados.
       </p>
       <p className="text-sm text-muted-foreground">
-        No incluye archivos multimedia, contraseñas, ubicaciones precisas, credenciales ni contenido
+        No incluye archivos multimedia, notas de publicación futura de Para una fecha, contraseñas, ubicaciones precisas, credenciales ni contenido
         creado por tu pareja. Límite de 2.000 registros por sección y 6 MiB. Es una copia de
         lectura, no una transacción de respaldo del servidor ni una restauración automática.
       </p>

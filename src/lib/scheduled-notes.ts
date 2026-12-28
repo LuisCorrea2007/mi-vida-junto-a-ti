@@ -52,10 +52,10 @@ export function validCivilMinute(value: unknown): value is string {
   if (typeof value !== "string" || value.length !== 16) return false;
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!m) return false;
-  const [year, month, day, hour, minute] = m.slice(1).map(Number);
+  const year=Number(m[1]), month=Number(m[2]), day=Number(m[3]), hour=Number(m[4]), minute=Number(m[5]);
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] && hour < 24 && minute < 60;
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= (days[month - 1] ?? 0) && hour < 24 && minute < 60;
 }
 export function validScheduledZone(value: unknown): value is string {
   return typeof value === "string" && value.length <= 128 && !/\s/.test(value) &&
@@ -74,8 +74,11 @@ export function parseScheduledBinding(raw: unknown): ScheduledBinding | null {
   if (raw === null) return null;
   const r = record(raw);
   exactKeys(r, ["couple_id", "owner_member_id", "recipient_member_id", "recipient_id"]);
-  if (!uuid(r.couple_id) || !uuid(r.owner_member_id) || !uuid(r.recipient_member_id) || !uuid(r.recipient_id) || r.owner_member_id === r.recipient_member_id) return invalid();
-  return { couple_id: r.couple_id, owner_member_id: r.owner_member_id, recipient_member_id: r.recipient_member_id, recipient_id: r.recipient_id };
+  if (!uuid(r["couple_id"]) || !uuid(r["owner_member_id"]) || !uuid(r["recipient_member_id"]) || !uuid(r["recipient_id"]) || r["owner_member_id"] === r["recipient_member_id"]) return invalid();
+  return { couple_id: r["couple_id"], owner_member_id: r["owner_member_id"], recipient_member_id: r["recipient_member_id"], recipient_id: r["recipient_id"] };
+}
+export function assertScheduledActor(expected:string,actual:string|null|undefined,failed=false):void {
+  if (failed || !uuid(expected) || actual!==expected) throw Error("La sesión cambió. Vuelve a verificar tu cuenta.");
 }
 export function scheduledScopeKey(actor: string, binding: ScheduledBinding | null) {
   return ["scheduled-note", actor, binding?.couple_id ?? null, binding?.owner_member_id ?? null, binding?.recipient_member_id ?? null, binding?.recipient_id ?? null] as const;
@@ -86,11 +89,11 @@ export function parseScheduledTimeCandidates(raw: unknown, local: string): Sched
   return raw.map((value) => {
     const r = record(value);
     exactKeys(r, ["instant", "offset_minutes"]);
-    if (!timestamp(r.instant) || typeof r.offset_minutes !== "number" || !Number.isInteger(r.offset_minutes) || Math.abs(r.offset_minutes) > 840) return invalid();
-    const instant = Date.parse(r.instant);
-    if (instant % 60_000 !== 0 || epochs.has(instant) || new Date(instant + r.offset_minutes * 60_000).toISOString().slice(0, 16) !== local) return invalid();
+    if (!timestamp(r["instant"]) || typeof r["offset_minutes"] !== "number" || !Number.isInteger(r["offset_minutes"]) || Math.abs(r["offset_minutes"]) > 840) return invalid();
+    const instant = Date.parse(r["instant"]);
+    if (instant % 60_000 !== 0 || epochs.has(instant) || new Date(instant + r["offset_minutes"] * 60_000).toISOString().slice(0, 16) !== local) return invalid();
     epochs.add(instant);
-    return { instant: r.instant, offset_minutes: r.offset_minutes };
+    return { instant: r["instant"], offset_minutes: r["offset_minutes"] };
   }).sort((a,b) => Date.parse(a.instant) - Date.parse(b.instant));
 }
 export function validateTimeSelection(
@@ -112,28 +115,28 @@ function parseSummary(raw: unknown, box: ScheduledBox, full: boolean, serverNow?
   const r = record(raw);
   const owner = box === "owned";
   exactKeys(r, [...baseKeys, ...(owner ? ["recipient_id"] : []), ...(full ? ["content"] : [])]);
-  if (!uuid(r.id) || !revision(r.revision) || typeof r.title !== "string" || !r.title.trim() || length(r.title) > 140 ||
-      !categories.includes(r.category as ScheduledCategory) || !statuses.includes(r.status as ScheduledStatus) ||
-      !timestamp(r.release_at) || !timestamp(r.original_release_at) || !timestamp(r.created_at) || !timestamp(r.updated_at) ||
-      !civilStored(r.local_time) || !validScheduledZone(r.zone_name) ||
-      r.is_owner !== owner || (owner && !uuid(r.recipient_id)) ||
-      (!owner && (r.status !== "available" || (serverNow !== undefined && Date.parse(r.release_at) > Date.parse(serverNow)))) ||
-      (full && (typeof r.content !== "string" || length(r.content) > 8000))) return invalid();
+  if (!uuid(r["id"]) || !revision(r["revision"]) || typeof r["title"] !== "string" || !r["title"].trim() || length(r["title"]) > 140 ||
+      !categories.includes(r["category"] as ScheduledCategory) || !statuses.includes(r["status"] as ScheduledStatus) ||
+      !timestamp(r["release_at"]) || !timestamp(r["original_release_at"]) || !timestamp(r["created_at"]) || !timestamp(r["updated_at"]) ||
+      !civilStored(r["local_time"]) || !validScheduledZone(r["zone_name"]) ||
+      r["is_owner"] !== owner || (owner && !uuid(r["recipient_id"])) ||
+      (!owner && (r["status"] !== "available" || (serverNow !== undefined && Date.parse(r["release_at"]) > Date.parse(serverNow)))) ||
+      (full && (typeof r["content"] !== "string" || length(r["content"]) > 8000))) return invalid();
   return {
-    id: r.id, revision: r.revision, title: r.title, category: r.category as ScheduledCategory,
-    release_at: r.release_at, original_release_at: r.original_release_at, local_time: r.local_time,
-    zone_name: r.zone_name, status: r.status as ScheduledStatus, created_at: r.created_at,
-    updated_at: r.updated_at, is_owner: owner, ...(owner ? {recipient_id: r.recipient_id as string} : {}),
-    ...(full ? {content: r.content as string} : {}),
+    id: r["id"], revision: r["revision"], title: r["title"], category: r["category"] as ScheduledCategory,
+    release_at: r["release_at"], original_release_at: r["original_release_at"], local_time: r["local_time"],
+    zone_name: r["zone_name"], status: r["status"] as ScheduledStatus, created_at: r["created_at"],
+    updated_at: r["updated_at"], is_owner: owner, ...(owner ? {recipient_id: r["recipient_id"] as string} : {}),
+    ...(full ? {content: r["content"] as string} : {}),
   };
 }
 export function parseScheduledPage(raw: unknown, box: ScheduledBox): ScheduledNotePage {
   const r = record(raw);
   exactKeys(r, ["server_now", "items"]);
-  if (!timestamp(r.server_now) || !Array.isArray(r.items) || r.items.length > 100) return invalid();
-  const items = r.items.map((item) => parseSummary(item, box, false, r.server_now as string));
+  if (!timestamp(r["server_now"]) || !Array.isArray(r["items"]) || r["items"].length > 100) return invalid();
+  const items = r["items"].map((item) => parseSummary(item, box, false, r["server_now"] as string));
   if (new Set(items.map((item) => item.id)).size !== items.length) return invalid();
-  return { server_now: r.server_now, items };
+  return { server_now: r["server_now"], items };
 }
 export function parseScheduledDetail(raw: unknown, box: ScheduledBox): ScheduledNoteDetail | null {
   if (raw === null) return null;
@@ -142,6 +145,6 @@ export function parseScheduledDetail(raw: unknown, box: ScheduledBox): Scheduled
 export function parseScheduledReceipt(raw: unknown): ScheduledReceipt {
   const r = record(raw);
   exactKeys(r, ["id", "revision"]);
-  if (!uuid(r.id) || !revision(r.revision)) return invalid();
-  return { id: r.id, revision: r.revision };
+  if (!uuid(r["id"]) || !revision(r["revision"])) return invalid();
+  return { id: r["id"], revision: r["revision"] };
 }

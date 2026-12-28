@@ -65,6 +65,7 @@ test("membership changes invalidate memory scopes and detail/search caches", () 
   const keys = relatedQueryKeys(["couple_members"]);
   for (const key of [
     "couple",
+    "scheduled-note",
     "profiles",
     "notes",
     "note",

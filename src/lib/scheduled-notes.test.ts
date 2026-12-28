@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  assertScheduledActor,
   parseScheduledBinding,
   parseScheduledDetail,
   parseScheduledPage,
@@ -42,6 +43,12 @@ const received = {
 const page = { server_now: serverNow, items: [received] };
 
 describe("scheduled note contracts", () => {
+  test("account gate rejects missing or changed session before and after RPC", () => {
+    expect(()=>assertScheduledActor(id,id)).not.toThrow();
+    expect(()=>assertScheduledActor(id,recipient)).toThrow();
+    expect(()=>assertScheduledActor(id,null)).toThrow();
+    expect(()=>assertScheduledActor(id,id,true)).toThrow();
+  });
   test("parses only complete binding tokens and scope changes when either row is regenerated", () => {
     expect(parseScheduledBinding(null)).toBeNull();
     expect(parseScheduledBinding(binding)).toEqual(binding);

@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCouple } from "@/hooks/use-couple";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useProfiles } from "@/hooks/use-profiles";
+import { ScheduledNotes } from "@/components/scheduled-notes";
 import { filterNotes, type NotesFilters } from "@/lib/memory-edit";
 import { notifySaved } from "@/lib/notify";
 import { NOTE_CATEGORIES, labelFor } from "@/lib/content";
@@ -51,6 +52,17 @@ export const Route = createFileRoute("/_authenticated/notas/")({
 });
 
 function NotesPage() {
+  const [tab,setTab]=useState<"shared"|"scheduled">("shared");
+  return <div className="space-y-4 min-w-0">
+    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2" aria-label="Tipos de nota">
+      <Button variant={tab==="shared"?"default":"outline"} aria-pressed={tab==="shared"} className="h-auto min-h-10 whitespace-normal break-words" onClick={()=>setTab("shared")}>Compartidas</Button>
+      <Button variant={tab==="scheduled"?"default":"outline"} aria-pressed={tab==="scheduled"} className="h-auto min-h-10 whitespace-normal break-words" onClick={()=>setTab("scheduled")}>Para una fecha</Button>
+    </div>
+    {tab==="shared"?<SharedNotesPage/>:<ScheduledNotes/>}
+  </div>;
+}
+
+function SharedNotesPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { data: profiles } = useProfiles();
@@ -273,13 +285,15 @@ function NotesPage() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="s">Programar (opcional)</Label>
+                  <Label htmlFor="s">Fecha prevista (opcional)</Label>
                   <Input
                     id="s"
+                    aria-describedby="s-hint"
                     type="date"
                     value={form.scheduled}
                     onChange={(e) => setForm({ ...form, scheduled: e.target.value })}
                   />
+                  <p id="s-hint" className="text-xs text-muted-foreground">Solo organización; no oculta ni envía. Usa Para una fecha si quieres publicar después.</p>
                 </div>
               </div>
             </div>
