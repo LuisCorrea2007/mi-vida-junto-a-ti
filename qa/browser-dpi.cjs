@@ -285,9 +285,9 @@ const routes = [
   });
 
   const active = routes.filter(
-    (r) => !["cine", "consejero", "consejero/qa", "citas", "fotos"].includes(r),
+    (r) => !["mundo", "consejero", "consejero/qa", "citas", "fotos"].includes(r),
   );
-  const sizes = process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
+  const configuredSizes = process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
     [280, 640, 3, 1],
     [320, 720, 4, 1.25],
     [360, 780, 3, 1],
@@ -297,6 +297,11 @@ const routes = [
     [1366, 900, 1, 1],
     [1920, 1080, 1, 1],
   ];
+  // Optional split by viewport to run identical checks in fresh browser contexts.
+  const sizes = configuredSizes.filter(([width]) =>
+    !process.env.QA_WIDTHS || process.env.QA_WIDTHS.split(",").includes(String(width)),
+  );
+  if (!sizes.length) throw new Error("QA_WIDTHS does not match a configured viewport");
   const metrics = [];
   const cdp = await ctx.newCDPSession(page);
   for (const [width, height, dpr, fontScale] of sizes) {

@@ -51,7 +51,7 @@ export const SCREEN_DESIGN = {
   "/tareas": screen("/tareas", "planner", "Lista de los dos"),
   "/pelis": screen("/pelis", "collection", "Cine en casa"),
   "/recetas": screen("/recetas", "collection", "A cuatro manos"),
-  "/mundo": screen("/mundo", "immersive", "Sala retro"),
+  "/cine": screen("/cine", "media", "Cine juntos"),
   "/juegos": screen("/juegos", "play", "Arcade de los dos"),
   "/dados": screen("/dados", "immersive", "Dados del amor"),
   "/ruleta": screen("/ruleta", "play", "Que decida el azar"),

@@ -265,7 +265,7 @@ async function noHorizontalOverflow(page, width, name) {
         "gallery",
         "calendar",
         "tasks",
-        "retro",
+        "cinema",
       ]);
       await page.getByText("Cita sintética", { exact: true }).waitFor();
       await page.getByText("Pendiente vencido", { exact: true }).waitFor();
@@ -290,8 +290,8 @@ async function noHorizontalOverflow(page, width, name) {
       await button(page, "Mover Actividad de tu pareja arriba").click();
       await button(page, "Mover Actividad de tu pareja arriba").click();
       await button(page, "Favoritos").click();
-      await page.getByRole("checkbox", { name: "Sala retro", exact: true }).click();
-      await button(page, "Añadir Sala retro a favoritos").waitFor();
+      await page.getByRole("checkbox", { name: "Cine juntos", exact: true }).click();
+      await button(page, "Añadir Cine juntos a favoritos").waitFor();
       assert.equal(await page.evaluate(() => document.activeElement?.id), "home-selected-tasks");
       await button(page, "Añadir Nuestras metas a favoritos").click();
       assert.equal(await page.evaluate(() => document.activeElement?.id), "home-selected-goals");
@@ -338,7 +338,7 @@ async function noHorizontalOverflow(page, width, name) {
         "gallery",
         "calendar",
         "tasks",
-        "retro",
+        "cinema",
       ]);
       assert.equal(await b.page.evaluate((key) => localStorage.getItem(key), key(ids[1])), null);
     });
@@ -416,7 +416,7 @@ async function noHorizontalOverflow(page, width, name) {
       await button(page, "Restablecer").click();
       await save(page);
       assert.equal((await widgetIds(page)).length, 11);
-      assert.equal((await favoriteIds(page)).at(-1), "retro");
+      assert.equal((await favoriteIds(page)).at(-1), "cinema");
       await page.locator('[data-home-favorite="calendar"]').click();
       await page.waitForURL("**/calendario");
     });

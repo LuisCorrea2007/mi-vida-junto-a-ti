@@ -18,7 +18,7 @@ export const SHORTCUTS = [
   { id: "gallery", label: "Guardar recuerdo", to: "/galeria" },
   { id: "calendar", label: "Crear una cita", to: "/calendario" },
   { id: "tasks", label: "Nuestra lista", to: "/tareas" },
-  { id: "retro", label: "Sala retro", to: "/mundo" },
+  { id: "cinema", label: "Cine juntos", to: "/cine" },
   { id: "notes", label: "Escribir una nota", to: "/notas" },
   { id: "goals", label: "Nuestras metas", to: "/metas" },
   { id: "memories", label: "Nuestra historia", to: "/recuerdos" },
@@ -39,7 +39,7 @@ export const MAX_SHORTCUTS = 8;
 export const DEFAULT_HOME: HomePreferences = {
   version: 1,
   widgets: WIDGETS.map(({ id }) => ({ id, visible: true })),
-  shortcuts: ["messages", "connection", "gallery", "calendar", "tasks", "retro"],
+  shortcuts: ["messages", "connection", "gallery", "calendar", "tasks", "cinema"],
 };
 const widgetIds = new Set<string>(WIDGETS.map(({ id }) => id));
 const shortcutIds = new Set<string>(SHORTCUTS.map(({ id }) => id));

@@ -10,9 +10,11 @@ import {
 test("accent, case and spaces do not hide navigation results", () => {
   expect(normalizeSearch("  CÁPSULAS   DEL  TIEMPO ")).toBe("capsulas del tiempo");
   expect(searchSections("capsulas").map((r) => r.to)).toContain("/capsulas");
-  expect(searchSections("juegos retro").map((r) => r.to)).toContain("/mundo");
+  expect(searchSections("retro")).toEqual([]);
   expect(searchSections("mundo").map((r) => r.to)).not.toContain("/mundo");
   expect(searchSections("calendario").map((r) => r.to)).toContain("/calendario");
+  expect(searchSections("cine").map(r => r.to)).toContain("/cine");
+  expect(searchSections("consejero")).toEqual([]);
   expect(searchSections("").length).toBe(40);
   expect(new Set(searchSections("").map((r) => r.to)).size).toBe(40);
 });
@@ -28,6 +30,9 @@ test("notification destinations must be known same-origin paths", () => {
     "/notas/123#respuestas",
   );
   expect(safeInternalHref("/no-existe", "https://example.com")).toBeNull();
+  expect(safeInternalHref("/cine", "https://example.com")).toBe("/cine");
+  expect(safeInternalHref("/consejero", "https://example.com")).toBeNull();
+  expect(safeInternalHref("/mundo", "https://example.com")).toBeNull();
 });
 test("optional numeric input distinguishes zero, missing and invalid numbers", () => {
   expect(positiveNumber("")).toBeNull();

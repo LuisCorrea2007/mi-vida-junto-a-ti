@@ -405,10 +405,13 @@ records.set("trivia_questions", [
     await page.getByRole("button", { name: "Buscar en todo" }).click();
     await page.getByRole("button", { name: "Secciones", exact: true }).click();
     const field = page.getByRole("textbox", { name: "Buscar en Nuestro Espacio" });
-    await field.fill("juegos retro");
-    await page.getByRole("button", { name: /Sala de juegos retro/ }).click();
-    await page.waitForURL("**/mundo");
-    await page.getByText("Sala de juegos retro", { exact: true }).first().waitFor();
+    await field.fill("cine juntos");
+    await page.getByRole("button", { name: /Cine juntos/i }).click();
+    await page.waitForURL("**/cine");
+    await page.getByRole("heading", { name: /Cine juntos/i }).first().waitFor();
+    await goto("mundo");
+    await page.waitForURL("**/juntos");
+    if (await page.getByText(/Sala de juegos retro/i).count()) throw new Error("retired Retro still in navigation");
   });
   await test("Buscador de contenido: fallo parcial no esconde resultado", async () => {
     await goto("panel");

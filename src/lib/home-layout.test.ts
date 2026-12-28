@@ -34,9 +34,14 @@ describe("home preferences", () => {
       "gallery",
       "calendar",
       "tasks",
-      "retro",
+      "cinema",
     ]);
     expect(DEFAULT_HOME.widgets.find((x) => x.id === "tasks")?.visible).toBe(true);
+    expect(SHORTCUTS.find((x) => x.id === "cinema")?.to).toBe("/cine");
+    expect(toggleShortcut(toggleShortcut(DEFAULT_HOME, "cinema"), "cinema").shortcuts).toContain("cinema");
+    expect(SHORTCUTS.some((x) => String(x.id) === "retro")).toBe(false);
+    expect(normalizeHomePreferences({version:1,shortcuts:["retro","messages"]}).shortcuts).toEqual(["messages"]);
+    expect(SHORTCUTS.some((x) => x.to.startsWith("/consejero"))).toBe(false);
   });
   test("normalization ignores unknown, duplicate, untrusted entries and retains explicitly hidden widgets", () => {
     const p = normalizeHomePreferences({

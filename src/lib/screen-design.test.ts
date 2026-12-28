@@ -18,10 +18,11 @@ test("detail and specialty routes retain the intended layout without matching re
   expect(screenDesign("/notas/123")?.archetype).toBe("reader");
   expect(screenDesign("/mensajes")?.archetype).toBe("conversation");
   expect(screenDesign("/galeria")?.archetype).toBe("media");
-  expect(screenDesign("/mundo")?.archetype).toBe("immersive");
+  expect(screenDesign("/mundo")).toBeUndefined();
   expect(screenDesign("/cerca")?.archetype).toBe("privacy");
   expect(screenDesign("/notas-fake")).toBeUndefined();
-  expect(screenDesign("/cine")).toBeUndefined();
+  expect(screenDesign("/cine")?.archetype).toBe("media");
+  expect(screenDesign("/consejero")).toBeUndefined();
 });
 test("sliding navigation indicator selects only valid areas and preserves nested paths", () => {
   expect(sectionNavIndex("/panel")).toBe(0);
@@ -29,5 +30,6 @@ test("sliding navigation indicator selects only valid areas and preserves nested
   expect(sectionNavIndex("/notas/123")).toBe(2);
   expect(sectionNavIndex("/calendario")).toBe(3);
   expect(sectionNavIndex("/dados")).toBe(4);
+  expect(sectionNavIndex("/cine")).toBe(4);
   expect(sectionNavIndex("/ajustes")).toBe(-1);
 });
