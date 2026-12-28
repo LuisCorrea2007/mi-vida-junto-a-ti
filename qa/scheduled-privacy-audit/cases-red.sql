@@ -2,7 +2,7 @@
 -- A RED marker is an observed flaw or contradiction, not a fixed product.
 BEGIN;
 SET ROLE authenticated;
-SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+SET request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111';
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM notes WHERE scheduled_date>current_date AND content='QA_NOTE_FUTURE_BODY';
  IF n<>1 THEN RAISE EXCEPTION 'owner future note access changed'; END IF;
@@ -10,7 +10,7 @@ DO $$DECLARE n int; BEGIN
  IF n<>1 THEN RAISE EXCEPTION 'expected current owner sealed body access not reproduced'; END IF;
  RAISE NOTICE 'RED owner receives sealed capsule body before date; own future note expected';
 END$$;
-SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+SET request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM notes WHERE scheduled_date>current_date AND content='QA_NOTE_FUTURE_BODY';
  IF n<>1 THEN RAISE EXCEPTION 'current future note visibility not reproduced'; END IF;
@@ -36,7 +36,7 @@ DO $$DECLARE n int; BEGIN
  GET DIAGNOSTICS n=ROW_COUNT;
  IF n<>1 THEN RAISE EXCEPTION 'broad due capsule UPDATE not reproduced'; END IF;
  RAISE NOTICE 'RED partner can change due capsule owner content and opened_at';
- UPDATE time_capsules SET user_id='22222222-2222-4222-8222-222222222222'
+ UPDATE time_capsules SET user_id='a2222222-2222-4222-8222-222222222222'
   WHERE id='ffffffff-ffff-4fff-8fff-000000000002';
  GET DIAGNOSTICS n=ROW_COUNT;
  IF n<>1 THEN RAISE EXCEPTION 'broad due capsule reassignment not reproduced'; END IF;
@@ -57,7 +57,7 @@ RESET ROLE;
 
 -- Owner can override pre-date fields and prematurely set opened_at outside UI.
 SET ROLE authenticated;
-SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+SET request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111';
 SAVEPOINT owner_early_probe;
 DO $$DECLARE n int; BEGIN
  UPDATE time_capsules SET open_at=now()-interval '1 second',opened_at=now()
@@ -70,7 +70,7 @@ ROLLBACK TO SAVEPOINT owner_early_probe;
 RESET ROLE;
 
 SET ROLE authenticated;
-SET request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';
+SET request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM notes; IF n<>0 THEN RAISE EXCEPTION 'outsider reads parent'; END IF;
  SELECT count(*) INTO n FROM time_capsules; IF n<>0 THEN RAISE EXCEPTION 'outsider reads capsule'; END IF;
@@ -89,9 +89,9 @@ RESET ROLE;
 
 -- Revocation and re-pair: note/capsule policies enforce current membership;
 -- an ex-partner can still read self-authored child without reading parent.
-DELETE FROM couple_members WHERE user_id='22222222-2222-4222-8222-222222222222';
+DELETE FROM couple_members WHERE user_id='a2222222-2222-4222-8222-222222222222';
 SET ROLE authenticated;
-SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+SET request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM notes; IF n<>0 THEN RAISE EXCEPTION 'revoked parent leak'; END IF;
  SELECT count(*) INTO n FROM time_capsules; IF n<>0 THEN RAISE EXCEPTION 'revoked capsule leak'; END IF;
@@ -102,9 +102,9 @@ DO $$DECLARE n int; BEGIN
  RAISE NOTICE 'PASS ex-partner cannot read parents/update capsules; OBSERVE self child remains readable without parent';
 END$$;
 RESET ROLE;
-INSERT INTO public.couple_members(couple_id,user_id) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-000000000001','44444444-4444-4444-8444-444444444444');
+INSERT INTO public.couple_members(couple_id,user_id) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-000000000001','a4444444-4444-4444-8444-444444444444');
 SET ROLE authenticated;
-SET request.jwt.claim.sub='44444444-4444-4444-8444-444444444444';
+SET request.jwt.claim.sub='a4444444-4444-4444-8444-444444444444';
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM notes WHERE scheduled_date>current_date;
  IF n<>1 THEN RAISE EXCEPTION 'new pair future visibility changed'; END IF;
@@ -112,7 +112,7 @@ DO $$DECLARE n int; BEGIN
  IF n<>0 THEN RAISE EXCEPTION 'old child author exposed to new partner'; END IF;
  RAISE NOTICE 'OBSERVE new current pair inherits existing future note; old partner child not inherited under current policy';
 END$$;
-SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+SET request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111';
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM notes; IF n<>3 THEN RAISE EXCEPTION 'owner lost historical notes'; END IF;
  SELECT count(*) INTO n FROM time_capsules; IF n<>2 THEN RAISE EXCEPTION 'owner lost capsule rows'; END IF;
