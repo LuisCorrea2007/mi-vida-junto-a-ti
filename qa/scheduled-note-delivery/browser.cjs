@@ -13,12 +13,12 @@ const user={id:me,email:"qa-scheduled@example.invalid",aud:"authenticated",role:
 const jwt=[{alg:"HS256",typ:"JWT"},{sub:me,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600}].map(x=>Buffer.from(JSON.stringify(x)).toString("base64url")).join(".")+".synthetic";
 const session={access_token:jwt,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
 let activeBinding=binding, released=false, failReads=false, stale=false, loseFirstAck=true, holdNextOwned=false;
-let heldResolve, releaseHeld;
-const heldReached=new Promise(r=>heldResolve=r),heldRelease=new Promise(r=>releaseHeld=r);
+let heldResolve, releaseHeld, heldDoneResolve;
+const heldReached=new Promise(r=>heldResolve=r),heldRelease=new Promise(r=>releaseHeld=r),heldDone=new Promise(r=>heldDoneResolve=r);
 const bUser={...user,id:partner,email:"qa-account-b@example.invalid"};
 const bJwt=[{alg:"HS256",typ:"JWT"},{sub:partner,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600}].map(x=>Buffer.from(JSON.stringify(x)).toString("base64url")).join(".")+".synthetic";
 const bSession={...session,access_token:bJwt,user:bUser};
-const rpc=[],forbidden=[],external=[],errors=[],owned=[],requests=new Map();
+const rpc=[],forbidden=[],external=[],errors=[],owned=[],requests=new Map(),readMethods=new Set();
 const serverNow="2027-11-07T07:00:00Z", future="2028-11-05T05:30:00Z", future2="2028-11-05T06:30:00Z", local="2028-11-05T01:30";
 const received={id:"66666666-6666-4666-8666-666666666666",revision:1,title:"QA recibió ahora",content:"QA RECIPIENT CANARY",category:"amor",release_at:"2027-11-07T06:00:00Z",original_release_at:"2027-11-07T06:00:00Z",local_time:"2027-11-07T01:00:00",zone_name:"America/New_York",created_at:"2027-10-01T00:00:00Z",updated_at:"2027-10-01T00:00:00Z",status:"available",is_owner:false};
 const legacy={id:"77777777-7777-4777-8777-777777777777",user_id:me,title:"QA legacy visible",content:"legacy only",category:"amor",is_favorite:false,is_archived:false,created_at:"2026-01-01T00:00:00Z",scheduled_date:"2028-11-05"};
@@ -27,6 +27,7 @@ const summary=({content,...rest})=>rest;
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true,args:["--mute-audio","--disable-background-networking"]});
  const ctx=await browser.newContext({viewport:{width:280,height:740},deviceScaleFactor:4,hasTouch:true,isMobile:true,serviceWorkers:"block"});
+ let page;
  try {
  await ctx.route("**/*",async route=>{
   const req=route.request(),u=new URL(req.url()),method=req.method();
@@ -47,12 +48,20 @@ const summary=({content,...rest})=>rest;
     assert(bearer==="Bearer "+jwt||bearer==="Bearer "+bJwt,"scheduled RPC must send explicit authenticated JWT");
     rpc.push({name,args,actor:bearer==="Bearer "+jwt?"A":"B"});
     if(failReads&&["scheduled_note_binding_v1","scheduled_note_list_v1","scheduled_note_get_v1"].includes(name))return reject(503,"XX000");
+    // A and B have distinct principal-owned lists. Do not let the mock
+    // accidentally return A's private rows to B's correctly pinned token.
+    if(bearer==="Bearer "+bJwt){
+      if(name==="scheduled_note_binding_v1")return ok(activeBinding?{couple_id:couple,owner_member_id:partnerMember,recipient_member_id:ownerMember,recipient_id:me}:null);
+      if(name==="scheduled_note_list_v1")return ok({server_now:serverNow,items:[]});
+      if(name==="scheduled_note_get_v1")return ok(null);
+      return reject(403,"42501");
+    }
     if(name==="scheduled_note_binding_v1")return ok(activeBinding);
     if(name==="scheduled_note_time_v1"){assert.equal(args.local_time,local);assert.equal(args.zone_name,"America/New_York");return ok([{instant:future,offset_minutes:-240},{instant:future2,offset_minutes:-300}]);}
     if(name==="scheduled_note_list_v1"){
       if(holdNextOwned&&args.box==="owned"&&bearer==="Bearer "+jwt){
         holdNextOwned=false;heldResolve();await heldRelease;
-        try{return await ok({server_now:serverNow,items:[{...summary(owned[0]),title:"LATE WRONG ACCOUNT CANARY"}]});}catch{return;}
+        try{return await ok({server_now:serverNow,items:[{...summary(owned[0]),title:"LATE WRONG ACCOUNT CANARY"}]});}catch{return;}finally{heldDoneResolve();}
       }
       return ok({server_now:serverNow,items:args.box==="owned"?owned.map(summary):activeBinding&&released?[summary(received)]:[]});
     }
@@ -76,12 +85,15 @@ const summary=({content,...rest})=>rest;
     throw Error("Unexpected scheduled RPC: "+name);
   }
   const table=u.pathname.split("/").pop();
-  if(method!=="GET"&&["notes","note_replies","note_reactions","note_attachments","notifications","scheduled_notes_v1"].includes(table)){forbidden.push(table);return reject(403,"42501");}
+  if(["notes","note_replies","note_reactions","note_attachments","notifications","scheduled_notes_v1"].includes(table)){
+    if(!["GET","HEAD"].includes(method)){forbidden.push({table,method});return reject(403,"42501");}
+    readMethods.add(method+" "+table);
+  }
   if(table==="scheduled_notes_v1"){forbidden.push("direct table read");return reject(403,"42501");}
   const data=(rows[table]||[]).filter(r=>[...u.searchParams.entries()].every(([k,v])=>v.startsWith("eq.")?String(r[k])===v.slice(3):true));
   return ok((req.headers().accept||"").includes("vnd.pgrst.object")?data[0]??null:data);
  });
- const page=await ctx.newPage();page.setDefaultTimeout(12000);page.on("pageerror",e=>errors.push(String(e)));
+ page=await ctx.newPage();page.setDefaultTimeout(12000);page.on("pageerror",e=>errors.push(String(e)));
  const btn=name=>page.getByRole("button",{name,exact:true});
  await page.goto(app+"/auth");
  await page.locator("#li-email").fill(user.email);await page.locator("#li-pass").fill("Synthetic1234!");
@@ -139,6 +151,12 @@ const summary=({content,...rest})=>rest;
  // perform B→A synthetic cross-tab auth events before releasing late payload.
  failReads=false;activeBinding=binding;
  await btn("Mis programadas").click();await page.getByText("QA nota futura",{exact:true}).waitFor();
+ // Detect even a transient DOM insertion, not only the final screen.
+ await page.evaluate(()=>{
+   window.__qaLateWrongSeen=false;
+   const check=()=>{if(document.body.textContent.includes("LATE WRONG ACCOUNT CANARY"))window.__qaLateWrongSeen=true;};
+   new MutationObserver(check).observe(document.body,{childList:true,subtree:true,characterData:true});check();
+ });
  holdNextOwned=true;await btn("Actualizar").click();await heldReached;
  await page.evaluate(async({a,b})=>{
    const key=Object.keys(localStorage).find(k=>{try{return JSON.parse(localStorage.getItem(k)||"null")?.access_token===a.access_token;}catch{return false;}});
@@ -155,9 +173,25 @@ const summary=({content,...rest})=>rest;
  },{a:session,b:bSession});
  // Both synthetic auth broadcasts acknowledged by independent observer.
  releaseHeld();
- await page.getByText("QA nota futura",{exact:true}).waitFor({timeout:30000});
+ await heldDone; // the delayed mock was delivered or its aborted request was discarded
  assert.equal(await page.getByText("LATE WRONG ACCOUNT CANARY",{exact:true}).count(),0,"late ABA content must not render");
+ assert.equal(await page.evaluate(()=>window.__qaLateWrongSeen),false,"late ABA text never appeared");
+ // Existing auth lifecycle may navigate to panel on account change.
+ // Reenter Notes through the public route, or retry if it remained open.
+ // Assert observer before any reload; there was no stale body inserted.
+ const actorResetRoute=new URL(page.url()).pathname;
+ if(actorResetRoute!=="/notas"){
+   await page.goto(app+"/notas");
+   await page.getByText(legacy.title,{exact:true}).waitFor();
+   await btn("Para una fecha").click();
+ }else await btn("Actualizar").click();
+ await page.getByText("QA nota futura",{exact:true}).waitFor({timeout:15000});
+ assert.equal(await page.getByText("LATE WRONG ACCOUNT CANARY",{exact:true}).count(),0,"canary absent on fresh recovery");
+ assert.notEqual(rpc.filter(x=>x.name==="scheduled_note_list_v1").at(-1)?.actor,"B","recovery not dispatched as previous actor");
  assert.deepEqual(forbidden,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
- console.log(JSON.stringify({ok:true,rpc:rpc.map(x=>({name:x.name,actor:x.actor})),legacyWrites:forbidden,external,errors,geometry},null,2));
+ console.log(JSON.stringify({ok:true,rpc:rpc.map(x=>({name:x.name,actor:x.actor})),legacyWrites:forbidden,readMethods:[...readMethods],authResetRoute:actorResetRoute,external,errors,geometry},null,2));
+ }catch(e){
+   if(page){await page.screenshot({path:out+"/failure.png",fullPage:true}).catch(()=>{});console.error(JSON.stringify({url:page.url(),ownedCount:owned.length,readMethods:[...readMethods],rpcTail:rpc.slice(-12).map(x=>({name:x.name,actor:x.actor})),external,errors,forbidden}));}
+   throw e;
  }finally{await ctx.close();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
