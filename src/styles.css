@@ -2086,3 +2086,19 @@ button:not(:disabled) {
     font-size: 28px;
   }
 }
+/* A solid navigation surface avoids GPU backdrop flicker during page changes. */
+.area-nav {
+  background: #fffdf9;
+  backdrop-filter: none;
+}
+.screen-shell[data-screen="conexion"] {
+  max-width: 850px;
+}
+.screen-shell[data-screen="cartas"] {
+  max-width: 940px;
+}
+@media (min-width: 640px) {
+  .chat-page {
+    height: calc(100dvh - 245px);
+  }
+}
