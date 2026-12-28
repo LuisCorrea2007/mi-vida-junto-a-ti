@@ -18,7 +18,13 @@ const jwt = [{alg:"HS256",typ:"JWT"},{sub:user.id,aud:"authenticated",role:"auth
 const session = {access_token:jwt,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
 const profile = (id,name) => ({id,name,email:"qa@example.invalid",avatar_url:null,anniversary_date:"2024-02-14",location:null,latitude:null,longitude:null,location_updated_at:null,location_shares_until:null,location_accuracy:null});
 const results=[], errors=[], blocked=[], reads=[], writes=[], failures=[];
-let marker = 0;
+let marker = 0, membershipPhase="paired";
+let pendingMembership=[];
+function releaseMembership(next) {
+  membershipPhase=next;
+  const waiters=pendingMembership;pendingMembership=[];
+  for(const resolve of waiters)resolve();
+}
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true,args:["--mute-audio","--disable-background-networking"]});
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
@@ -55,12 +61,16 @@ let marker = 0;
   let rows=[];
   const table=u.pathname.split("/").at(-1);
   if(table==="profiles") rows=[profile(user.id,"QA A"),profile(partner,"QA B")].filter(p=>!u.searchParams.has("id")||u.searchParams.get("id").includes(p.id));
-  if(table==="couple_members") rows=[{couple_id:couple,user_id:user.id},{couple_id:couple,user_id:partner}];
+  if(table==="couple_members"){
+    if(membershipPhase==="hold")await new Promise(resolve=>pendingMembership.push(resolve));
+    if(membershipPhase==="error")return route.fulfill({status:503,headers,json:{message:"Synthetic membership unavailable"}});
+    rows=membershipPhase==="paired"?[{couple_id:couple,user_id:user.id},{couple_id:couple,user_id:partner}]:[];
+  }
   if(table==="couples")rows=[{id:couple,code:"synthetic",created_by:user.id}];
   const term=[...u.searchParams.values()].find(v=>v.startsWith("ilike."));
   if(term){
     if(term.includes("viejo")||term.includes("cerrar"))await new Promise(r=>setTimeout(r,1100));
-    if(table==="notes")rows=[{id:"aaaaaaaa-aaaa-4aaa-8aaa-000000000001",title:term.includes("nuevo")?"Resultado nuevo QA":"Resultado viejo QA",category:"general"}];
+    if(table==="notes")rows=[{id:"aaaaaaaa-aaaa-4aaa-8aaa-000000000001",title:membershipPhase==="solo"?"Resultado propio QA":term.includes("nuevo")?"Resultado nuevo QA":"Resultado viejo QA",category:"general"}];
   }
   if(req.method()==="HEAD")return route.fulfill({status:200,headers,body:""});
   try { await route.fulfill({status:200,headers,json:(req.headers().accept||"").includes("vnd.pgrst.object")?rows[0]||null:rows}); }
@@ -135,7 +145,34 @@ let marker = 0;
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   return {closeAborted:aborts};
  });
- }finally{await browser.close();}
+ if(!process.env.QA_BASELINE)await test("Private search hides content during membership revalidation and after unlink or error",async()=>{
+  // The previous case left the dialog open in local sections.
+  await page.getByRole("button",{name:"Todo",exact:true}).click();
+  const field=page.getByRole("textbox",{name:"Buscar en Nuestro Espacio"});
+  await field.fill("nuevo QA");
+  await page.getByRole("button",{name:/Resultado nuevo QA/}).waitFor();
+  const key=await page.evaluate(()=>Object.keys(localStorage).find(k=>k.endsWith("-auth-token")));
+  const revalidate=()=>page.evaluate(({key,session})=>{
+    const c=new BroadcastChannel(key);c.postMessage({event:"USER_UPDATED",session});c.close();
+  },{key,session});
+  membershipPhase="hold";
+  await revalidate();
+  try {
+    await page.getByText("Comprobando tu espacio privado…").waitFor();
+    assert.equal(await page.getByRole("button",{name:/Resultado nuevo QA/}).count(),0);
+    assert(pendingMembership.length>0,"Controlled membership read must still be pending");
+  } finally {releaseMembership("solo");}
+  await page.getByRole("button",{name:/Resultado propio QA/}).waitFor();
+  assert.equal(await page.getByRole("button",{name:/Resultado nuevo QA/}).count(),0);
+  membershipPhase="error";await revalidate();
+  await page.getByText("No pudimos comprobar tu espacio compartido.").waitFor();
+  assert.equal(await page.getByRole("button",{name:/Resultado propio QA/}).count(),0);
+  await page.getByRole("button",{name:"Secciones",exact:true}).click();
+  await field.fill("notas");
+  assert(await page.getByRole("button",{name:/Notas/i}).first().isVisible());
+  return {oldPartnerHiddenDuringPending:true,soloResultAfterRevalidation:true,errorHidesContent:true,sectionsAvailable:true};
+ });
+ }finally{releaseMembership("solo");await browser.close();}
  fs.writeFileSync(path.join(out,"performance-results.json"),JSON.stringify({results,errors,blocked,reads:reads.length,writes,failures},null,2));
  if(results.some(x=>!x.pass)||errors.length||blocked.length)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exit(1);});
