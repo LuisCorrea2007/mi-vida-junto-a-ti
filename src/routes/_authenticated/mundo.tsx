@@ -311,10 +311,10 @@ function MundoPage(){
     emoteRef.current={name:value,at:new Date().toISOString()};setEmote(value);
   };
   const options=ITEMS.filter(item=>item.scene==="both"||item.scene===scene);
-  return <main className="mx-auto max-w-6xl space-y-5 pb-16">
+  return <section aria-labelledby="world-heading" className="mx-auto max-w-6xl space-y-5 pb-16">
     <section className="spring-world-hero flex flex-wrap items-center justify-between gap-4 p-5 sm:p-8">
       <div><p className="text-xs font-semibold uppercase tracking-[.25em] text-[#aa7c8c]">✿ Primavera rosada · Un universo para dos</p>
-        <h1 className="spring-world-heading mt-2 flex items-center gap-3 font-display text-3xl sm:text-5xl"><Heart className="size-8 fill-primary/20 text-primary"/>Nuestro Mundo</h1>
+        <h1 id="world-heading" className="spring-world-heading mt-2 flex items-center gap-3 font-display text-3xl sm:text-5xl"><Heart className="size-8 fill-primary/20 text-primary"/>Nuestro Mundo</h1>
         <p className="mt-2 text-sm text-muted-foreground">Un mundo de flores rosadas y lilas, casita acogedora y aventuras para compartir.</p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -395,5 +395,5 @@ function MundoPage(){
     </div>
     <WorldAdventures userId={user?.id} scene={scene} hero={hero} steps={steps} furnitureCount={Object.keys(world.garden).length+Object.keys(world.home).length}/>
     <p className="text-center text-xs text-muted-foreground">Tu jardín siempre se guarda en este dispositivo. Para verlo desde dos dispositivos, despliega la migración SQL y utiliza «Guardar cambios».</p>
-  </main>;
+  </section>;
 }
