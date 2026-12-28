@@ -154,6 +154,14 @@ export function AreaHub({ area }: { area: Area }) {
           <p className="mt-2 max-w-lg text-sm text-muted-foreground sm:text-base">
             {area.description}
           </p>
+          {area.to === "/recuerdos" && (
+            <a
+              href="#memory-timeline-title"
+              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border bg-card/65 px-3 text-sm font-semibold text-primary"
+            >
+              <CalendarHeart className="size-4 shrink-0" aria-hidden="true" /> Ver línea de tiempo
+            </a>
+          )}
         </div>
         {area.to === "/nosotros" && pair?.length ? (
           <div className="hub-pair" aria-hidden="true">

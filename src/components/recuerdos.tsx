@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { CalendarClock, Heart, Images, NotebookPen, Sparkles, Video } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useSignedUrl } from "@/lib/media";
+import { memoryDateKey, photoDate } from "@/lib/memory-tools";
+import { localDateKey } from "@/lib/flow";
 
 type Memory = {
   kind: "foto" | "nota" | "video";
@@ -14,11 +16,10 @@ type Memory = {
 
 function yearsLabel(then: string): string {
   const now = new Date();
-  const past = new Date(then);
+  const past = new Date(then.length === 10 ? then + "T12:00:00" : then);
   const years = now.getFullYear() - past.getFullYear();
   if (years >= 1) return years === 1 ? "Hace 1 año" : `Hace ${years} años`;
-  const months =
-    (now.getFullYear() - past.getFullYear()) * 12 + (now.getMonth() - past.getMonth());
+  const months = (now.getFullYear() - past.getFullYear()) * 12 + (now.getMonth() - past.getMonth());
   if (months >= 1) return months === 1 ? "Hace 1 mes" : `Hace ${months} meses`;
   return "Hace unos días";
 }
@@ -50,39 +51,55 @@ export function Recuerdos() {
   const dd = String(today.getDate()).padStart(2, "0");
   const monthStart = `${today.getFullYear()}-${mm}-01`;
 
-  const { data: memories } = useQuery({
+  const {
+    data: memories,
+    isError: memoryError,
+    isLoading: memoryLoading,
+    refetch: retryMemories,
+  } = useQuery({
     queryKey: ["recuerdos", "hoy", mm, dd],
     queryFn: async (): Promise<Memory[]> => {
       const [photos, notes, videos] = await Promise.all([
         supabase
           .from("photos")
-          .select("id, caption, file_path, created_at")
+          .select("id, caption, file_path, created_at, taken_at")
           .order("created_at", { ascending: false })
           .limit(200),
-        supabase.from("notes").select("id, title, created_at").limit(200),
+        supabase
+          .from("notes")
+          .select("id, title, created_at, scheduled_date")
+          .eq("is_archived", false)
+          .order("created_at", { ascending: false })
+          .limit(200),
         supabase.from("videos_diarios").select("id, titulo, created_at").limit(200),
       ]);
+      if (photos.error || notes.error || videos.error)
+        throw new Error("No se pudieron cargar los recuerdos.");
       const out: Memory[] = [];
-      const now = new Date().toDateString();
-      const sameDay = (iso: string) => {
-        const d = new Date(iso);
-        return (
-          d.toDateString() !== now &&
-          d.getMonth() === today.getMonth() &&
-          d.getDate() === today.getDate()
-        );
-      };
+      const now = localDateKey(today);
+      const sameDay = (date: string | null): date is string =>
+        !!date && date < now && date.slice(5) === now.slice(5);
       for (const p of photos.data ?? []) {
-        if (!sameDay(p.created_at)) continue;
-        out.push({ kind: "foto", id: p.id, title: p.caption ?? "Una foto", date: p.created_at, path: p.file_path });
+        const date = photoDate(p);
+        if (!sameDay(date)) continue;
+        out.push({
+          kind: "foto",
+          id: p.id,
+          title: p.caption ?? "Una foto",
+          date,
+          path: p.file_path,
+        });
       }
       for (const n of notes.data ?? []) {
-        if (!sameDay(n.created_at)) continue;
-        out.push({ kind: "nota", id: n.id, title: n.title, date: n.created_at });
+        const date = memoryDateKey(n.created_at);
+        const scheduled = memoryDateKey(n.scheduled_date);
+        if (!sameDay(date) || (n.scheduled_date && (!scheduled || scheduled > now))) continue;
+        out.push({ kind: "nota", id: n.id, title: n.title, date });
       }
       for (const v of videos.data ?? []) {
-        if (!sameDay(v.created_at)) continue;
-        out.push({ kind: "video", id: v.id, title: v.titulo, date: v.created_at });
+        const date = memoryDateKey(v.created_at);
+        if (!sameDay(date)) continue;
+        out.push({ kind: "video", id: v.id, title: v.titulo, date });
       }
       return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
     },
@@ -93,10 +110,22 @@ export function Recuerdos() {
     queryFn: async () => {
       const since = new Date(`${monthStart}T00:00:00`).toISOString();
       const [p, n, e, v] = await Promise.all([
-        supabase.from("photos").select("id", { count: "exact", head: true }).gte("created_at", since),
-        supabase.from("notes").select("id", { count: "exact", head: true }).gte("created_at", since),
-        supabase.from("events").select("id", { count: "exact", head: true }).gte("created_at", since),
-        supabase.from("videos_diarios").select("id", { count: "exact", head: true }).gte("created_at", since),
+        supabase
+          .from("photos")
+          .select("id", { count: "exact", head: true })
+          .gte("created_at", since),
+        supabase
+          .from("notes")
+          .select("id", { count: "exact", head: true })
+          .gte("created_at", since),
+        supabase
+          .from("events")
+          .select("id", { count: "exact", head: true })
+          .gte("created_at", since),
+        supabase
+          .from("videos_diarios")
+          .select("id", { count: "exact", head: true })
+          .gte("created_at", since),
       ]);
       return {
         fotos: p.count ?? 0,
@@ -118,14 +147,31 @@ export function Recuerdos() {
           <Sparkles className="size-4 text-primary" />
           <h2 className="font-display text-xl font-semibold">Un día como hoy</h2>
         </div>
-        {memories?.length ? (
+        {memoryLoading ? (
+          <p className="py-8 text-center text-sm text-muted-foreground" role="status">
+            Cargando recuerdos…
+          </p>
+        ) : memoryError ? (
+          <div className="py-6 text-center text-sm text-muted-foreground" role="alert">
+            No se pudieron cargar los recuerdos.{" "}
+            <button
+              type="button"
+              className="min-h-11 font-semibold text-primary underline"
+              onClick={() => void retryMemories()}
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : memories?.length ? (
           <ul className="mt-4 space-y-3">
             {memories.map((m) => {
               const meta = KIND_META[m.kind];
               const link =
                 m.kind === "nota"
                   ? { to: "/notas/$id" as const, params: { id: m.id } }
-                  : { to: meta.to };
+                  : m.kind === "foto"
+                    ? { to: "/galeria" as const, search: { foto: m.id } }
+                    : { to: meta.to };
               return (
                 <li key={`${m.kind}-${m.id}`}>
                   <Link
@@ -180,7 +226,8 @@ export function Recuerdos() {
               ))}
             </div>
             <p className="mt-4 text-center text-xs italic text-muted-foreground">
-              {totalMes} {totalMes === 1 ? "momento creado" : "momentos creados"} este mes entre los dos.
+              {totalMes} {totalMes === 1 ? "momento creado" : "momentos creados"} este mes entre los
+              dos.
             </p>
           </>
         ) : (
