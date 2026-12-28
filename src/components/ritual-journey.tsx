@@ -52,6 +52,37 @@ const dateLabel = new Intl.DateTimeFormat("es", {
   timeZone: "UTC",
 });
 const displayDate = (value: string) => dateLabel.format(new Date(value + "T00:00:00Z"));
+// Stable non-private heading in loading, offline/error and verified scope.
+function RitualHeader({ onNew, unpaired = false }: { onNew?: () => void; unpaired?: boolean }) {
+  return (
+    <header className="feature-header surface warm-gradient space-y-4 p-5 sm:p-8">
+      <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-primary">
+        <Heart className="size-4 shrink-0" aria-hidden="true" /> Elegirnos en lo cotidiano
+      </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Nuestros rituales
+          </h1>
+          <p className="mt-2 max-w-xl text-sm text-muted-foreground">
+            Pequeños hábitos que queremos volver a vivir, cada uno a su ritmo.
+          </p>
+        </div>
+        {onNew && (
+          <Button className="h-auto min-h-11 whitespace-normal" onClick={onNew}>
+            <Plus aria-hidden="true" /> Nuevo ritual
+          </Button>
+        )}
+      </div>
+      {onNew && unpaired && (
+        <p className="text-sm text-muted-foreground">
+          Puedes registrar tus momentos. Cuando tengas una pareja vinculada, podrán ver sus marcas
+          compartidas.
+        </p>
+      )}
+    </header>
+  );
+}
 export function RitualJourney() {
   const { user, loading } = useAuth(),
     uid = user?.id ?? "";
@@ -99,23 +130,28 @@ export function RitualJourney() {
     scope.data?.coupleId,
     scope.data?.partnerId,
   ]);
-  if (loading || !uid || (!scope.isFetchedAfterMount && !scope.isError))
+  if (loading || !uid || (!scope.isFetchedAfterMount && !scope.isError && !scope.isPaused))
     return (
-      <section role="status" className="surface p-5">
-        Preparando nuestros rituales…
-      </section>
+      <div className="min-w-0 space-y-5">
+        <RitualHeader />
+        <section role="status" aria-busy="true" className="surface p-5">
+          Preparando nuestros rituales…
+        </section>
+      </div>
     );
   if (scope.isError || scope.isPaused || !scope.data)
     return (
-      <section className="surface space-y-3 p-5">
-        <h1 className="font-display text-2xl">Nuestros rituales</h1>
-        <p role="alert">
-          No pudimos comprobar tu vínculo. Protegemos sus marcas mientras se recupera la conexión.
-        </p>
-        <Button variant="outline" onClick={() => void scope.refetch()}>
-          Reintentar
-        </Button>
-      </section>
+      <div className="min-w-0 space-y-5">
+        <RitualHeader />
+        <section className="surface space-y-3 p-5">
+          <p role="alert">
+            No pudimos comprobar tu vínculo. Protegemos sus marcas mientras se recupera la conexión.
+          </p>
+          <Button variant="outline" onClick={() => void scope.refetch()}>
+            Reintentar
+          </Button>
+        </section>
+      </div>
     );
   const current = scope.data;
   return (
@@ -371,30 +407,7 @@ function ScopedRituals({ scope }: { scope: RitualScope }) {
   }
   return (
     <div className="space-y-5 min-w-0">
-      <header className="feature-header surface warm-gradient space-y-4 p-5 sm:p-8">
-        <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-primary">
-          <Heart className="size-4 shrink-0" aria-hidden="true" /> Elegirnos en lo cotidiano
-        </p>
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Nuestros rituales
-            </h1>
-            <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-              Pequeños hábitos que queremos volver a vivir, cada uno a su ritmo.
-            </p>
-          </div>
-          <Button className="h-auto min-h-11 whitespace-normal" onClick={() => begin()}>
-            <Plus aria-hidden="true" /> Nuevo ritual
-          </Button>
-        </div>
-        {!partnerId && (
-          <p className="text-sm text-muted-foreground">
-            Puedes registrar tus momentos. Cuando tengas una pareja vinculada, podrán ver sus marcas
-            compartidas.
-          </p>
-        )}
-      </header>
+      <RitualHeader onNew={() => begin()} unpaired={!partnerId} />
       {!!rows.length && list.isFetchedAfterMount && !list.isError && !list.isPaused && (
         <section
           aria-label="Resumen del período actual"

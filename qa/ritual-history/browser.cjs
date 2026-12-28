@@ -78,7 +78,8 @@ const session = (id) => {
     args: ["--disable-background-networking", "--mute-audio"],
   });
   try {
-    async function open(id, width = 390, dpr = 3) {
+    async function open(id, width = 390, dpr = 3, scopeControl = null) {
+      let ritualPage = false;
       const ctx = await browser.newContext({
         viewport: { width, height: 844 },
         deviceScaleFactor: dpr,
@@ -114,6 +115,18 @@ const session = (id) => {
           paired = linked && id !== O,
           actors = paired ? [A, B] : [id];
         const one = (r.headers().accept || "").includes("vnd.pgrst.object");
+        if (ritualPage && scopeControl) {
+          if (tab === "couple_members") {
+            if (scopeControl.mode === "delay") await scopeControl.gate;
+            if (scopeControl.mode === "deny")
+              return send({ code: "57014", message: "synthetic unavailable" }, 503);
+          }
+          if (
+            scopeControl.mode !== "ready" &&
+            ["couple_rituals", "ritual_completions"].includes(tab)
+          )
+            scopeControl.prematureReads++;
+        }
         if (u.pathname.includes("/rpc/")) {
           if (tab === "ne_set_ritual_completion_v1") {
             const body = r.postDataJSON();
@@ -184,12 +197,69 @@ const session = (id) => {
         .locator("button[type=submit]")
         .click();
       await page.waitForURL("**/panel", { timeout: 45000 });
+      ritualPage = true;
       await page.goto(app + "/rituales");
+
       await page
         .getByRole("heading", { name: "Nuestros rituales", exact: true })
         .waitFor({ timeout: 45000 });
       return { ctx, page };
     }
+    // Deterministic slow membership: stable semantic h1 before authorisation,
+    // no private rows or actionable control. Then revalidate and recover.
+    let releaseScope;
+    const pending = {
+      mode: "delay",
+      gate: new Promise((resolve) => (releaseScope = resolve)),
+      prematureReads: 0,
+    };
+    let waiting;
+    try {
+      waiting = await open(A, 280, 4, pending);
+      const main = waiting.page.locator('main[data-screen="rituales"]');
+      await main.getByRole("status").filter({ hasText: "Preparando nuestros rituales" }).waitFor();
+      assert.equal(await main.locator(".feature-header").count(), 1);
+      assert.equal(
+        await main.getByRole("heading", { name: "Nuestros rituales", exact: true }).count(),
+        1,
+      );
+      assert.equal(
+        await main.getByRole("button", { name: "Nuevo ritual", exact: true }).count(),
+        0,
+      );
+      assert.equal(await main.getByText("Paseo QA", { exact: true }).count(), 0);
+      assert.equal(pending.prematureReads, 0);
+      await waiting.page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+      assert(
+        await waiting.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      );
+    } finally {
+      pending.mode = "ready";
+      releaseScope();
+    }
+    await waiting.page.getByText("Paseo QA", { exact: true }).waitFor();
+    await waiting.ctx.close();
+
+    const denied = { mode: "deny", prematureReads: 0 };
+    const unavailable = await open(A, 1366, 1, denied);
+    const refused = unavailable.page.locator('main[data-screen="rituales"]');
+    await refused
+      .getByRole("alert")
+      .filter({ hasText: "No pudimos comprobar tu vínculo" })
+      .waitFor();
+    assert.equal(await refused.locator(".feature-header").count(), 1);
+    assert.equal(
+      await refused.getByRole("button", { name: "Nuevo ritual", exact: true }).count(),
+      0,
+    );
+    assert.equal(await refused.getByText("Paseo QA", { exact: true }).count(), 0);
+    assert.equal(denied.prematureReads, 0);
+    await refused.getByRole("button", { name: "Reintentar", exact: true }).waitFor();
+    denied.mode = "ready";
+    await refused.getByRole("button", { name: "Reintentar", exact: true }).click();
+    await refused.getByText("Paseo QA", { exact: true }).waitFor();
+    await unavailable.ctx.close();
+
     const a = await open(A, 280, 4),
       b = await open(B);
     const cardA = a.page.locator("article").filter({ hasText: "Paseo QA" }),
@@ -249,6 +319,9 @@ const session = (id) => {
         explicitCommands: writes.length,
         historyScoped: true,
         revoked: true,
+        stablePendingHeader: true,
+        stableDeniedHeader: true,
+        noPrematureRitualReads: true,
         dpi280text200: true,
         pageErrors: errors.length,
       }),
