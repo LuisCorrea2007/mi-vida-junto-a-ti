@@ -1,6 +1,6 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
 const fs=require("node:fs"),path=require("node:path");
-const app=process.env.QA_APP_URL||"http://127.0.0.1:18764",backend="http://127.0.0.1:18765",out=process.env.QA_OUTPUT_DIR||__dirname;
+const app=process.env.QA_APP_URL||"http://127.0.0.1:18764",backend=process.env.QA_BACKEND_URL||"http://127.0.0.1:18765",out=process.env.QA_OUTPUT_DIR||__dirname;
 fs.mkdirSync(out,{recursive:true});
 const user={id:"11111111-1111-4111-8111-111111111111",email:"qa-a@example.invalid",aud:"authenticated",role:"authenticated",app_metadata:{provider:"email"},user_metadata:{name:"Persona QA A"},created_at:"2026-01-01T00:00:00Z",updated_at:"2026-01-01T00:00:00Z"};
 const partner="22222222-2222-4222-8222-222222222222",couple="33333333-3333-4333-8333-333333333333";
