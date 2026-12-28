@@ -25,6 +25,8 @@ jobs:
       - name: All unit tests
         run: bun run test
 
+      - name: Protect historical cinema media
+        run: node qa/cinema/non-destructive.cjs
       - name: Build
         run: bun run build
 
