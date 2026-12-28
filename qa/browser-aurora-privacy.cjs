@@ -128,6 +128,13 @@ const results = [],
     });
     const page = await ctx.newPage();
     page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (
+        msg.type() === "error" &&
+        !/Failed to load resource|net::ERR_|WebSocket connection/.test(msg.text())
+      )
+        errors.push(msg.text());
+    });
     async function test(name, fn) {
       try {
         await fn();

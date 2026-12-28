@@ -338,8 +338,8 @@ function SettingsPage() {
         )}
       </section>
 
-      <PushSection key={user?.id} userId={user?.id} />
-      {user && <PrivateBackupSettings key={user.id} owner={user.id} />}
+      <PushSection key={`push:${user?.id ?? "none"}`} userId={user?.id} />
+      {user && <PrivateBackupSettings key={`backup:${user.id}`} owner={user.id} />}
       <InstallSection />
 
       <section className="settings-group surface p-6">

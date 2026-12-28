@@ -496,7 +496,7 @@ function AuthPage() {
                   clearRecovery();
                   recoveryIntent.current = false;
                 }}
-                disabled={loading}
+                disabled={!hydrated || loading}
               >
                 Volver a entrar
               </button>
@@ -535,7 +535,7 @@ function AuthPage() {
                   type="button"
                   className="entry-text-button"
                   onClick={() => setPicked(null)}
-                  disabled={loading}
+                  disabled={!hydrated || loading}
                 >
                   Elegir otra cuenta
                 </button>
@@ -548,7 +548,7 @@ function AuthPage() {
                     <button
                       type="button"
                       className="entry-account-button"
-                      disabled={loading}
+                      disabled={!hydrated || loading}
                       onClick={() => (acc.provider === "google" ? void google() : setPicked(acc))}
                     >
                       <span className="entry-avatar">{acc.name.charAt(0).toUpperCase()}</span>
@@ -569,7 +569,7 @@ function AuthPage() {
                         forgetAccount(acc.email);
                         setSaved(readSaved());
                       }}
-                      disabled={loading}
+                      disabled={!hydrated || loading}
                     >
                       <X size={17} />
                     </Button>
@@ -596,10 +596,10 @@ function AuthPage() {
                 }}
               >
                 <TabsList className="entry-tabs grid w-full grid-cols-2" aria-label="Acceso">
-                  <TabsTrigger value="login" disabled={loading}>
+                  <TabsTrigger value="login" disabled={!hydrated || loading}>
                     Entrar
                   </TabsTrigger>
-                  <TabsTrigger value="signup" disabled={loading}>
+                  <TabsTrigger value="signup" disabled={!hydrated || loading}>
                     Crear cuenta
                   </TabsTrigger>
                 </TabsList>
@@ -622,7 +622,7 @@ function AuthPage() {
                         <button
                           type="button"
                           className="entry-text-button entry-forgot"
-                          disabled={loading}
+                          disabled={!hydrated || loading}
                           onClick={() => {
                             setResetEmail("");
                             setShowReset(true);
@@ -711,7 +711,7 @@ function AuthPage() {
                 variant="outline"
                 className="entry-google w-full"
                 onClick={google}
-                disabled={loading}
+                disabled={!hydrated || loading}
               >
                 <span className="entry-google-letter" aria-hidden="true">
                   G
