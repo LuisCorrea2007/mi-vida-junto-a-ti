@@ -50,7 +50,7 @@ const FEATURES = [
   {
     icon: Stars,
     title: "Diversión compartida",
-    text: "Retos, preguntas, juegos y una sala retro para descubrir.",
+    text: "Retos, preguntas, juegos y cine para compartir.",
     tint: "sea",
   },
 ];

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clapperboard, Dices, Plus, Star, Trash2, Pencil, Search, X } from "lucide-react";
 import { toast } from "sonner";
@@ -196,9 +196,14 @@ function PelisPage() {
             Lo que queremos ver abrazados en el sofá.
           </p>
         </div>
-        <Button variant="outline" onClick={choose}>
-          <Dices className="size-4" /> Elegir por nosotros
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={choose}>
+            <Dices className="size-4" /> Elegir por nosotros
+          </Button>
+          <Button asChild>
+            <Link to="/cine"><Clapperboard className="size-4" /> Cine juntos</Link>
+          </Button>
+        </div>
       </header>
 
       {pick && (

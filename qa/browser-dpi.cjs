@@ -285,7 +285,7 @@ const routes = [
   });
 
   const active = routes.filter(
-    (r) => !["cine", "consejero", "consejero/qa", "citas", "fotos"].includes(r),
+    (r) => !["mundo", "consejero", "consejero/qa", "citas", "fotos"].includes(r),
   );
   const sizes = process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
     [280, 640, 3, 1],

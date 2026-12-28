@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   CalendarHeart,
+  Clapperboard,
   Heart,
   HandHeart,
   MessageCircleHeart,
@@ -160,7 +161,7 @@ const shortcutIcons: Record<ShortcutId, typeof Heart> = {
   gallery: Camera,
   calendar: CalendarHeart,
   tasks: ListChecks,
-  retro: Dices,
+  cinema: Clapperboard,
   notes: NotebookPen,
   goals: Flag,
   memories: Images,

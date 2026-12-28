@@ -44,7 +44,7 @@ const initialMedia=await ctx.newCDPSession(page);await initialMedia.send("Emulat
 page.on('pageerror',e=>errors.push({url:page.url().replace(app,''),message:e.message.slice(0,300)}));
 async function test(name,fn){try{await fn();results.push({name,success:true})}catch(e){results.push({name,success:false,detail:e.message.slice(0,350)})}console.log(JSON.stringify(results.at(-1)));}
 await test('Sesión sintética',async()=>{await page.goto(app+'/auth');await page.locator('#li-email').fill(user.email);await page.locator('#li-pass').fill('Synthetic1234!');await page.locator('form').filter({has:page.locator('#li-email')}).locator('button[type=submit]').click();await page.waitForURL('**/panel');await page.locator('main[data-screen="panel"]').waitFor();});
-const active=routes.filter(r=>!['cine','consejero','consejero/qa','citas','fotos'].includes(r) && (!process.env.QA_FOCUS || ['panel','mensajes','galeria','conexion','metas','nosotros'].includes(r)));
+const active=routes.filter(r=>!['mundo','consejero','consejero/qa','citas','fotos'].includes(r) && (!process.env.QA_FOCUS || ['panel','mensajes','galeria','conexion','metas','nosotros'].includes(r)));
 const viewportSet=[[320,640,'compact'],[390,844,'mobile'],[768,1024,'tablet'],[1024,768,'small-laptop'],[1366,900,'desktop'],[1920,1080,'wide']].filter(v=>!process.env.QA_WIDTHS || process.env.QA_WIDTHS.split(',').includes(String(v[0])));
 for(const [width,height,mode] of viewportSet){
  await page.setViewportSize({width,height});
