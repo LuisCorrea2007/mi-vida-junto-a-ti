@@ -16,7 +16,7 @@ import {
   fetchScheduledPage, fetchScheduledTimes, transitionScheduledNote, type ScheduledDraft,
 } from "@/lib/scheduled-notes-api";
 import {
-  scheduledScopeKey, validCivilMinute, validScheduledZone, validateTimeSelection,
+  keepScheduledDraft, scheduledScopeKey, validCivilMinute, validScheduledZone, validateTimeSelection,
   type ScheduledBinding, type ScheduledBox, type ScheduledCivil, type ScheduledCategory,
   type ScheduledNoteDetail, type ScheduledNoteSummary, type ScheduledTimeOption,
 } from "@/lib/scheduled-notes";
@@ -49,7 +49,8 @@ function ScheduledWorkspace({ actor }: { actor:string }) {
   const qc = useQueryClient();
   const [network,setNetwork] = useState({ready:false,epoch:0});
   const [box,setBox] = useState<ScheduledBox>("owned");
-  const [compose,setCompose] = useState(false);
+  const [composeBinding,setComposeBinding] = useState<ScheduledBinding|null>(null);
+  const [draftNotice,setDraftNotice]=useState("");
   useRealtime("couple_members");
   const { data: profiles } = useProfiles();
   useEffect(() => {
@@ -79,9 +80,15 @@ function ScheduledWorkspace({ actor }: { actor:string }) {
   const bindingReady=network.ready && readyQuery(bindingQuery);
   const generation=JSON.stringify(scheduledScopeKey(actor,binding));
   const paired=bindingReady && !!binding && binding.recipient_id!==actor;
-  const name=paired ? profiles?.find((profile)=>profile.id===binding?.recipient_id)?.name?.trim() || "tu pareja vinculada" : "tu pareja vinculada";
-  // New generation closes the original composer; never silently retarget a draft.
-  useEffect(()=>{setCompose(false);},[generation,network.epoch]);
+  const name=composeBinding ? profiles?.find((profile)=>profile.id===composeBinding.recipient_id)?.name?.trim() || "tu destinatario confirmado" : "tu pareja vinculada";
+  // A transient offline/hidden state is not proof a link changed. Preserve
+  // the exact original draft and idempotency key in memory, with writes
+  // disabled. Only a fresh verified different generation discards it.
+  const composeRetained=!!composeBinding&&keepScheduledDraft(composeBinding,binding,bindingReady);
+  const composeAllowed=composeRetained&&paired;
+  useEffect(()=>{
+    if(composeBinding&&!composeRetained){setComposeBinding(null);setDraftNotice("El vínculo cambió. Cerramos el borrador para no dirigirlo a otra persona.");}
+  },[composeBinding,composeRetained]);
   const refresh=()=>{void qc.invalidateQueries({queryKey:["scheduled-note",actor]});};
   return (
     <section className="min-w-0 space-y-5">
@@ -91,12 +98,13 @@ function ScheduledWorkspace({ actor }: { actor:string }) {
           <h1 className="font-display break-words text-3xl font-semibold">Notas para una fecha</h1>
           <p className="mt-1 text-sm text-muted-foreground">Escribe hoy y comparte después, solo con el vínculo que tienes al confirmar.</p>
         </div>
-        <Button className={buttonText} disabled={!paired} onClick={()=>setCompose(true)}><Plus className="mr-1 size-4 shrink-0"/> Programar nota</Button>
+        <Button className={buttonText} disabled={!paired||!!composeBinding} onClick={()=>{if(paired&&binding){setDraftNotice("");setComposeBinding(binding);}}}><Plus className="mr-1 size-4 shrink-0"/> Programar nota</Button>
       </header>
       <div className="surface min-w-0 space-y-2 p-4">
         <p className="text-sm text-muted-foreground">La nota será visible para ti desde ahora; tu pareja podrá leerla al vencer la fecha solo si conservan el mismo vínculo. Aparecerá al abrir o actualizar la app, sin avisos automáticos.</p>
         {bindingQuery.isError && <p role="alert" className="text-sm">No pudimos verificar el vínculo. No se puede programar ni mostrar notas recibidas.</p>}
         {bindingReady&&!paired&&<p className="text-sm">Necesitas vincularte con tu pareja para programar una nota. Tus notas anteriores siguen siendo tuyas.</p>}
+        {draftNotice&&<p role="status" className="text-sm">{draftNotice}</p>}
         {!network.ready&&<p role="status" className="text-sm">Necesitas conexión y una sesión activa para consultar tus notas privadas.</p>}
         <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
           <Button variant={box==="owned"?"default":"outline"} className={buttonText} aria-pressed={box==="owned"} onClick={()=>setBox("owned")}>Mis programadas</Button>
@@ -104,26 +112,27 @@ function ScheduledWorkspace({ actor }: { actor:string }) {
         </div>
       </div>
       {box==="owned" ? (
-        <NoteInbox key={actor+"-owned-"+network.epoch} actor={actor} box="owned" scope={scheduledScopeKey(actor,null)} permitted={network.ready}
-          revalidation={network.epoch} canPublish={paired} currentRecipient={bindingReady?binding?.recipient_id:undefined} refresh={refresh}/>
+        <NoteInbox key={actor+"-owned"} actor={actor} box="owned" scope={scheduledScopeKey(actor,null)} permitted={network.ready}
+          revalidation={network.epoch} canPublish={paired} bindingVerified={bindingReady} currentBinding={binding} refresh={refresh}/>
       ) : binding&&binding.recipient_id!==actor ? (
         <NoteInbox key={generation+"-"+network.epoch} actor={actor} box="received" scope={scheduledScopeKey(actor,binding)}
           permitted={paired} revalidation={bindingQuery.dataUpdatedAt} canPublish={false} refresh={refresh}/>
       ) : <div className="surface p-4 text-sm" role="status">{bindingReady ? "No tienes un vínculo activo para consultar recibidas." : "Verificando acceso a tus notas recibidas…"}</div>}
-      {compose && binding && <DraftDialog actor={actor} key={generation} binding={binding} recipientName={name} allowed={paired} onClose={()=>setCompose(false)} onSaved={refresh}/>}
+      {composeBinding && composeRetained && <DraftDialog actor={actor} key={JSON.stringify(scheduledScopeKey(actor,composeBinding))} binding={composeBinding} recipientName={name} allowed={composeAllowed} onClose={()=>setComposeBinding(null)} onSaved={refresh}/>}
     </section>
   );
 }
 
 type Scope = ReturnType<typeof scheduledScopeKey>;
 type Cursor = Pick<ScheduledNoteSummary,"created_at"|"id">;
-function NoteInbox({ actor,box,scope,permitted,revalidation,canPublish,currentRecipient,refresh }: {
-  actor:string; box:ScheduledBox; scope:Scope; permitted:boolean; revalidation:number; canPublish:boolean; currentRecipient?:string|undefined; refresh:()=>void;
+function NoteInbox({ actor,box,scope,permitted,revalidation,canPublish,bindingVerified=false,currentBinding=null,refresh }: {
+  actor:string; box:ScheduledBox; scope:Scope; permitted:boolean; revalidation:number; canPublish:boolean;
+  bindingVerified?:boolean; currentBinding?:ScheduledBinding|null; refresh:()=>void;
 }) {
   const [cursors,setCursors]=useState<(Cursor|null)[]>([null]);
   const [search,setSearch]=useState("");
   const [selected,setSelected]=useState<string|null>(null);
-  const [editing,setEditing]=useState<ScheduledNoteDetail|null>(null);
+  const [editing,setEditing]=useState<{note:ScheduledNoteDetail,binding:ScheduledBinding}|null>(null);
   const [confirm,setConfirm]=useState<"cancel"|"publish_now"|null>(null);
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
@@ -149,7 +158,9 @@ function NoteInbox({ actor,box,scope,permitted,revalidation,canPublish,currentRe
   const visible=rows.filter((note)=>normalize(note.title+" "+labelFor(NOTE_CATEGORIES,note.category)).includes(normalize(search.trim())));
   const serverNow=query.data?.server_now;
   const canCancel=!!(detail&&detail.is_owner&&serverNow&&(detail.status==="pending"||detail.status==="link_changed")&&Date.parse(detail.release_at)>Date.parse(serverNow));
-  const canEdit=!!(detail?.is_owner&&detail.status==="pending"&&canPublish&&currentRecipient===detail.recipient_id);
+  const canEdit=!!(detail?.is_owner&&detail.status==="pending"&&canPublish&&currentBinding?.recipient_id===detail.recipient_id);
+  const editRetained=!!editing&&keepScheduledDraft(editing.binding,currentBinding,bindingVerified);
+  useEffect(()=>{if(editing&&!editRetained)setEditing(null);},[editing,editRetained]);
   function closeDetail(){if(busyRef.current)return;setSelected(null);setEditing(null);setConfirm(null);setError("");}
   async function commitAction(){
     if(!detail||!confirm||busyRef.current||!permitted)return;
@@ -195,14 +206,14 @@ function NoteInbox({ actor,box,scope,permitted,revalidation,canPublish,currentRe
             <div className="flex flex-wrap gap-2"><Button className={buttonText} disabled={busy||!(confirm==="cancel"?canCancel:canEdit)} onClick={commitAction}>{confirm==="cancel"?"Confirmar cancelación":"Confirmar publicación"}</Button>
             <Button variant="outline" className={buttonText} disabled={busy} onClick={()=>setConfirm(null)}>Volver</Button></div>
           </div>:<div className="flex flex-wrap gap-2">
-            {canEdit&&<><Button variant="outline" className={buttonText} onClick={()=>setEditing(detail)}>Editar nota</Button><Button className={buttonText} onClick={()=>setConfirm("publish_now")}>Publicar ahora</Button></>}
+            {canEdit&&<><Button variant="outline" className={buttonText} onClick={()=>{if(currentBinding)setEditing({note:detail,binding:currentBinding});}}>Editar nota</Button><Button className={buttonText} onClick={()=>setConfirm("publish_now")}>Publicar ahora</Button></>}
             {canCancel&&<Button variant="outline" className={buttonText} onClick={()=>setConfirm("cancel")}>Cancelar publicación</Button>}
           </div>}
         </div>: <div role={detailQuery.isError?"alert":"status"} className="text-sm">{detailQuery.isError?"No se pudo comprobar la nota.":detailReady?"La nota ya no está disponible.":"Verificando acceso…"}</div>}
         <DialogFooter><Button variant="outline" className={buttonText} onClick={closeDetail} disabled={busy}>Cerrar</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-    {editing&&<DraftDialog actor={actor} key={editing.id+"-"+editing.revision} existing={editing} allowed={canPublish&&currentRecipient===editing.recipient_id} recipientName="el vínculo original" onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);setSelected(null);refresh();}}/>}
+    {editing&&editRetained&&<DraftDialog actor={actor} key={editing.note.id+"-"+editing.note.revision} existing={editing.note} allowed={editRetained&&canPublish} recipientName="el vínculo original" onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);setSelected(null);refresh();}}/>}
   </div>;
 }
 function DraftDialog({actor,binding,existing,recipientName,allowed,onClose,onSaved}:{

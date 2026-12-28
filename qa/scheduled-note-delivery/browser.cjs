@@ -12,7 +12,12 @@ const binding={couple_id:couple,owner_member_id:ownerMember,recipient_member_id:
 const user={id:me,email:"qa-scheduled@example.invalid",aud:"authenticated",role:"authenticated",app_metadata:{provider:"email"},user_metadata:{name:"QA"},created_at:"2026-01-01T00:00:00Z",updated_at:"2026-01-01T00:00:00Z"};
 const jwt=[{alg:"HS256",typ:"JWT"},{sub:me,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600}].map(x=>Buffer.from(JSON.stringify(x)).toString("base64url")).join(".")+".synthetic";
 const session={access_token:jwt,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
-let activeBinding=binding, released=false, failReads=false, stale=false;
+let activeBinding=binding, released=false, failReads=false, stale=false, loseFirstAck=true, holdNextOwned=false;
+let heldResolve, releaseHeld;
+const heldReached=new Promise(r=>heldResolve=r),heldRelease=new Promise(r=>releaseHeld=r);
+const bUser={...user,id:partner,email:"qa-account-b@example.invalid"};
+const bJwt=[{alg:"HS256",typ:"JWT"},{sub:partner,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600}].map(x=>Buffer.from(JSON.stringify(x)).toString("base64url")).join(".")+".synthetic";
+const bSession={...session,access_token:bJwt,user:bUser};
 const rpc=[],forbidden=[],external=[],errors=[],owned=[],requests=new Map();
 const serverNow="2027-11-07T07:00:00Z", future="2028-11-05T05:30:00Z", future2="2028-11-05T06:30:00Z", local="2028-11-05T01:30";
 const received={id:"66666666-6666-4666-8666-666666666666",revision:1,title:"QA recibió ahora",content:"QA RECIPIENT CANARY",category:"amor",release_at:"2027-11-07T06:00:00Z",original_release_at:"2027-11-07T06:00:00Z",local_time:"2027-11-07T01:00:00",zone_name:"America/New_York",created_at:"2027-10-01T00:00:00Z",updated_at:"2027-10-01T00:00:00Z",status:"available",is_owner:false};
@@ -37,18 +42,27 @@ const summary=({content,...rest})=>rest;
   if(u.pathname.includes("/rpc/")){
     const name=u.pathname.split("/").pop(),args=req.postDataJSON()||{};
     if(!name.startsWith("scheduled_note_"))return ok(null);
-    rpc.push({name,args});
+    const bearer=req.headers().authorization;
+    // Assert actual synthetic wire identity; never log the header/token.
+    assert(bearer==="Bearer "+jwt||bearer==="Bearer "+bJwt,"scheduled RPC must send explicit authenticated JWT");
+    rpc.push({name,args,actor:bearer==="Bearer "+jwt?"A":"B"});
     if(failReads&&["scheduled_note_binding_v1","scheduled_note_list_v1","scheduled_note_get_v1"].includes(name))return reject(503,"XX000");
     if(name==="scheduled_note_binding_v1")return ok(activeBinding);
     if(name==="scheduled_note_time_v1"){assert.equal(args.local_time,local);assert.equal(args.zone_name,"America/New_York");return ok([{instant:future,offset_minutes:-240},{instant:future2,offset_minutes:-300}]);}
-    if(name==="scheduled_note_list_v1")return ok({server_now:serverNow,items:args.box==="owned"?owned.map(summary):activeBinding&&released?[summary(received)]:[]});
+    if(name==="scheduled_note_list_v1"){
+      if(holdNextOwned&&args.box==="owned"&&bearer==="Bearer "+jwt){
+        holdNextOwned=false;heldResolve();await heldRelease;
+        try{return await ok({server_now:serverNow,items:[{...summary(owned[0]),title:"LATE WRONG ACCOUNT CANARY"}]});}catch{return;}
+      }
+      return ok({server_now:serverNow,items:args.box==="owned"?owned.map(summary):activeBinding&&released?[summary(received)]:[]});
+    }
     if(name==="scheduled_note_get_v1")return ok(owned.find(x=>x.id===args.note_id)||(activeBinding&&released&&args.note_id===received.id?received:null));
     if(name==="scheduled_note_create_v1"){
       if(!activeBinding||args.owner_member!==ownerMember||args.recipient_member!==partnerMember)return reject(403,"42501");
       const existing=requests.get(args.request_id); if(existing)return ok({id:existing.id,revision:existing.revision});
       const note={id:"88888888-8888-4888-8888-888888888888",revision:1,title:args.note_title,content:args.note_content,category:args.note_category,
         release_at:args.instant,original_release_at:args.instant,local_time:args.local_time+":00",zone_name:args.zone_name,created_at:serverNow,updated_at:serverNow,status:"pending",is_owner:true,recipient_id:partner};
-      owned.push(note);requests.set(args.request_id,note);return ok({id:note.id,revision:1});
+      owned.push(note);requests.set(args.request_id,note);if(loseFirstAck){loseFirstAck=false;return route.abort("failed");}return ok({id:note.id,revision:1});
     }
     if(name==="scheduled_note_edit_v1"||name==="scheduled_note_transition_v1"){
       const target=owned.find(x=>x.id===args.note_id);
@@ -79,6 +93,13 @@ const summary=({content,...rest})=>rest;
  await d.locator("#sn-title").fill("QA nota futura");await d.locator("#sn-content").fill("QA OWNER CANARY");
  await d.locator("#sn-local").fill(local);await d.locator("#sn-zone").fill("America/New_York");
  assert.equal(rpc.filter(x=>x.name==="scheduled_note_time_v1").length,0,"no per-keystroke preview");
+ // Visibility-only hide must not discard draft or selected time fields.
+ await page.evaluate(()=>{Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>"hidden"});document.dispatchEvent(new Event("visibilitychange"));});
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent.includes("Verificar fecha")&&b.disabled));
+ assert.equal(await d.locator("#sn-title").inputValue(),"QA nota futura");
+ assert.equal(await d.locator("#sn-content").inputValue(),"QA OWNER CANARY");
+ await page.evaluate(()=>{delete document.visibilityState;document.dispatchEvent(new Event("visibilitychange"));});
+ // Click waits for fresh verified binding to re-enable preview.
  await d.getByRole("button",{name:"Verificar fecha"}).click();
  await d.getByText(/UTC-04:00/).waitFor();await d.getByText(/UTC-05:00/).waitFor();
  assert(await d.getByRole("button",{name:"Confirmar fecha y guardar"}).isDisabled(),"fold explicit choice");
@@ -88,8 +109,20 @@ const summary=({content,...rest})=>rest;
  assert(geometry.scroll<=geometry.client+1,JSON.stringify(geometry));
  await page.screenshot({path:out+"/form-280-text200.png"});await page.evaluate(()=>{document.documentElement.style.fontSize="";});
  await d.getByRole("button",{name:"Confirmar fecha y guardar"}).click();
+ await d.getByText("No se confirmó el cambio.",{exact:false}).waitFor();
+ assert.equal(owned.length,1,"mock server committed despite lost ACK");
+ await ctx.setOffline(true);
+ await d.getByText(/Verificando el vínculo/).waitFor();
+ assert.equal(await d.locator("#sn-title").inputValue(),"QA nota futura");
+ assert.equal(await d.locator("#sn-content").inputValue(),"QA OWNER CANARY");
+ assert(await d.getByRole("button",{name:"Reintentar"}).isDisabled());
+ await ctx.setOffline(false);
+ await d.getByRole("button",{name:"Reintentar"}).click();
  await page.getByText("QA nota futura",{exact:true}).waitFor();
- const create=rpc.filter(x=>x.name==="scheduled_note_create_v1");assert.equal(create.length,1);assert.equal(create[0].args.instant,future2);assert.equal(create[0].args.owner_member,ownerMember);assert.equal(create[0].args.recipient_member,partnerMember);
+ const create=rpc.filter(x=>x.name==="scheduled_note_create_v1");
+ assert.equal(create.length,2);assert.equal(create[0].args.request_id,create[1].args.request_id);
+ assert.equal(owned.length,1,"exact same idempotency key retained across offline retry");
+ assert.equal(create[0].args.instant,future2);assert.equal(create[0].args.owner_member,ownerMember);assert.equal(create[0].args.recipient_member,partnerMember);
  await page.getByText("QA nota futura",{exact:true}).click();d=page.getByRole("dialog");await d.getByText("QA OWNER CANARY").waitFor();
  await d.getByRole("button",{name:"Cancelar publicación",exact:true}).click();
  stale=true;await d.getByRole("button",{name:"Confirmar cancelación",exact:true}).click();await d.getByRole("alert").waitFor();
@@ -99,10 +132,32 @@ const summary=({content,...rest})=>rest;
  released=true;await btn("Actualizar").click();await page.getByText(received.title,{exact:true}).waitFor();await page.getByText(received.title,{exact:true}).click();
  await page.getByText("QA RECIPIENT CANARY",{exact:true}).waitFor();
  activeBinding=null;await page.evaluate(()=>window.dispatchEvent(new Event("online")));await page.getByText("QA RECIPIENT CANARY",{exact:true}).waitFor({state:"hidden",timeout:30000});
- assert.equal(await page.getByText(received.title,{exact:true}).count(),0);
+ await page.getByText(received.title,{exact:true}).waitFor({state:"hidden",timeout:30000});
  activeBinding=binding;failReads=true;await page.evaluate(()=>window.dispatchEvent(new Event("online")));await page.getByRole("alert").waitFor({timeout:30000});
  assert.equal(await page.getByText("QA RECIPIENT CANARY",{exact:true}).count(),0);
+ // Deterministic browser ABA: hold A owned-list request at intercepted wire,
+ // perform B→A synthetic cross-tab auth events before releasing late payload.
+ failReads=false;activeBinding=binding;
+ await btn("Mis programadas").click();await page.getByText("QA nota futura",{exact:true}).waitFor();
+ holdNextOwned=true;await btn("Actualizar").click();await heldReached;
+ await page.evaluate(async({a,b})=>{
+   const key=Object.keys(localStorage).find(k=>{try{return JSON.parse(localStorage.getItem(k)||"null")?.access_token===a.access_token;}catch{return false;}});
+   if(!key)throw Error("synthetic session key unavailable");
+   const channel=new BroadcastChannel(key),observer=new BroadcastChannel(key);
+   const observed=new Promise((resolve,reject)=>{
+     let count=0;
+     const timeout=setTimeout(()=>reject(Error("synthetic broadcast barrier timeout")),3000);
+     observer.onmessage=()=>{if(++count===2){clearTimeout(timeout);resolve();}};
+   });
+   localStorage.setItem(key,JSON.stringify(b));channel.postMessage({event:"SIGNED_IN",session:b});
+   localStorage.setItem(key,JSON.stringify(a));channel.postMessage({event:"SIGNED_IN",session:a});
+   await observed;observer.close();channel.close();
+ },{a:session,b:bSession});
+ // Both synthetic auth broadcasts acknowledged by independent observer.
+ releaseHeld();
+ await page.getByText("QA nota futura",{exact:true}).waitFor({timeout:30000});
+ assert.equal(await page.getByText("LATE WRONG ACCOUNT CANARY",{exact:true}).count(),0,"late ABA content must not render");
  assert.deepEqual(forbidden,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
- console.log(JSON.stringify({ok:true,rpc:rpc.map(x=>x.name),legacyWrites:forbidden,external,errors,geometry},null,2));
+ console.log(JSON.stringify({ok:true,rpc:rpc.map(x=>({name:x.name,actor:x.actor})),legacyWrites:forbidden,external,errors,geometry},null,2));
  }finally{await ctx.close();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

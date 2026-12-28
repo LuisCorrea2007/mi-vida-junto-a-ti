@@ -33,3 +33,6 @@ D31	Browser	no notification/upload/legacy DML	interceptor asserts zero such call
 D32	Browser	280 width DPR4 text200 landscape, keyboard/touch/reduced motion	no overflow/truncated action; visible timezone/confirmation and error; focus valid
 D33	PG	recipient detail/list waits on row lock; concurrent unlink commits before lock release	recheck exact generation against fresh serialization snapshot, null/empty result; deterministic proof via pg_blocking_pids
 D34	PG	member id default or approved join/create function/trigger changed	migration metadata guard rejects and leaves private schema absent
+D35	SDK/unit/browser	account A→B→A during asynchronous bearer resolution/late response	explicit captured A JWT sent, subject matches actor, session generation event aborts; wrong response never populates A key; no token logs
+D36	unit/browser	detail RPC response ID mismatches requested ID	reject entire response rather than displaying unintended body
+D37	unit/browser	draft same actor+generation offline/visibility transition, successful commit with lost ACK	form and request UUID retained in memory, writes disabled until fresh verification, retry identical one row

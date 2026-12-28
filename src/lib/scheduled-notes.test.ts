@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
-  assertScheduledActor,
   parseScheduledBinding,
   parseScheduledDetail,
   parseScheduledPage,
   parseScheduledReceipt,
   parseScheduledTimeCandidates,
   scheduledScopeKey,
+  keepScheduledDraft,
   validCivilMinute,
   validScheduledZone,
   validateTimeSelection,
@@ -43,12 +43,6 @@ const received = {
 const page = { server_now: serverNow, items: [received] };
 
 describe("scheduled note contracts", () => {
-  test("account gate rejects missing or changed session before and after RPC", () => {
-    expect(()=>assertScheduledActor(id,id)).not.toThrow();
-    expect(()=>assertScheduledActor(id,recipient)).toThrow();
-    expect(()=>assertScheduledActor(id,null)).toThrow();
-    expect(()=>assertScheduledActor(id,id,true)).toThrow();
-  });
   test("parses only complete binding tokens and scope changes when either row is regenerated", () => {
     expect(parseScheduledBinding(null)).toBeNull();
     expect(parseScheduledBinding(binding)).toEqual(binding);
@@ -60,6 +54,13 @@ describe("scheduled note contracts", () => {
     );
     expect(scope).not.toEqual(scheduledScopeKey(recipient, binding));
     expect(scope).not.toEqual(scheduledScopeKey(id, null));
+  });
+  test("draft remains in memory through unverified/offline states; only verified different generation clears", () => {
+    expect(keepScheduledDraft(binding,null,false)).toBe(true);
+    expect(keepScheduledDraft(binding,{...binding,recipient_member_id:mine},false)).toBe(true);
+    expect(keepScheduledDraft(binding,binding,true)).toBe(true);
+    expect(keepScheduledDraft(binding,null,true)).toBe(false);
+    expect(keepScheduledDraft(binding,{...binding,recipient_member_id:"ffffffff-ffff-4fff-8fff-ffffffffffff"},true)).toBe(false);
   });
   test("validates civil date and minute without local Date normalization", () => {
     for (const civil of ["2028-02-29T12:00", "2027-12-01T00:00", "2027-12-01T23:59"]) {
@@ -110,10 +111,11 @@ describe("scheduled note contracts", () => {
     expect(() => parseScheduledPage({ ...page, items: [received, received] }, "received")).toThrow();
   });
   test("detail denied or malformed never provides stale payload, mutation receipt must identify durable row", () => {
-    expect(parseScheduledDetail(null, "received")).toBeNull();
-    expect(parseScheduledDetail({ ...received, content: "secreto" }, "received")?.content).toBe("secreto");
-    expect(() => parseScheduledDetail({ ...received, content: "secreto", status: "link_changed" }, "received")).toThrow();
-    expect(() => parseScheduledDetail(received, "received")).toThrow();
+    expect(parseScheduledDetail(null, "received", id)).toBeNull();
+    expect(parseScheduledDetail({ ...received, content: "secreto" }, "received", id)?.content).toBe("secreto");
+    expect(() => parseScheduledDetail({ ...received, content: "secreto", status: "link_changed" }, "received", id)).toThrow();
+    expect(() => parseScheduledDetail(received, "received", id)).toThrow();
+    expect(() => parseScheduledDetail({ ...received, content: "secreto" }, "received", recipient)).toThrow();
     expect(parseScheduledReceipt({ id, revision: 2 })).toEqual({ id, revision: 2 });
     expect(() => parseScheduledReceipt(null)).toThrow();
     expect(() => parseScheduledReceipt({ id, revision: Number.MAX_SAFE_INTEGER+1 })).toThrow();

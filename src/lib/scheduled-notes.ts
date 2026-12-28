@@ -77,8 +77,11 @@ export function parseScheduledBinding(raw: unknown): ScheduledBinding | null {
   if (!uuid(r["couple_id"]) || !uuid(r["owner_member_id"]) || !uuid(r["recipient_member_id"]) || !uuid(r["recipient_id"]) || r["owner_member_id"] === r["recipient_member_id"]) return invalid();
   return { couple_id: r["couple_id"], owner_member_id: r["owner_member_id"], recipient_member_id: r["recipient_member_id"], recipient_id: r["recipient_id"] };
 }
-export function assertScheduledActor(expected:string,actual:string|null|undefined,failed=false):void {
-  if (failed || !uuid(expected) || actual!==expected) throw Error("La sesión cambió. Vuelve a verificar tu cuenta.");
+export function keepScheduledDraft(original:ScheduledBinding,current:ScheduledBinding|null,verified:boolean):boolean {
+  return !verified || !!current && current.couple_id===original.couple_id
+    && current.owner_member_id===original.owner_member_id
+    && current.recipient_member_id===original.recipient_member_id
+    && current.recipient_id===original.recipient_id;
 }
 export function scheduledScopeKey(actor: string, binding: ScheduledBinding | null) {
   return ["scheduled-note", actor, binding?.couple_id ?? null, binding?.owner_member_id ?? null, binding?.recipient_member_id ?? null, binding?.recipient_id ?? null] as const;
@@ -138,9 +141,12 @@ export function parseScheduledPage(raw: unknown, box: ScheduledBox): ScheduledNo
   if (new Set(items.map((item) => item.id)).size !== items.length) return invalid();
   return { server_now: r["server_now"], items };
 }
-export function parseScheduledDetail(raw: unknown, box: ScheduledBox): ScheduledNoteDetail | null {
+export function parseScheduledDetail(raw: unknown, box: ScheduledBox, expectedId:string): ScheduledNoteDetail | null {
+  if (!uuid(expectedId)) return invalid();
   if (raw === null) return null;
-  return parseSummary(raw, box, true) as ScheduledNoteDetail;
+  const detail=parseSummary(raw,box,true) as ScheduledNoteDetail;
+  if(detail.id!==expectedId)return invalid();
+  return detail;
 }
 export function parseScheduledReceipt(raw: unknown): ScheduledReceipt {
   const r = record(raw);

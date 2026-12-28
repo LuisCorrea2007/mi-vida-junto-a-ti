@@ -1,25 +1,41 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  assertScheduledActor, parseScheduledBinding, parseScheduledDetail, parseScheduledPage, parseScheduledReceipt,
+  parseScheduledBinding, parseScheduledDetail, parseScheduledPage, parseScheduledReceipt,
   parseScheduledTimeCandidates, validateTimeSelection,
   type ScheduledBinding, type ScheduledBox, type ScheduledCategory, type ScheduledCivil,
   type ScheduledNoteSummary, type ScheduledTimeOption,
 } from "./scheduled-notes";
+import { runPinnedScheduledRpc, type PinnedSession } from "./scheduled-notes-auth";
 
 type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
-type RpcRequest = PromiseLike<RpcResult> & { abortSignal(signal: AbortSignal): PromiseLike<RpcResult> };
+// Installed postgrest-js 2.115.0 setHeader() clones query-specific headers;
+// supabase-js fetchWithAuth() only adds Authorization when it is absent.
+// Keep existing custom fetch (cache:no-store), endpoint and apikey handling.
+type RpcRequest = PromiseLike<RpcResult> & {
+  setHeader(name:string,value:string):RpcRequest;
+  abortSignal(signal:AbortSignal):RpcRequest;
+};
 type Rpc = (name: string, args?: Record<string, unknown>) => RpcRequest;
-async function verifyActor(actor:string) {
-  const {data,error}=await supabase.auth.getSession();
-  assertScheduledActor(actor,data.session?.user.id,!!error);
+function snapshot(session:{user:{id:string};access_token:string}|null):PinnedSession|null {
+  return session?{actor:session.user.id,token:session.access_token}:null;
 }
-async function call(actor:string,name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
-  await verifyActor(actor);
-  if(signal?.aborted)throw new Error("Consulta cancelada");
-  const request = (supabase.rpc as unknown as Rpc)(name, args);
-  const { data, error } = await (signal ? request.abortSignal(signal) : request);
-  await verifyActor(actor);
-  if(signal?.aborted)throw new Error("Consulta cancelada");
+const auth={
+  async read(){
+    const {data,error}=await supabase.auth.getSession();
+    return error?null:snapshot(data.session);
+  },
+  watch(callback:(session:PinnedSession|null)=>void){
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>callback(snapshot(session)));
+    return ()=>subscription.unsubscribe();
+  },
+};
+async function call(actor:string,name: string,args:Record<string,unknown>={},signal?:AbortSignal):Promise<unknown>{
+  const {data,error}=await runPinnedScheduledRpc(actor,auth,async(authorization,requestSignal)=>{
+    const request=(supabase.rpc as unknown as Rpc)(name,args)
+      .setHeader("Authorization",authorization)
+      .abortSignal(requestSignal);
+    return await request;
+  },signal);
   if (error) {
     if (error.code === "40001") throw Error("La nota cambió o ya está disponible. Actualiza y revisa.");
     if (error.code === "42501") throw Error("Tu vínculo cambió o la nota ya no está disponible.");
@@ -35,7 +51,7 @@ export const fetchScheduledTimes = async (actor:string,civil: ScheduledCivil, si
 export const fetchScheduledPage = async (actor:string,box: ScheduledBox, cursor: Pick<ScheduledNoteSummary, "id" | "created_at"> | null, signal?: AbortSignal) =>
   parseScheduledPage(await call(actor,"scheduled_note_list_v1", { box, after_at: cursor?.created_at ?? null, after_id: cursor?.id ?? null, page_limit: 30 }, signal), box);
 export const fetchScheduledDetail = async (actor:string,id: string, box: ScheduledBox, signal?: AbortSignal) =>
-  parseScheduledDetail(await call(actor,"scheduled_note_get_v1", { note_id: id }, signal), box);
+  parseScheduledDetail(await call(actor,"scheduled_note_get_v1", { note_id: id }, signal), box,id);
 
 export type ScheduledDraft = ScheduledCivil & {
   title: string;
