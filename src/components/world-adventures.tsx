@@ -12,6 +12,9 @@ export function WorldAdventures({userId,scene,hero,steps,furnitureCount}:Props){
   const [loaded,setLoaded]=useState(false);
   const [tries,setTries]=useState(0);
   const timeout=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const phaseRef=useRef<Phase>("idle");
+  const setFishingPhase=(next:Phase)=>{phaseRef.current=next;setPhase(next);};
+  const cancelFishing=()=>{if(timeout.current)clearTimeout(timeout.current);timeout.current=null;if(phaseRef.current==="waiting"||phaseRef.current==="bite")setFishingPhase("missed");};
   const lastSteps=useRef(steps);
   const storageKey="ne-world-progress-"+(userId??"guest");
   const nearPond=scene==="garden"&&Math.hypot(hero.x-22,hero.y-16)<6;
@@ -28,20 +31,25 @@ export function WorldAdventures({userId,scene,hero,steps,furnitureCount}:Props){
     if(delta>0)setWalked(v=>v+delta);
   },[steps]);
   useEffect(()=>{if(loaded)try{localStorage.setItem(storageKey,JSON.stringify({caught,walked}));}catch{}},[storageKey,loaded,caught,walked]);
-  useEffect(()=>()=>{if(timeout.current)clearTimeout(timeout.current);},[]);
+  useEffect(()=>{
+    if(!nearPond)cancelFishing();
+  },[nearPond]);
+  useEffect(()=>{const check=()=>{if(document.visibilityState!=="visible")cancelFishing();};document.addEventListener("visibilitychange",check);return()=>{document.removeEventListener("visibilitychange",check);if(timeout.current)clearTimeout(timeout.current);};},[]);
   const start=()=>{
-    if(!nearPond || (phase!=="idle"&&phase!=="caught"&&phase!=="missed"))return;
+    if(!nearPond || document.visibilityState!=="visible" || (phaseRef.current!=="idle"&&phaseRef.current!=="caught"&&phaseRef.current!=="missed"))return;
     if(timeout.current)clearTimeout(timeout.current);
-    setTries(x=>x+1);setPhase("waiting");
+    setTries(x=>x+1);setFishingPhase("waiting");
     timeout.current=setTimeout(()=>{
-      setPhase("bite");
-      timeout.current=setTimeout(()=>setPhase("missed"),2100);
+      if(phaseRef.current!=="waiting")return;
+      setFishingPhase("bite");
+      timeout.current=setTimeout(()=>setFishingPhase("missed"),2100);
     },800+Math.floor(Math.random()*2300));
   };
   const hook=()=>{
     if(timeout.current)clearTimeout(timeout.current);
-    if(phase==="bite"){setCaught(n=>n+1);setPhase("caught");}
-    else if(phase==="waiting")setPhase("missed");
+    timeout.current=null;
+    if(nearPond&&document.visibilityState==="visible"&&phaseRef.current==="bite"){setCaught(n=>n+1);setFishingPhase("caught");}
+    else if(phaseRef.current==="waiting"||phaseRef.current==="bite")setFishingPhase("missed");
   };
   const achievements=[
     {name:"Primer paseo",value:walked,target:100},

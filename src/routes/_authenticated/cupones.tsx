@@ -15,14 +15,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/cupones")({
   head: () => ({
     meta: [
       { title: "Cupones de amor — Nuestro Espacio" },
-      { name: "description", content: "Crea cupones para canjear: masajes, citas, caprichos y sorpresas." },
+      {
+        name: "description",
+        content: "Crea cupones para canjear: masajes, citas, caprichos y sorpresas.",
+      },
       { property: "og:title", content: "Cupones de amor — Nuestro Espacio" },
       { property: "og:description", content: "Cupones románticos para canjear cuando quieran." },
       { property: "og:type", content: "website" },
@@ -43,7 +52,13 @@ type Coupon = {
   expires_at: string | null;
   created_at: string;
 };
-type Redemption = { id: string; coupon_id: string; user_id: string; note: string | null; created_at: string };
+type Redemption = {
+  id: string;
+  coupon_id: string;
+  user_id: string;
+  note: string | null;
+  created_at: string;
+};
 
 const CATEGORIES = [
   { value: "detalle", label: "Detalle", emoji: "gift" },
@@ -92,7 +107,9 @@ function CuponesPage() {
     queryFn: async (): Promise<Coupon[]> => {
       const { data, error } = await supabase
         .from("coupons")
-        .select("id, user_id, title, description, emoji, category, uses_total, expires_at, created_at")
+        .select(
+          "id, user_id, title, description, emoji, category, uses_total, expires_at, created_at",
+        )
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data ?? [];
@@ -119,7 +136,9 @@ function CuponesPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Inicia sesión");
       if (!title.trim()) throw new Error("Escribe qué regala el cupón");
-      const total = Math.max(1, Math.min(99, Number(uses) || 1));
+      const total = Number(uses);
+      if (!Number.isInteger(total) || total < 1 || total > 99)
+        throw Error("El cupón debe tener entre 1 y 99 usos");
       const { error } = await supabase.from("coupons").insert({
         user_id: user.id,
         title: title.trim(),
@@ -214,7 +233,8 @@ function CuponesPage() {
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Regalos para canjear</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Cupones de amor</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
-          Crea cupones para tu pareja: un masaje, un desayuno, una cita sorpresa. Ella o él los canjea cuando quiera.
+          Crea cupones para tu pareja: un masaje, un desayuno, una cita sorpresa. Ella o él los
+          canjea cuando quiera.
         </p>
         <p className="mt-4 text-sm">
           Tienes <span className="font-semibold text-primary">{received}</span>{" "}
@@ -316,7 +336,13 @@ function CuponesPage() {
               </div>
               <Button
                 className="w-full rounded-full"
-                disabled={create.isPending}
+                disabled={
+                  create.isPending ||
+                  !title.trim() ||
+                  !Number.isInteger(Number(uses)) ||
+                  Number(uses) < 1 ||
+                  Number(uses) > 99
+                }
                 onClick={() => create.mutate()}
               >
                 Regalar cupón
@@ -376,7 +402,9 @@ function CuponesPage() {
               >
                 <div className="absolute inset-y-0 left-0 w-1.5 bg-primary/70" />
                 <div className="flex items-start gap-3 pl-2">
-                  <span className="text-2xl"><Glyph name={c.emoji} /></span>
+                  <span className="text-2xl">
+                    <Glyph name={c.emoji} />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-display text-lg font-semibold">{c.title}</p>
                     {c.description && (
@@ -445,7 +473,10 @@ function CuponesPage() {
                   <span className="min-w-0 flex-1 truncate">{c?.title ?? "Cupón"}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {nameOf(r.user_id)} ·{" "}
-                    {new Date(r.created_at).toLocaleDateString("es", { day: "numeric", month: "short" })}
+                    {new Date(r.created_at).toLocaleDateString("es", {
+                      day: "numeric",
+                      month: "short",
+                    })}
                   </span>
                 </li>
               );

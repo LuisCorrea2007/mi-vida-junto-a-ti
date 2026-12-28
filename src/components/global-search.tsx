@@ -18,11 +18,22 @@ import {
   Stars,
   Video,
   X,
+  ArrowUpRight,
+  SearchX,
+  Compass,
+  ListChecks,
+  Target,
+  Clapperboard,
+  ChefHat,
+  MapPin,
+  Gift,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { escapeLike, searchSections, safeInternalHref } from "@/lib/lumen";
+import { Input } from "@/components/ui/input";
 
 type Result = {
   kind: string;
@@ -49,10 +60,23 @@ const KIND_ORDER = [
   "Diario",
   "Rituales",
   "Cuidarnos",
+  "Tareas",
+  "Metas",
+  "Pelis",
+  "Recetas",
+  "Lugares",
+  "Promesas",
+  "Cartas",
+  "Cupones",
+  "Cumplidos",
+  "Sorpresas",
 ];
 
-async function searchAll(q: string): Promise<Result[]> {
-  const like = `%${q}%`;
+async function searchAll(
+  q: string,
+  signal: AbortSignal,
+): Promise<{ results: Result[]; unavailable: number }> {
+  const like = escapeLike(q);
   const [
     notes,
     deds,
@@ -66,32 +90,166 @@ async function searchAll(q: string): Promise<Result[]> {
     capsules,
     challenges,
     milestones,
-    rituals, care,
+    rituals,
+    care,
+    tasks,
+    goals,
+    movies,
+    recipes,
+    places,
+    promises,
+    letters,
+    coupons,
+    compliments,
+    surprises,
   ] = await Promise.all([
-    supabase.from("notes").select("id, title, category").ilike("title", like).limit(6),
-    supabase.from("dedications").select("id, title, kind").ilike("title", like).limit(6),
-    supabase.from("photos").select("id, caption").ilike("caption", like).limit(6),
-    supabase.from("videos_diarios").select("id, titulo").ilike("titulo", like).limit(6),
-    supabase.from("events").select("id, title, date").ilike("title", like).limit(6),
-    supabase.from("wishes").select("id, title").ilike("title", like).limit(6),
-    supabase.from("fun_items").select("id, content, category").ilike("content", like).limit(6),
-    supabase.from("songs").select("id, title, artist").ilike("title", like).limit(6),
-    supabase.from("quotes").select("id, content, author").ilike("content", like).limit(6),
-    supabase.from("time_capsules").select("id, title, open_at").ilike("title", like).limit(6),
-    supabase.from("challenges").select("id, title, description").ilike("title", like).limit(6),
-    supabase.from("milestones").select("id, title, date").ilike("title", like).limit(6),
-    supabase.from("couple_rituals").select("id,title,detail").ilike("title", like).limit(6),
-    supabase.from("care_cards").select("id,title,detail").ilike("title", like).limit(6),
+    supabase
+      .from("notes")
+      .select("id, title, category")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("dedications")
+      .select("id, title, kind")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("photos")
+      .select("id, caption")
+      .ilike("caption", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("videos_diarios")
+      .select("id, titulo")
+      .ilike("titulo", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("events")
+      .select("id, title, date")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase.from("wishes").select("id, title").ilike("title", like).limit(6).abortSignal(signal),
+    supabase
+      .from("fun_items")
+      .select("id, content, category")
+      .ilike("content", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("songs")
+      .select("id, title, artist")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("quotes")
+      .select("id, content, author")
+      .ilike("content", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("time_capsules")
+      .select("id, title, open_at")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("challenges")
+      .select("id, title, description")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("milestones")
+      .select("id, title, date")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("couple_rituals")
+      .select("id,title,detail")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("care_cards")
+      .select("id,title,detail")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("couple_tasks")
+      .select("id,title")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("couple_goals")
+      .select("id,title")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase
+      .from("watchlist")
+      .select("id,title,platform")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase.from("recipes").select("id,title").ilike("title", like).limit(6).abortSignal(signal),
+    supabase.from("places").select("id,name").ilike("name", like).limit(6).abortSignal(signal),
+    supabase.from("promises").select("id,title").ilike("title", like).limit(6).abortSignal(signal),
+    supabase
+      .from("love_letters")
+      .select("id,title")
+      .ilike("title", like)
+      .limit(6)
+      .abortSignal(signal),
+    supabase.from("coupons").select("id,title").ilike("title", like).limit(6).abortSignal(signal),
+    supabase.from("compliments").select("id,text").ilike("text", like).limit(6).abortSignal(signal),
+    supabase.from("surprises").select("id,title").ilike("title", like).limit(6).abortSignal(signal),
   ]);
   const out: Result[] = [];
   for (const n of notes.data ?? [])
-    out.push({ kind: "Notas", label: "Nota", icon: NotebookPen, id: n.id, title: n.title, to: `/notas/${n.id}` });
+    out.push({
+      kind: "Notas",
+      label: "Nota",
+      icon: NotebookPen,
+      id: n.id,
+      title: n.title,
+      to: `/notas/${n.id}`,
+    });
   for (const d of deds.data ?? [])
-    out.push({ kind: "Dedicatorias", label: "Dedicatoria", icon: Mail, id: d.id, title: d.title, to: `/dedicatorias#ded-${d.id}` });
+    out.push({
+      kind: "Dedicatorias",
+      label: "Dedicatoria",
+      icon: Mail,
+      id: d.id,
+      title: d.title,
+      to: `/dedicatorias#ded-${d.id}`,
+    });
   for (const p of photos.data ?? [])
-    out.push({ kind: "Fotos", label: "Foto", icon: Images, id: p.id, title: p.caption ?? "Foto", to: `/galeria?foto=${p.id}` });
+    out.push({
+      kind: "Fotos",
+      label: "Foto",
+      icon: Images,
+      id: p.id,
+      title: p.caption ?? "Foto",
+      to: `/galeria?foto=${p.id}`,
+    });
   for (const v of videos.data ?? [])
-    out.push({ kind: "Videos", label: "Video", icon: Video, id: v.id, title: v.titulo, to: `/videos#video-${v.id}` });
+    out.push({
+      kind: "Videos",
+      label: "Video",
+      icon: Video,
+      id: v.id,
+      title: v.titulo,
+      to: `/videos#video-${v.id}`,
+    });
   for (const e of events.data ?? [])
     out.push({
       kind: "Citas",
@@ -99,11 +257,21 @@ async function searchAll(q: string): Promise<Result[]> {
       icon: CalendarHeart,
       id: e.id,
       title: e.title,
-      sub: new Date(`${e.date}T00:00:00`).toLocaleDateString("es", { day: "numeric", month: "long" }),
+      sub: new Date(`${e.date}T00:00:00`).toLocaleDateString("es", {
+        day: "numeric",
+        month: "long",
+      }),
       to: `/calendario#${e.id}`,
     });
   for (const w of wishes.data ?? [])
-    out.push({ kind: "Deseos", label: "Deseo", icon: Stars, id: w.id, title: w.title, to: `/deseos#${w.id}` });
+    out.push({
+      kind: "Deseos",
+      label: "Deseo",
+      icon: Stars,
+      id: w.id,
+      title: w.title,
+      to: `/deseos#${w.id}`,
+    });
   for (const f of fun.data ?? [])
     out.push({
       kind: "Diversión",
@@ -140,7 +308,11 @@ async function searchAll(q: string): Promise<Result[]> {
       icon: Hourglass,
       id: cap.id,
       title: cap.title,
-      sub: new Date(cap.open_at).toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" }),
+      sub: new Date(cap.open_at).toLocaleDateString("es", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
       to: `/capsulas#${cap.id}`,
     });
   for (const challenge of challenges.data ?? [])
@@ -160,34 +332,212 @@ async function searchAll(q: string): Promise<Result[]> {
       icon: Heart,
       id: milestone.id,
       title: milestone.title,
-      sub: new Date(`${milestone.date}T00:00:00`).toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" }),
+      sub: new Date(`${milestone.date}T00:00:00`).toLocaleDateString("es", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
       to: `/diario#${milestone.id}`,
     });
-  for (const r of rituals.data ?? []) out.push({kind:"Rituales",label:"Ritual",icon:Heart,id:r.id,title:r.title,sub:r.detail,to:"/rituales"});
-  for (const r of care.data ?? []) out.push({kind:"Cuidarnos",label:"Cuidado",icon:Heart,id:r.id,title:r.title,sub:r.detail,to:"/cuidarnos"});
-  return out;
+  for (const r of rituals.data ?? [])
+    out.push({
+      kind: "Rituales",
+      label: "Ritual",
+      icon: Heart,
+      id: r.id,
+      title: r.title,
+      sub: r.detail,
+      to: "/rituales",
+    });
+  for (const r of care.data ?? [])
+    out.push({
+      kind: "Cuidarnos",
+      label: "Cuidado",
+      icon: Heart,
+      id: r.id,
+      title: r.title,
+      sub: r.detail,
+      to: "/cuidarnos",
+    });
+  for (const r of tasks.data ?? [])
+    out.push({
+      kind: "Tareas",
+      label: "Pendiente",
+      icon: ListChecks,
+      id: r.id,
+      title: r.title,
+      to: `/tareas#${r.id}`,
+    });
+  for (const r of goals.data ?? [])
+    out.push({
+      kind: "Metas",
+      label: "Meta",
+      icon: Target,
+      id: r.id,
+      title: r.title,
+      to: `/metas#${r.id}`,
+    });
+  for (const r of movies.data ?? [])
+    out.push({
+      kind: "Pelis",
+      label: "Título",
+      icon: Clapperboard,
+      id: r.id,
+      title: r.title,
+      sub: r.platform,
+      to: `/pelis#${r.id}`,
+    });
+  for (const r of recipes.data ?? [])
+    out.push({
+      kind: "Recetas",
+      label: "Receta",
+      icon: ChefHat,
+      id: r.id,
+      title: r.title,
+      to: `/recetas#${r.id}`,
+    });
+  for (const r of places.data ?? [])
+    out.push({
+      kind: "Lugares",
+      label: "Lugar",
+      icon: MapPin,
+      id: r.id,
+      title: r.name,
+      to: `/lugares#${r.id}`,
+    });
+  for (const r of promises.data ?? [])
+    out.push({
+      kind: "Promesas",
+      label: "Promesa",
+      icon: Heart,
+      id: r.id,
+      title: r.title,
+      to: `/promesas#${r.id}`,
+    });
+  for (const r of letters.data ?? [])
+    out.push({
+      kind: "Cartas",
+      label: "Carta",
+      icon: Mail,
+      id: r.id,
+      title: r.title,
+      to: `/cartas#${r.id}`,
+    });
+  for (const r of coupons.data ?? [])
+    out.push({
+      kind: "Cupones",
+      label: "Cupón",
+      icon: Gift,
+      id: r.id,
+      title: r.title,
+      to: `/cupones#${r.id}`,
+    });
+  for (const r of compliments.data ?? [])
+    out.push({
+      kind: "Cumplidos",
+      label: "Cumplido",
+      icon: Heart,
+      id: r.id,
+      title: r.text.slice(0, 70),
+      to: `/cumplidos#${r.id}`,
+    });
+  for (const r of surprises.data ?? [])
+    out.push({
+      kind: "Sorpresas",
+      label: "Sorpresa",
+      icon: Gift,
+      id: r.id,
+      title: r.title,
+      to: `/sorpresas#${r.id}`,
+    });
+  const unavailable = [
+    notes,
+    deds,
+    photos,
+    videos,
+    events,
+    wishes,
+    fun,
+    songs,
+    quotes,
+    capsules,
+    challenges,
+    milestones,
+    rituals,
+    care,
+    tasks,
+    goals,
+    movies,
+    recipes,
+    places,
+    promises,
+    letters,
+    coupons,
+    compliments,
+    surprises,
+  ].filter((r) => r.error).length;
+  return { results: out, unavailable };
 }
 
-async function loadFavorites(): Promise<Result[]> {
+async function loadFavorites(
+  signal: AbortSignal,
+): Promise<{ results: Result[]; unavailable: number }> {
   const [notes, photos, deds] = await Promise.all([
-    supabase.from("notes").select("id, title").eq("is_favorite", true).limit(10),
-    supabase.from("photos").select("id, caption").eq("is_favorite", true).limit(10),
-    supabase.from("dedications").select("id, title").eq("is_favorite", true).limit(10),
+    supabase
+      .from("notes")
+      .select("id, title")
+      .eq("is_favorite", true)
+      .limit(10)
+      .abortSignal(signal),
+    supabase
+      .from("photos")
+      .select("id, caption")
+      .eq("is_favorite", true)
+      .limit(10)
+      .abortSignal(signal),
+    supabase
+      .from("dedications")
+      .select("id, title")
+      .eq("is_favorite", true)
+      .limit(10)
+      .abortSignal(signal),
   ]);
   const out: Result[] = [];
   for (const n of notes.data ?? [])
-    out.push({ kind: "Notas", label: "Nota", icon: NotebookPen, id: n.id, title: n.title, to: `/notas/${n.id}` });
+    out.push({
+      kind: "Notas",
+      label: "Nota",
+      icon: NotebookPen,
+      id: n.id,
+      title: n.title,
+      to: `/notas/${n.id}`,
+    });
   for (const d of deds.data ?? [])
-    out.push({ kind: "Dedicatorias", label: "Dedicatoria", icon: Mail, id: d.id, title: d.title, to: `/dedicatorias#ded-${d.id}` });
+    out.push({
+      kind: "Dedicatorias",
+      label: "Dedicatoria",
+      icon: Mail,
+      id: d.id,
+      title: d.title,
+      to: `/dedicatorias#ded-${d.id}`,
+    });
   for (const p of photos.data ?? [])
-    out.push({ kind: "Fotos", label: "Foto", icon: Images, id: p.id, title: p.caption ?? "Foto", to: `/galeria?foto=${p.id}` });
-  return out;
+    out.push({
+      kind: "Fotos",
+      label: "Foto",
+      icon: Images,
+      id: p.id,
+      title: p.caption ?? "Foto",
+      to: `/galeria?foto=${p.id}`,
+    });
+  return { results: out, unavailable: [notes, photos, deds].filter((r) => r.error).length };
 }
 
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [mode, setMode] = useState<"todo" | "secciones" | "favoritos">("todo");
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -210,11 +560,27 @@ export function GlobalSearch() {
     return () => window.clearTimeout(id);
   }, [open, q]);
 
-  const { data: results, isFetching } = useQuery({
-    queryKey: ["buscar", debouncedQ],
-    enabled: open,
-    queryFn: () => (debouncedQ ? searchAll(debouncedQ) : loadFavorites()),
+  const searchTerm = mode === "favoritos" ? "" : debouncedQ;
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: ["buscar", searchTerm],
+    enabled:
+      open &&
+      mode !== "secciones" &&
+      (!q.trim() || mode === "favoritos" || (searchTerm.length >= 2 && searchTerm === q.trim())),
+    queryFn: ({ signal }) => (searchTerm ? searchAll(searchTerm, signal) : loadFavorites(signal)),
+    retry: 1,
   });
+  const showContent =
+    mode !== "secciones" &&
+    (mode === "favoritos" || !q.trim() || (q.trim() === debouncedQ && q.trim().length >= 2));
+  const results = showContent ? data?.results : undefined;
+  const sections = useMemo(
+    () =>
+      mode === "favoritos"
+        ? []
+        : searchSections(q).slice(0, mode === "secciones" ? 40 : q.trim() ? 10 : 6),
+    [mode, q],
+  );
 
   const grouped = useMemo(() => {
     const map = new Map<string, Result[]>();
@@ -227,9 +593,17 @@ export function GlobalSearch() {
   function go(r: Result) {
     setOpen(false);
     setQ("");
-    navigate({ href: r.to });
+    const destination = safeInternalHref(r.to, window.location.origin);
+    if (destination) navigate({ href: destination });
   }
 
+  function goSection(to: string) {
+    setOpen(false);
+    setQ("");
+    setMode("todo");
+    const href = safeInternalHref(to, window.location.origin);
+    if (href) navigate({ href });
+  }
   return (
     <>
       <Button
@@ -241,21 +615,37 @@ export function GlobalSearch() {
       >
         <Search className="size-5" />
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="top-4 max-w-lg translate-y-0 p-0 sm:top-[15%]">
-          <DialogTitle className="sr-only">Buscar</DialogTitle>
-          <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          setOpen(value);
+          if (!value) {
+            setQ("");
+            setMode("todo");
+          }
+        }}
+      >
+        <DialogContent className="lumen-search-dialog top-4 max-w-lg translate-y-0 p-0 sm:top-[10%]">
+          <DialogTitle className="lumen-search-heading px-5 pt-5 text-lg font-semibold">
+            Encuentra lo nuestro
+          </DialogTitle>
+          <div className="lumen-search-field flex items-center gap-2 px-4 py-2">
             {isFetching ? (
               <Loader2 className="size-4 animate-spin text-primary" />
             ) : (
               <Search className="size-4 text-muted-foreground" />
             )}
-            <input
+            <Input
               autoFocus
+              aria-label="Buscar en Nuestro Espacio"
+              maxLength={100}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && sections.length === 1) goSection(sections[0]!.to);
+              }}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Busca en todo su espacio…"
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="min-w-0 flex-1 text-base"
             />
             {q && (
               <button onClick={() => setQ("")} aria-label="Limpiar">
@@ -263,17 +653,75 @@ export function GlobalSearch() {
               </button>
             )}
           </div>
-          <div className="max-h-80 overflow-y-auto p-2">
-            {!q.trim() && (
+          <div className="flex gap-2 px-4" role="group" aria-label="Buscar por tipo">
+            {(
+              [
+                { value: "todo", label: "Todo" },
+                { value: "secciones", label: "Secciones" },
+                { value: "favoritos", label: "Favoritos" },
+              ] as const
+            ).map((x) => (
+              <Button
+                key={x.value}
+                size="sm"
+                variant={mode === x.value ? "default" : "outline"}
+                aria-pressed={mode === x.value}
+                onClick={() => setMode(x.value)}
+              >
+                {x.label}
+              </Button>
+            ))}
+          </div>
+          <div className="max-h-[55dvh] overflow-y-auto px-3 pb-3" aria-live="polite">
+            {sections.length > 0 && (
+              <div className="mb-2">
+                <p className="px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground">
+                  Ir a una sección
+                </p>
+                {sections.map((r) => (
+                  <button
+                    key={r.to}
+                    type="button"
+                    className="lumen-search-result flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left"
+                    onClick={() => goSection(r.to)}
+                  >
+                    <Compass className="size-4 text-primary" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-medium text-sm">{r.title}</span>
+                      <span className="block text-xs truncate text-muted-foreground">{r.sub}</span>
+                    </span>
+                    <ArrowUpRight className="size-4 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+            )}
+            {showContent && (isError || !!data?.unavailable) && (
+              <p role="status" className="text-xs text-muted-foreground px-3 py-2">
+                {isError
+                  ? "No pudimos consultar los recuerdos."
+                  : `Algunas secciones (${data?.unavailable}) no respondieron.`}{" "}
+                <button className="text-primary underline" onClick={() => refetch()}>
+                  Reintentar
+                </button>
+              </p>
+            )}
+
+            {showContent && (!q.trim() || mode === "favoritos") && (
               <p className="flex items-center gap-1.5 px-3 pb-2 pt-1 text-xs font-medium text-muted-foreground">
                 <Star className="size-3 fill-primary text-primary" /> Sus favoritos
               </p>
             )}
-            {grouped.length === 0 && !isFetching && (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                {q.trim() ? `Nada encontrado para “${q}”.` : "Aún no hay favoritos."}
-              </p>
-            )}
+            {showContent &&
+              grouped.length === 0 &&
+              !isFetching &&
+              !isError &&
+              !data?.unavailable && (
+                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+                  {q.trim() && mode !== "favoritos"
+                    ? `No hay contenido que coincida con “${q}”.`
+                    : "Aún no hay favoritos."}
+                </p>
+              )}
             {grouped.map(([kind, items]) => (
               <div key={kind} className="mb-1">
                 {q.trim() && (
@@ -286,7 +734,7 @@ export function GlobalSearch() {
                     key={`${r.kind}-${r.id}`}
                     onClick={() => go(r)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent",
+                      "lumen-search-result flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent",
                     )}
                   >
                     <r.icon className="size-4 shrink-0 text-primary" />

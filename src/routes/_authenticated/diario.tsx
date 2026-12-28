@@ -1,3 +1,5 @@
+import { localDateKey } from "@/lib/flow";
+import { normalizeSearch } from "@/lib/lumen";
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,10 +48,15 @@ function DiaryPage() {
   const [form, setForm] = useState({
     title: "",
     description: "",
-    date: new Date().toISOString().slice(0, 10),
+    date: localDateKey(new Date()),
   });
 
-  const { data: milestones, isLoading } = useQuery({
+  const {
+    data: milestones,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["milestones"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -65,6 +72,7 @@ function DiaryPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Sin sesión");
       if (!form.title.trim()) throw new Error("Ponle nombre al momento");
+      if (!form.date) throw Error("Elige la fecha del recuerdo");
       const { error } = await supabase.from("milestones").insert({
         user_id: user.id,
         title: form.title.trim().slice(0, 140),
@@ -76,7 +84,7 @@ function DiaryPage() {
     onSuccess: () => {
       toast.success("Momento guardado");
       setOpen(false);
-      setForm({ title: "", description: "", date: new Date().toISOString().slice(0, 10) });
+      setForm({ title: "", description: "", date: localDateKey(new Date()) });
       qc.invalidateQueries({ queryKey: ["milestones"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -92,32 +100,41 @@ function DiaryPage() {
   });
 
   const years = useMemo(
-    () => Array.from(new Set((milestones ?? []).map((m) => m.date.slice(0, 4)))).sort().reverse(),
+    () =>
+      Array.from(new Set((milestones ?? []).map((m) => m.date.slice(0, 4))))
+        .sort()
+        .reverse(),
     [milestones],
   );
 
   const visible = useMemo(() => {
     let list = [...(milestones ?? [])];
     if (yearFilter !== "todos") list = list.filter((m) => m.date.startsWith(yearFilter));
-    const q = query.trim().toLowerCase();
+    const q = normalizeSearch(query);
     if (q) {
-      list = list.filter((m) =>
-        `${m.title} ${m.description ?? ""}`.toLowerCase().includes(q),
-      );
+      list = list.filter((m) => normalizeSearch(`${m.title} ${m.description ?? ""}`).includes(q));
     }
-    list.sort((a, b) => (order === "recientes" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
+    list.sort((a, b) =>
+      order === "recientes" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date),
+    );
     return list;
   }, [milestones, yearFilter, query, order]);
   const today = new Date();
-  const todayKey = today.toISOString().slice(5, 10);
-  const onThisDay = (milestones ?? []).filter((m) => m.date.slice(5, 10) === todayKey && Number(m.date.slice(0, 4)) < today.getFullYear());
+  const todayKey = localDateKey(today).slice(5, 10);
+  const onThisDay = (milestones ?? []).filter(
+    (m) => m.date.slice(5, 10) === todayKey && Number(m.date.slice(0, 4)) < today.getFullYear(),
+  );
   const ago = (iso: string) => {
     const days = Math.floor((today.getTime() - new Date(`${iso}T00:00:00`).getTime()) / 86_400_000);
     if (days < 0) return "Muy pronto";
     if (days === 0) return "Hoy mismo";
     if (days < 30) return `Hace ${days} ${days === 1 ? "día" : "días"}`;
-    if (days < 365) { const m = Math.floor(days / 30); return `Hace ${m} ${m === 1 ? "mes" : "meses"}`; }
-    const y = Math.floor(days / 365); return `Hace ${y} ${y === 1 ? "año" : "años"}`;
+    if (days < 365) {
+      const m = Math.floor(days / 30);
+      return `Hace ${m} ${m === 1 ? "mes" : "meses"}`;
+    }
+    const y = Math.floor(days / 365);
+    return `Hace ${y} ${y === 1 ? "año" : "años"}`;
   };
 
   return (
@@ -125,8 +142,13 @@ function DiaryPage() {
       <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestro diario</p>
-          <h1 className="font-display text-3xl font-semibold">Cada capítulo que escribimos juntos</h1>
-          <p className="text-sm text-muted-foreground">Lo que vivimos no se pierde: se guarda aquí, con la fecha exacta en que el corazón lo supo.</p>
+          <h1 className="font-display text-3xl font-semibold">
+            Cada capítulo que escribimos juntos
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Lo que vivimos no se pierde: se guarda aquí, con la fecha exacta en que el corazón lo
+            supo.
+          </p>
         </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
@@ -169,7 +191,11 @@ function DiaryPage() {
               </div>
             </div>
             <DialogFooter>
-              <Button className="rounded-full" onClick={() => create.mutate()}>
+              <Button
+                className="rounded-full"
+                disabled={create.isPending || !form.title.trim() || !form.date}
+                onClick={() => create.mutate()}
+              >
                 Guardar
               </Button>
             </DialogFooter>
@@ -191,7 +217,9 @@ function DiaryPage() {
       )}
 
       <section className="surface p-6 text-center">
-        <p className="text-xs uppercase tracking-[0.25em] text-primary">Para conversar esta noche</p>
+        <p className="text-xs uppercase tracking-[0.25em] text-primary">
+          Para conversar esta noche
+        </p>
         <p className="mt-3 font-display text-xl">{pickOfTheDay(DAILY_QUESTIONS, 3)}</p>
       </section>
 
@@ -229,7 +257,14 @@ function DiaryPage() {
         </p>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <div role="alert" className="surface p-5">
+          No se pudo cargar el diario.{" "}
+          <Button variant="outline" onClick={() => refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      ) : isLoading ? (
         <Skeleton className="h-40 rounded-2xl" />
       ) : !visible.length ? (
         <div className="surface flex flex-col items-center gap-3 p-14 text-center">
@@ -242,7 +277,11 @@ function DiaryPage() {
       ) : (
         <ol className="relative space-y-6 border-l border-border pl-6">
           {visible.map((m) => (
-            <li key={m.id} id={m.id} className="animate-fade-up relative scroll-mt-24 target:ring-2 target:ring-primary">
+            <li
+              key={m.id}
+              id={m.id}
+              className="animate-fade-up relative scroll-mt-24 target:ring-2 target:ring-primary"
+            >
               <span className="absolute -left-[31px] top-2 size-3 rounded-full bg-primary ring-4 ring-background" />
               <div className="timeline-memory surface p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -262,6 +301,7 @@ function DiaryPage() {
                       variant="ghost"
                       size="icon"
                       aria-label="Eliminar momento"
+                      disabled={remove.isPending}
                       onClick={() => remove.mutate(m.id)}
                     >
                       <Trash2 className="size-4 text-destructive" />

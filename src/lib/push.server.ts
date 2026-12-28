@@ -1,3 +1,5 @@
+import { validatePushEndpoint, expiredPushStatus } from "@/lib/push-safety";
+
 /** Envío de avisos al celular (solo en el servidor). */
 export async function sendPushTo(
   toUserId: string,
@@ -28,15 +30,22 @@ export async function sendPushTo(
     tokens.map(async (t) => {
       try {
         const sub = JSON.parse(t.token);
+        const endpoint = validatePushEndpoint(sub.endpoint);
+        if (!endpoint) return;
         const built = await buildPushPayload({ data: body, options: { ttl: 86400 } }, sub, vapid);
-        const res = await fetch(sub.endpoint, built);
-        if (res.status === 404 || res.status === 410) stale.push(t.id);
+        const res = await fetch(endpoint, {
+          ...built,
+          redirect: "error",
+          signal: AbortSignal.timeout(8000),
+        });
+        if (expiredPushStatus(res.status)) stale.push(t.id);
         else if (res.ok) sent++;
       } catch {
-        stale.push(t.id);
+        // Network/provider outages do not revoke otherwise valid subscriptions.
       }
     }),
   );
-  if (stale.length) await supabaseAdmin.from("push_tokens").delete().in("id", stale);
+  if (stale.length)
+    await supabaseAdmin.from("push_tokens").delete().eq("user_id", toUserId).in("id", stale);
   return { sent };
 }
