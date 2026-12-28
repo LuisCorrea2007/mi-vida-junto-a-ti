@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { scopePrivateSearch, privateSearchPolicy, purgeSearchScope, isSearchScopeCurrent } from "./private-search";
 
-const ready = { isSuccess: true, isFetchedAfterMount: true, fetchStatus: "idle", data: {coupleId:"c1",partnerId:"b"} } as const;
+const ready = { isSuccess: true, isFetchedAfterMount: true, isInvalidated: false, fetchStatus: "idle", data: {coupleId:"c1",partnerId:"b"} } as const;
 it("permits only fresh online verified membership, including an explicit solo account", () => {
   expect(scopePrivateSearch("a",ready,true)).toEqual({owner:"a",coupleId:"c1",partnerId:"b"});
   for(const m of [{...ready,isSuccess:false},{...ready,isFetchedAfterMount:false},{...ready,fetchStatus:"fetching"},{...ready,fetchStatus:"paused"},{...ready,data:undefined},{...ready,data:{coupleId:null,partnerId:"b"}}]){
@@ -78,5 +78,18 @@ it("rejects click and request boundaries once membership begins revalidating or 
  off();await qc.cancelQueries({queryKey:["couple","a"]});
  qc.setQueryData(["couple","a"],{coupleId:null,partnerId:null});
  expect(isSearchScopeCurrent(qc,scope)).toBe(false);
+ qc.clear();
+});
+
+it("invalidated idle membership must hide content and reject click/request scope", async()=>{
+ const qc=new QueryClient(), scope=scopePrivateSearch("a",ready,true)!;
+ qc.setQueryData(["couple","a"],ready.data);
+ expect(isSearchScopeCurrent(qc,scope)).toBe(true);
+ await qc.invalidateQueries({queryKey:["couple","a"],refetchType:"none"});
+ const state=qc.getQueryState(["couple","a"])!;
+ expect(state.status).toBe("success"); expect(state.fetchStatus).toBe("idle");
+ expect(state.isInvalidated).toBe(true);
+ expect(isSearchScopeCurrent(qc,scope)).toBe(false);
+ expect(scopePrivateSearch("a",{...ready,isInvalidated:true},true)).toBeNull();
  qc.clear();
 });

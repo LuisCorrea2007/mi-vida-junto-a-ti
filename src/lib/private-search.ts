@@ -4,6 +4,7 @@ import { searchQueryPolicy } from "./performance-policy";
 type Membership = {
   isSuccess: boolean;
   isFetchedAfterMount: boolean;
+  isInvalidated: boolean;
   fetchStatus: string;
   data?: { coupleId: string | null; partnerId: string | null };
 };
@@ -13,7 +14,7 @@ type Mode = "todo" | "secciones" | "favoritos";
 /** Only a fresh, successful membership read in the current online session may expose content. */
 export function scopePrivateSearch(owner: string, membership: Membership, online: boolean): Scope | null {
   if (
-    !owner || !online || !membership.isSuccess || !membership.isFetchedAfterMount ||
+    !owner || !online || !membership.isSuccess || !membership.isFetchedAfterMount || membership.isInvalidated ||
     membership.fetchStatus !== "idle" || !membership.data
   ) return null;
   const {coupleId,partnerId}=membership.data;
@@ -52,6 +53,6 @@ export function purgeSearchScope(qc: QueryClient, scope: Scope | null) {
 /** Check the live membership cache at an interaction boundary, not only a rendered closure. */
 export function isSearchScopeCurrent(qc: QueryClient, scope: Scope): boolean {
   const state=qc.getQueryState<{coupleId:string|null;partnerId:string|null}>(["couple",scope.owner]);
-  return state?.status==="success" && state.fetchStatus==="idle" &&
+  return state?.status==="success" && state.fetchStatus==="idle" && !state.isInvalidated &&
     state.data?.coupleId===scope.coupleId && state.data?.partnerId===scope.partnerId;
 }

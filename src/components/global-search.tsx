@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -572,6 +572,20 @@ function SearchPanel({owner,close}:{owner:string;close:()=>void}) {
   const navigate = useNavigate();
   const qc=useQueryClient();
   const membership=useCouple(owner,true);
+  // QueryObserver exposes isStale, but invalidating an already time-stale
+  // query with refetchType:none can leave its result otherwise unchanged.
+  // Subscribe directly to this membership cache flag so the rendered gate
+  // closes even without an immediate fetch.
+  const subscribeMembership = useCallback((notify:()=>void) =>
+    qc.getQueryCache().subscribe(event=>{
+      const key=event.query.queryKey;
+      if(key[0]==="couple" && key[1]===owner) notify();
+    }),[qc,owner]);
+  const invalidated = useSyncExternalStore(
+    subscribeMembership,
+    ()=>qc.getQueryState(["couple",owner])?.isInvalidated ?? true,
+    ()=>true,
+  );
   const [online, setOnline]=useState(()=>navigator.onLine);
 
   // On reconnect, do not display previous content until membership is re-read.
@@ -600,7 +614,7 @@ function SearchPanel({owner,close}:{owner:string;close:()=>void}) {
     return () => window.clearTimeout(id);
   }, [q]);
 
-  const scope=scopePrivateSearch(owner,membership,online);
+  const scope=scopePrivateSearch(owner,{...membership,isInvalidated:invalidated},online);
   const search=privateSearchPolicy(scope,mode,q,debouncedQ);
   const {data,isFetching,isError,refetch}=useQuery({
     queryKey:search.key,
@@ -721,8 +735,8 @@ function SearchPanel({owner,close}:{owner:string;close:()=>void}) {
             )}
             {mode !== "secciones" && !scope && (
               <p role="status" className="px-3 py-3 text-xs text-muted-foreground">
-                {!online ? "Sin conexión. El contenido privado no está disponible." : membership.isError ? "No pudimos comprobar tu espacio compartido." : "Comprobando tu espacio privado…"}
-                {online && membership.isError && (
+                {!online ? "Sin conexión. El contenido privado no está disponible." : membership.isError || (invalidated && membership.fetchStatus==="idle") ? "No pudimos comprobar tu espacio compartido." : "Comprobando tu espacio privado…"}
+                {online && (membership.isError || (invalidated && membership.fetchStatus==="idle")) && (
                   <button className="ml-2 text-primary underline" onClick={() => void refetchMembership()}>
                     Reintentar
                   </button>
