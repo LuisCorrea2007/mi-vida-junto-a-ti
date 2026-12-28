@@ -75,6 +75,11 @@ SELECT public.qa_delivery_assert((public.scheduled_note_transition_v1(:'publish_
 SELECT public.qa_delivery_assert((public.scheduled_note_get_v1(:'publish_id'::uuid)->>'original_release_at')::timestamptz=:'instant'::timestamptz,'original planned instant preserved');
 SELECT public.qa_delivery_assert((public.scheduled_note_get_v1(:'publish_id'::uuid)->>'release_at')::timestamptz<=clock_timestamp(),'effective release server time');
 SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_transition_v1(%L,1,%L)',:'publish_id','publish_now'),'40001');
+-- A separate pending note survives a later unlink, so author can still cancel.
+SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000004',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA AFTER UNLINK','keep private','amor') AS unlink_note \gset
+SELECT (:'unlink_note'::jsonb->>'id') AS unlink_note_id \gset
+SELECT public.qa_delivery_assert(jsonb_array_length(public.scheduled_note_list_v1('owned',NULL,NULL,1)->'items')=1,'page limit works');
+SELECT public.qa_delivery_error('SELECT public.scheduled_note_list_v1(''owned'',NULL,NULL,101)','22023');
 -- D02 intended recipient cannot even discover ID/title/count.
 SET LOCAL request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
 SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'recipient get before release no row');
@@ -82,6 +87,10 @@ SELECT public.qa_delivery_assert(jsonb_array_length(public.scheduled_note_list_v
 SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'edit_id'::uuid) IS NULL,'recipient cancelled text inaccessible');
 SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'publish_id'::uuid)->>'content'='explicit now','recipient explicit release visible');
 SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_transition_v1(%L,1,%L)',:'note_id','publish_now'),'42501');
+-- Another owner can use the same request UUID without learning its original owner's note.
+SELECT public.scheduled_note_binding_v1() AS reverse_bind \gset
+SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000001',(:'reverse_bind'::jsonb->>'owner_member_id')::uuid,(:'reverse_bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA RECIPROCAL PRIVATE','different owner same request','amor') AS reversed \gset
+SELECT public.qa_delivery_assert((:'reversed'::jsonb->>'id')<>:'note_id','request key scoped by owner, server IDs distinct');
 -- D07 outsider and anon denial; D23 guessed legacy child ID no parent.
 SET LOCAL request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
 SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'outsider guessed ID denied');
@@ -129,6 +138,8 @@ SET LOCAL request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
 SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'new partner not inferred');
 SET LOCAL request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111';
 SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid)->>'content'='CANARY PRIVATE FUTURE','author retained after relink');
+SELECT public.qa_delivery_assert((public.scheduled_note_transition_v1(:'unlink_note_id'::uuid,1,'cancel')->>'revision')::int=2,'owner can cancel pending original after link changed');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'unlink_note_id'::uuid)->>'status'='cancelled','unlinked cancellation remains private');
 -- D17 legacy dates still visible for current pair, no reinterpretation.
 SET LOCAL request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
 SELECT public.qa_delivery_assert((SELECT count(*)=3 FROM notes WHERE user_id='a1111111-1111-4111-8111-111111111111'),'legacy notes all three dates remain');

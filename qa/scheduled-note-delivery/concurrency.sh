@@ -35,6 +35,7 @@ p -Atqc "SET application_name='delivery_cas_b'; $bind_actor SELECT public.schedu
 blocked delivery_cas_a delivery_cas_b
 wait "$apid"
 if wait "$bpid"; then echo 'FAIL stale competing transition succeeded';exit 1;fi
+grep -q '40001' "$d/cas-b.log"
 test "$(p -Atqc "SELECT revision=2 AND release_override_at IS NOT NULL AND canceled_at IS NULL FROM ne_note_private.scheduled_notes_v1 WHERE id='$raceid'")" = t
 echo 'PASS real concurrent CAS: one publication, stale cancellation rejected'
 # D15 uncommitted unlink locks original recipient membership. B tries publish,
@@ -45,6 +46,7 @@ p -Atqc "SET application_name='delivery_unlink_b'; $bind_actor SELECT public.sch
 blocked delivery_unlink_a delivery_unlink_b
 wait "$apid"
 if wait "$bpid"; then echo 'FAIL publication succeeded after concurrent unlink';exit 1;fi
+grep -q '42501' "$d/unlink-b.log"
 test "$(p -Atqc "SELECT revision=1 AND release_override_at IS NULL FROM ne_note_private.scheduled_notes_v1 WHERE id='$unlinkid'")" = t
 test "$(p -Atqc "SET ROLE authenticated; SET request.jwt.claim.sub='$recipient'; SELECT public.scheduled_note_get_v1('$raceid') IS NULL;")" = t
 # Restore exact synthetic original member identity, not a real account.

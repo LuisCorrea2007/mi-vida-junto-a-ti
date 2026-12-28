@@ -7,7 +7,7 @@ cleanup(){ "$pgbin/pg_ctl" -D "$d/data" -m fast -w stop >/dev/null 2>&1 || true;
 trap cleanup EXIT
 "$pgbin/initdb" -D "$d/data" -U syntheticqa --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 > /dev/null
 "$pgbin/pg_ctl" -D "$d/data" -l "$d/pg.log" -o "-c listen_addresses='' -k $d/socket -p 18939 -c wal_level=logical" -w start > /dev/null
-p(){ "$pgbin/psql" -X -v ON_ERROR_STOP=1 -h "$d/socket" -p 18939 -U syntheticqa -d postgres "$@"; }
+p(){ "$pgbin/psql" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -h "$d/socket" -p 18939 -U syntheticqa -d postgres "$@"; }
 p -f "$root/qa/security_fixture.sql" >/dev/null
 p -f "$root/supabase/migrations/20261228023000_secure_couple_invites_and_questions.sql" >/dev/null
 awk '/^-- RETOS/{exit} {print}' "$root/supabase/migrations/20260908155930_6aad0aff-ef2b-4e6a-bd0e-ddcaccd72c79.sql" > "$d/capsules.sql"
@@ -33,6 +33,8 @@ grep -q 'publication' "$d/all.log"
 test "$(p -Atqc "SELECT to_regnamespace('ne_note_private') IS NULL")" = t
 p -c 'DROP PUBLICATION qa_all' >/dev/null
 p -f "$migration" >/dev/null
+if p -f "$migration" >"$d/rerun.log" 2>&1; then echo 'FAIL version collision did not refuse';exit 1;fi
+grep -q 'version already exists' "$d/rerun.log"
 test "$(fingerprint)" = "$before"
 echo "PASS migration preserves legacy fingerprint $before"
 p -f "$suite/cases.sql"
@@ -40,3 +42,5 @@ test "$(fingerprint)" = "$before"
 echo "PASS suite rolls back all fixture changes; legacy exact fingerprint $before"
 # No concurrent sessions in RED. GREEN only, bounded 2x3s waits.
 source "$suite/concurrency.sh"
+# Small measured preview: 15 isolated calls, no UI traffic or actual profiles.
+p -c "SET ROLE authenticated; SET request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111'; EXPLAIN (ANALYZE, COSTS OFF) SELECT public.scheduled_note_time_v1(date_trunc('minute',now() AT TIME ZONE 'UTC')+interval '1 day',zones.zone) FROM (SELECT zone FROM unnest(ARRAY['America/Guayaquil','America/New_York','Pacific/Kiritimati']) zone CROSS JOIN generate_series(1,5)) zones;"
