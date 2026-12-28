@@ -69,7 +69,7 @@ const summary=({content,...rest})=>rest;
     if(name==="scheduled_note_create_v1"){
       if(!activeBinding||args.owner_member!==ownerMember||args.recipient_member!==partnerMember)return reject(403,"42501");
       const existing=requests.get(args.request_id); if(existing)return ok({id:existing.id,revision:existing.revision});
-      const note={id:"88888888-8888-4888-8888-888888888888",revision:1,title:args.note_title,content:args.note_content,category:args.note_category,
+      const note={id:"88888888-8888-4888-8888-"+String(owned.length+1).padStart(12,"0"),revision:1,title:args.note_title,content:args.note_content,category:args.note_category,
         release_at:args.instant,original_release_at:args.instant,local_time:args.local_time+":00",zone_name:args.zone_name,created_at:serverNow,updated_at:serverNow,status:"pending",is_owner:true,recipient_id:partner};
       owned.push(note);requests.set(args.request_id,note);if(loseFirstAck){loseFirstAck=false;return route.abort("failed");}return ok({id:note.id,revision:1});
     }
@@ -78,7 +78,7 @@ const summary=({content,...rest})=>rest;
       if(!target)return reject(403,"42501");
       if(stale||target.revision!==args.expected_revision){stale=false;return reject(409,"40001");}
       target.revision++;
-      if(name==="scheduled_note_edit_v1"){target.title=args.note_title;target.content=args.note_content;}
+      if(name==="scheduled_note_edit_v1"){target.title=args.note_title;target.content=args.note_content;target.category=args.note_category;target.local_time=args.local_time+":00";target.zone_name=args.zone_name;target.original_release_at=args.instant;target.release_at=args.instant;}
       else if(args.action==="cancel")target.status="cancelled";else {target.status="available";target.release_at=serverNow;}
       return ok({id:target.id,revision:target.revision});
     }
@@ -90,7 +90,7 @@ const summary=({content,...rest})=>rest;
     readMethods.add(method+" "+table);
   }
   if(table==="scheduled_notes_v1"){forbidden.push("direct table read");return reject(403,"42501");}
-  const data=(rows[table]||[]).filter(r=>[...u.searchParams.entries()].every(([k,v])=>v.startsWith("eq.")?String(r[k])===v.slice(3):true));
+  const data=(rows[table]||[]).filter(r=>[...u.searchParams.entries()].every(([k,v])=>v.startsWith("eq.")?String(r[k])===v.slice(3):v.startsWith("ilike.")?String(r[k]??"").toLowerCase().includes(v.slice(6).replace(/^%|%$/g,"").toLowerCase()):true));
   return ok((req.headers().accept||"").includes("vnd.pgrst.object")?data[0]??null:data);
  });
  page=await ctx.newPage();page.setDefaultTimeout(12000);page.on("pageerror",e=>errors.push(String(e)));
@@ -120,6 +120,16 @@ const summary=({content,...rest})=>rest;
  const geometry=await d.evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
  assert(geometry.scroll<=geometry.client+1,JSON.stringify(geometry));
  await page.screenshot({path:out+"/form-280-text200.png"});await page.evaluate(()=>{document.documentElement.style.fontSize="";});
+ const layouts=[];
+ for(const size of [{width:568,height:320},{width:1366,height:768}]){
+   await page.setViewportSize(size);
+   const measured=await d.evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth,docScroll:document.documentElement.scrollWidth,docClient:document.documentElement.clientWidth}));
+   assert(measured.scroll<=measured.client+1&&measured.docScroll<=measured.docClient+1,JSON.stringify({size,measured}));
+   layouts.push({...size,...measured});
+   await page.screenshot({path:out+"/form-"+size.width+".png"});
+ }
+ await page.setViewportSize({width:280,height:740});
+
  await d.getByRole("button",{name:"Confirmar fecha y guardar"}).click();
  await d.getByText("No se confirmó el cambio.",{exact:false}).waitFor();
  assert.equal(owned.length,1,"mock server committed despite lost ACK");
@@ -139,6 +149,33 @@ const summary=({content,...rest})=>rest;
  await d.getByRole("button",{name:"Cancelar publicación",exact:true}).click();
  stale=true;await d.getByRole("button",{name:"Confirmar cancelación",exact:true}).click();await d.getByRole("alert").waitFor();
  await d.getByRole("button",{name:"Cerrar",exact:true}).last().click();
+ // Successful owner edit updates only the exact revision, then explicit
+ // publication removes future edit/cancel affordances.
+ await page.getByText("QA nota futura",{exact:true}).click();d=page.getByRole("dialog");
+ await d.getByRole("button",{name:"Editar nota",exact:true}).click();d=page.getByRole("dialog");
+ await d.locator("#sn-title").fill("QA nota editada");await d.locator("#sn-content").fill("QA OWNER EDITED");
+ await d.getByRole("button",{name:"Verificar fecha"}).click();await d.getByRole("radio").first().check();
+ await d.getByRole("button",{name:"Guardar cambios"}).click();
+ await page.getByText("QA nota editada",{exact:true}).waitFor();
+ assert.equal(owned[0].revision,2);assert.equal(owned[0].content,"QA OWNER EDITED");
+ await page.getByText("QA nota editada",{exact:true}).click();d=page.getByRole("dialog");
+ await d.getByRole("button",{name:"Publicar ahora",exact:true}).click();
+ await d.getByRole("button",{name:"Confirmar publicación",exact:true}).click();
+ await d.getByText("Disponible",{exact:true}).waitFor();
+ assert.equal(owned[0].revision,3);assert.equal(await d.getByRole("button",{name:"Editar nota",exact:true}).count(),0);
+ await d.getByRole("button",{name:"Cerrar",exact:true}).last().click();
+ // Separate pending note soft cancelled and retained by owner.
+ await btn("Programar nota").click();d=page.getByRole("dialog");
+ await d.locator("#sn-title").fill("QA nota cancelada");await d.locator("#sn-content").fill("QA OWNER CANCELLED");
+ await d.locator("#sn-local").fill(local);await d.locator("#sn-zone").fill("America/New_York");
+ await d.getByRole("button",{name:"Verificar fecha"}).click();await d.getByRole("radio").first().check();
+ await d.getByRole("button",{name:"Confirmar fecha y guardar"}).click();
+ await page.getByText("QA nota cancelada",{exact:true}).click();d=page.getByRole("dialog");
+ await d.getByRole("button",{name:"Cancelar publicación",exact:true}).click();
+ await d.getByRole("button",{name:"Confirmar cancelación",exact:true}).click();
+ await d.getByText("Cancelada",{exact:true}).waitFor();await d.getByText("QA OWNER CANCELLED",{exact:true}).waitFor();
+ assert.equal(owned[1].status,"cancelled");assert.equal(owned[1].revision,2);
+ await d.getByRole("button",{name:"Cerrar",exact:true}).last().click();
  await btn("Recibidas").click();await page.getByText("Todavía no hay notas disponibles.",{exact:true}).waitFor();
  assert.equal(await page.getByText("QA RECIPIENT CANARY",{exact:true}).count(),0);
  released=true;await btn("Actualizar").click();await page.getByText(received.title,{exact:true}).waitFor();await page.getByText(received.title,{exact:true}).click();
@@ -150,7 +187,7 @@ const summary=({content,...rest})=>rest;
  // Deterministic browser ABA: hold A owned-list request at intercepted wire,
  // perform B→A synthetic cross-tab auth events before releasing late payload.
  failReads=false;activeBinding=binding;
- await btn("Mis programadas").click();await page.getByText("QA nota futura",{exact:true}).waitFor();
+ await btn("Mis programadas").click();await page.getByText("QA nota editada",{exact:true}).waitFor();
  // Detect even a transient DOM insertion, not only the final screen.
  await page.evaluate(()=>{
    window.__qaLateWrongSeen=false;
@@ -185,11 +222,22 @@ const summary=({content,...rest})=>rest;
    await page.getByText(legacy.title,{exact:true}).waitFor();
    await btn("Para una fecha").click();
  }else await btn("Actualizar").click();
- await page.getByText("QA nota futura",{exact:true}).waitFor({timeout:15000});
+ await page.getByText("QA nota editada",{exact:true}).waitFor({timeout:15000});
  assert.equal(await page.getByText("LATE WRONG ACCOUNT CANARY",{exact:true}).count(),0,"canary absent on fresh recovery");
  assert.notEqual(rpc.filter(x=>x.name==="scheduled_note_list_v1").at(-1)?.actor,"B","recovery not dispatched as previous actor");
+ // Separate shared search/export/timeline surfaces must not load this module.
+ await page.goto(app+"/panel");await page.getByRole("button",{name:"Buscar en todo"}).waitFor();
+ const scheduledBefore=rpc.length;
+ await page.getByRole("button",{name:"Buscar en todo"}).click();
+ await page.getByLabel("Buscar en Nuestro Espacio").fill("QA nota editada");
+ await page.getByText(/No hay contenido que coincida/).waitFor();
+ assert.equal(await page.getByText("QA OWNER EDITED",{exact:true}).count(),0);
+ await page.goto(app+"/recuerdos");await page.getByRole("heading",{name:/Recuerdos/i}).first().waitFor();
+ assert.equal(await page.getByText("QA nota editada",{exact:true}).count(),0);
+ await page.goto(app+"/ajustes");await page.getByText(/notas de publicación futura de Para una fecha/).waitFor();
+ assert.equal(rpc.length,scheduledBefore,"global search, timeline and backup UI must not call private scheduled RPCs");
  assert.deepEqual(forbidden,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
- console.log(JSON.stringify({ok:true,rpc:rpc.map(x=>({name:x.name,actor:x.actor})),legacyWrites:forbidden,readMethods:[...readMethods],authResetRoute:actorResetRoute,external,errors,geometry},null,2));
+ console.log(JSON.stringify({ok:true,rpc:rpc.map(x=>({name:x.name,actor:x.actor})),legacyWrites:forbidden,readMethods:[...readMethods],authResetRoute:actorResetRoute,external,errors,geometry,layouts},null,2));
  }catch(e){
    if(page){await page.screenshot({path:out+"/failure.png",fullPage:true}).catch(()=>{});console.error(JSON.stringify({url:page.url(),ownedCount:owned.length,readMethods:[...readMethods],rpcTail:rpc.slice(-12).map(x=>({name:x.name,actor:x.actor})),external,errors,forbidden}));}
    throw e;
