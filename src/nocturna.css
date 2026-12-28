@@ -111,7 +111,9 @@ html[data-ne-scheme="dark"] .prisma-app .prisma-shortcuts .glass-shortcut:nth-ch
 html[data-ne-scheme="dark"] .prisma-app .prisma-shortcuts .glass-shortcut:nth-child(3n)>span:first-child {background:var(--ne-visual-tint);color:var(--primary);}
 html[data-ne-scheme="dark"] .prisma-app :is(.home-data-row,.companion-fields,.settings-profile-header,.companion-field-row) {background:var(--ne-inset);color:var(--foreground);border-color:var(--border);}
 html[data-ne-scheme="dark"] .prisma-app :is(.text-gold,.feature-header .text-gold) {color:var(--gold);}
-html[data-ne-scheme="dark"] .prisma-app .dice-cover-shade {background:linear-gradient(90deg,var(--ne-visual-canvas),transparent);}
+/* Text sits over the illustrated cover on phones. Bound the localized
+   scrim even above white artwork; never invert or replace the art. */
+html[data-ne-scheme="dark"] .prisma-app .dice-cover-shade {background:linear-gradient(90deg,#101522f2,#101522c7);}
 
 /* Forms: match the existing legacy high-specificity field selector so native
    controls, text and disabled/error states are not left pale-on-pale. */
@@ -227,4 +229,29 @@ html[data-ne-scheme="dark"][data-glass-preference="solid"] .chat-bubble-mine p:l
 @media print {
   html[data-ne-scheme="dark"] {color-scheme:light;--foreground:#1b2434;--muted-foreground:#46536c;--background:white;--card:white;--prisma-solid:white;--primary:#58438d;}
   html[data-ne-scheme="dark"] :is(body,.prisma-app,.surface,.glass-card,.feature-header,.hub-hero,.glass-panel-hero) {background:white!important;color:#1b2434!important;box-shadow:none!important;}
+}
+
+/* Dark text must not fade through illegible intermediate opacity; entrance
+   motion is spatial only. Photo/video art retains its own authored effects. */
+@keyframes nocturna-content-enter {
+  from { transform:translateY(4px); }
+  to { transform:none; }
+}
+html[data-ne-scheme="dark"] .prisma-app :is(.flow-message,.flow-reveal,.flow-task-row,.animate-fade-up,.feature-header,.hub-hero,.glass-panel-hero) {
+  animation-name:nocturna-content-enter; opacity:1;
+}
+@media(prefers-reduced-motion:reduce) {
+  html[data-ne-scheme="dark"] .prisma-app :is(.flow-message,.flow-reveal,.flow-task-row,.animate-fade-up,.feature-header,.hub-hero,.glass-panel-hero) {animation:none!important;transform:none!important;}
+}
+/* Wrap entire family links instead of squeezing a single word across lines.
+   A roomy three-up group at 390 collapses automatically as text grows. */
+html[data-ne-scheme="dark"] .prisma-app .section-tabs {flex-wrap:wrap;overflow-x:visible;}
+html[data-ne-scheme="dark"] .prisma-app .section-tabs .section-chip {
+  flex:1 0 auto;min-inline-size:0;max-inline-size:100%;
+  white-space:normal;overflow-wrap:normal;word-break:normal;
+}
+@media(max-width:639px) {
+  html[data-ne-scheme="dark"] .prisma-app .section-tabs:has(>.section-chip:nth-child(4)) {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(6rem,calc((100% - 8px)/3))),1fr));
+  }
 }

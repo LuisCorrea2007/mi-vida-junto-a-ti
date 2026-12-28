@@ -117,3 +117,19 @@ test("dark glass fallback and forced-color precedence are explicit, not dependen
   expect(system).toContain("--primary-foreground:HighlightText!important");
   expect(system).toContain('html[data-ne-scheme="dark"][data-ne-visual]');
 });
+
+test("night entrance animation never hides text; illustrated cover scrim remains contrast-safe over white", async () => {
+  const css = await Bun.file(new URL("../nocturna.css", import.meta.url)).text();
+  const animation = css.slice(
+    css.indexOf("@keyframes nocturna-content-enter"),
+    css.indexOf('html[data-ne-scheme="dark"] .prisma-app :is(.flow-message'),
+  );
+  expect(animation).toContain("transform:translateY(4px)");
+  expect(animation).not.toContain("opacity");
+  expect(css).toContain("linear-gradient(90deg,#101522f2,#101522c7)");
+  // The minimum opacity c7/255 over white; conservative ceiling per channel.
+  const channels = [16, 21, 34].map((c) => Math.ceil((c * 199) / 255 + 255 * (1 - 199 / 255)));
+  const ceiling = "#" + channels.map((c) => c.toString(16).padStart(2, "0")).join("");
+  for (const text of ["#f0f3fa", "#d4dced", "#f3c7a3"])
+    expect(contrastRatio(text, ceiling)).toBeGreaterThanOrEqual(4.6);
+});

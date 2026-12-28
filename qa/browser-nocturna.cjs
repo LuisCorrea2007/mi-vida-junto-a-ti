@@ -56,7 +56,8 @@ let who = 0;
 const errors = [],
   writes = [],
   blocked = [],
-  results = [];
+  results = [],
+  expiryCleanup = [];
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const read = (page, i) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key(i));
 const info = (page) =>
@@ -209,6 +210,38 @@ async function overflow(page, width) {
       });
     if (u.pathname.includes("/rpc/")) return route.fulfill({ json: null, headers });
     if (req.method() === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
+    if (req.method() === "DELETE" && u.pathname === "/rest/v1/chat_messages") {
+      const owner = u.searchParams.get("user_id"),
+        expiry = u.searchParams.get("expires_at"),
+        cutoff = expiry?.startsWith("lt.") ? expiry.slice(3) : "";
+      const keys = [...u.searchParams.keys()].sort(),
+        stamp = Date.parse(cutoff),
+        now = Date.now();
+      let from = "";
+      try {
+        from = new URL(req.frame().url()).pathname;
+      } catch {}
+      if (
+        from === "/cerca" &&
+        owner === "eq." + ids[who] &&
+        keys.join(",") === "expires_at,user_id" &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(cutoff) &&
+        Number.isFinite(stamp) &&
+        stamp <= now &&
+        now - stamp < 60000
+      ) {
+        expiryCleanup.push({
+          method: req.method(),
+          path: u.pathname,
+          owner: ids[who],
+          cutoff,
+          observedAt: new Date(now).toISOString(),
+          route: from,
+          forwarded: false,
+        });
+        return route.fulfill({ json: [], headers });
+      }
+    }
     if (req.method() !== "GET") {
       writes.push(req.method() + " " + u.pathname);
       return route.fulfill({ json: [], headers });
@@ -407,13 +440,33 @@ async function overflow(page, width) {
     await page.getByRole("button", { name: /Liquid Glass/ }).click();
     await night();
     await save();
+    await media("prefers-reduced-transparency", "no-preference");
+    assert.equal(
+      await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches),
+      false,
+    );
+    await page.waitForFunction(
+      () =>
+        document.documentElement.dataset.glassPreference === "glass" &&
+        getComputedStyle(document.querySelector(".glass-header")).backdropFilter !== "none",
+    );
     await page.getByRole("button", { name: /Sólido/ }).click();
     assert.equal((await info(page)).blur, "none");
     await nightContrast(page);
     await button(page, "Cancelar").click();
-    assert.notEqual((await info(page)).blur, "none");
+    await page.waitForFunction(
+      () =>
+        document.documentElement.dataset.glassPreference === "glass" &&
+        getComputedStyle(document.querySelector(".glass-header")).backdropFilter !== "none",
+    );
     await media("prefers-reduced-transparency", "reduce");
-    assert.equal((await info(page)).blur, "none");
+    assert.equal(
+      await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches),
+      true,
+    );
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector(".glass-header")).backdropFilter === "none",
+    );
     await night();
     await media("prefers-reduced-transparency", "no-preference");
   });
@@ -549,6 +602,60 @@ async function overflow(page, width) {
       fullPage: true,
     });
   });
+  const settled = async (p) =>
+    p.locator("main").evaluate((el) =>
+      Promise.all(
+        el
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      ),
+    );
+  const tabWords = async (p) =>
+    p.locator(".section-tabs").evaluateAll((navs) =>
+      navs.flatMap((nav) =>
+        [...nav.querySelectorAll(".section-chip")].map((el) => {
+          const words = el.textContent.trim().split(/\s+/),
+            node = el.firstChild;
+          let start = 0;
+          const parts = words.map((word) => {
+            const i = node.textContent.indexOf(word, start),
+              r = document.createRange();
+            r.setStart(node, i);
+            r.setEnd(node, i + word.length);
+            start = i + word.length;
+            return { word, rects: r.getClientRects().length };
+          });
+          return { label: el.textContent.trim(), parts };
+        }),
+      ),
+    );
+  const rgbHex = (s) => {
+    const a = s.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+    return a
+      ? "#" +
+          a
+            .slice(1)
+            .map((x) => (+x).toString(16).padStart(2, "0"))
+            .join("")
+      : null;
+  };
+  const chatText = async (p) =>
+    p.evaluate(() => {
+      return [...document.querySelectorAll(".chat-bubble")].map((el) => {
+        const style = getComputedStyle(el);
+        let opacity = 1;
+        for (let x = el; x && x !== document.body; x = x.parentElement)
+          opacity *= Number(getComputedStyle(x).opacity);
+        const meta = el.querySelector(".chat-message-meta");
+        return {
+          bg: style.backgroundColor,
+          fg: style.color,
+          meta: getComputedStyle(meta).color,
+          opacity,
+        };
+      });
+    });
   const audit = [];
   const widths = (process.env.QA_DARK_WIDTHS || "390,1366").split(",").map(Number);
   const chosen = process.env.QA_DARK_ROUTES
@@ -564,6 +671,27 @@ async function overflow(page, width) {
           .waitFor();
         await night();
         await nightContrast(page);
+        if (route === "mensajes") await page.locator(".chat-bubble-mine").waitFor();
+        await settled(page);
+        if (route === "mensajes") {
+          const messages = await chatText(page);
+          assert(messages.length >= 2);
+          for (const m of messages) {
+            assert(m.opacity >= 0.99, JSON.stringify(m));
+            const bg = rgbHex(m.bg);
+            assert(
+              bg && ratio(rgbHex(m.fg), bg) >= 4.5 && ratio(rgbHex(m.meta), bg) >= 4.5,
+              JSON.stringify(m),
+            );
+          }
+        }
+        if (route === "dados" || route === "juegos") {
+          const words = await tabWords(page);
+          assert(
+            words.length >= 4 && words.every((t) => t.parts.every((w) => w.rects === 1)),
+            JSON.stringify(words),
+          );
+        }
         const measurements = await page.evaluate(() => {
           const doc = document.documentElement;
           const rgb = (s) => {
@@ -745,6 +873,17 @@ async function overflow(page, width) {
       await mobile.screenshot({ path: path.join(output, "280-night-form.png") });
       await mobile.keyboard.press("Escape");
       await form.waitFor({ state: "hidden" });
+      await mobile.goto(app + "/dados");
+      await mobile.locator('main[data-screen="dados"]').waitFor();
+      await mobile.addStyleTag({ content: "html{font-size:200%!important}" });
+      await settled(mobile);
+      const words = await tabWords(mobile);
+      assert(
+        words.length >= 4 && words.every((t) => t.parts.every((w) => w.rects === 1)),
+        JSON.stringify(words),
+      );
+      assert.equal(await mobile.evaluate(() => devicePixelRatio), 4);
+      await mobile.screenshot({ path: path.join(output, "280-night-game-tabs.png") });
     } finally {
       await deviceCtx.close();
     }
@@ -774,11 +913,28 @@ async function overflow(page, width) {
     await day();
     assert.equal((await read(page, 0)).scheme, "light");
   });
+  await test("Only expected scoped synthetic expiry cleanup intercepted; no forwarded or other writes", async () => {
+    assert.equal(expiryCleanup.length, chosen.includes("cerca") ? widths.length : 0);
+    for (const c of expiryCleanup) {
+      assert.equal(c.method, "DELETE");
+      assert.equal(c.path, "/rest/v1/chat_messages");
+      assert.equal(c.route, "/cerca");
+      assert.equal(c.forwarded, false);
+      assert(ids.includes(c.owner));
+      assert(Date.parse(c.cutoff) <= Date.parse(c.observedAt));
+    }
+    assert.deepEqual(writes, []);
+    assert.deepEqual(blocked, []);
+  });
   await browser.close();
   fs.writeFileSync(path.join(output, "night-route-audit.json"), JSON.stringify(audit, null, 2));
   fs.writeFileSync(
     path.join(output, "night-results.json"),
-    JSON.stringify({ results, errors, writes, blocked: [...new Set(blocked)] }, null, 2),
+    JSON.stringify(
+      { results, errors, writes, expiryCleanup, blocked: [...new Set(blocked)] },
+      null,
+      2,
+    ),
   );
   console.log(
     "SUMMARY",
@@ -786,8 +942,10 @@ async function overflow(page, width) {
     results.filter((x) => !x.pass).length,
     "pageerrors",
     errors.length,
-    "backend writes",
+    "unexpected write attempts",
     writes.length,
+    "scoped synthetic expiry cleanup",
+    expiryCleanup.length,
   );
   if (results.some((x) => !x.pass) || errors.length || writes.length || blocked.length)
     process.exitCode = 1;
