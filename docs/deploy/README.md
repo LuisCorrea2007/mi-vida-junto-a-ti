@@ -10,3 +10,13 @@ QA PostgreSQL 18.6 aislado: 17 grupos pasaron (catálogo, libros 6, mundo 5, ser
 - Catálogo real: 76 tablas públicas, 72 heredaron privilegios DDL excesivos; corregir sin modificar filas. Los cuatro scripts se ejecutan manualmente y separados, con transacciones y guardas. Los juegos multijugador antiguos de Drizzle 0015 están deprecados; se conserva el historial sin escritura cliente (no afecta mundo Phaser ni juegos locales).
 - `20261228_owner_receipt_coupon.sql`: propiedad inmutable, recibo de cumplido y canje transaccional; `20261228_archive_legacy_games.sql`: archivo de juegos antiguos; `20261228_revoke_browser_ddl_privileges.sql`: retira TRUNCATE/TRIGGER de roles navegador manteniendo CRUD y service_role; `20261228_locked_book_dedication.sql`: requiere cliente actualizado (RPC `ne_read_book_dedication_v1` y polling visible; no suscripción de libro privado).
 - Ejecutar pruebas sintéticas con `qa/backend-security-hardening/run.sh`, `run-book.sh`, `run-ddl.sh` en PostgreSQL local (PATH, instancia descartable). No se prueban ataques sobre cuenta real.
+
+### Shared records integrity (2026-12-28)
+Applied with the owner's explicit approval on Lovable production (2026-12-28 Ecuador).
+`20261228_shared_integrity.sql`: three RLS tables, immutable ownership/IDs,
+server-supplied task completion receipt, first partner answer and one author judgment.
+No existing row mutations. Pre/post row counts and database-side fingerprints matched
+for all affected tables; triggers enabled and owner/ID update privileges denied.
+Local `qa/shared-integrity/run.sh green`: 34 checks (including repeat apply and
+backup restore on synthetic database); previous security suite 10 groups green.
+Production tasks/trivia/watchlist views loaded without errors. No write QA on real records.
