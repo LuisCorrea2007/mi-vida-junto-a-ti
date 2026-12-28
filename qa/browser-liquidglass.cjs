@@ -222,6 +222,22 @@ async function overflow(page, width) {
           : tab === "couples"
             ? [{ id: "couple-fake", code: "synthetic", created_by: ids[0] }]
             : [];
+    if (tab === "couple_tasks")
+      data = [
+        {
+          id: "a1111111-1111-4111-8111-111111111111",
+          user_id: ids[who],
+          title: "Pendiente sintético de diseño",
+          category: "casa",
+          assigned_to: ids[who],
+          due_date: null,
+          is_done: false,
+          done_by: null,
+          done_at: null,
+          created_at: "2026-01-01T12:00:00Z",
+          updated_at: "2026-01-01T12:00:00Z",
+        },
+      ];
     if (tab === "profiles" && u.searchParams.has("id"))
       data = data.filter((p) => u.searchParams.get("id").includes(p.id));
     return route.fulfill({
@@ -801,6 +817,26 @@ async function overflow(page, width) {
         path: path.join(output, viewport.width + "-companion-settings.png"),
       });
     }
+  });
+  await test("Semantic destructive hover remains distinguishable in a real task row", async () => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(app + "/tareas");
+    await page.getByText("Pendiente sintético de diseño").waitFor();
+    const target = page.getByRole("button", { name: "Borrar pendiente" });
+    await target.waitFor();
+    const idle = await target.evaluate((el) => getComputedStyle(el).color);
+    await target.hover();
+    const hover = await target.evaluate((el) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--destructive)";
+      document.body.append(probe);
+      const destructive = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(el).color, destructive };
+    });
+    assert.notEqual(idle, hover.actual);
+    assert.equal(hover.actual, hover.destructive, JSON.stringify(hover));
+    await page.screenshot({ path: path.join(output, "1366-companion-destructive-hover.png") });
   });
   await test("Native-like menu and dense form sheet: 280 DPR4 text200, keyboard and touch geometry", async () => {
     for (const viewport of [

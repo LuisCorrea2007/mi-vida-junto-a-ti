@@ -704,7 +704,7 @@ html[data-ne-visual] :is(.prisma-app,.glass-dialog) :is(.ne-field,.ne-select-tri
 html[data-ne-visual] :is(.prisma-app,.glass-dialog) :is(.ne-field,.ne-select-trigger)[aria-invalid="true"] {border-color:var(--destructive);outline-color:var(--destructive);}
 html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button-outline {background:var(--ne-visual-panel);border-color:var(--ne-control-border);box-shadow:inset 0 1px 0 #fff;}
 html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button-secondary {background:var(--ne-visual-secondary);color:var(--primary);border:1px solid var(--ne-divider);}
-html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button-ghost {color:var(--primary);}
+/* Ghost actions inherit their semantic colours (including destructive hover). */
 html[data-ne-visual] :is(.prisma-app,.glass-dialog) .ne-button:not([data-state=open]) {
   transition-property:transform,opacity; transition-duration:120ms;
 }
