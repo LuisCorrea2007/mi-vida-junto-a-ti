@@ -732,6 +732,7 @@ async function overflow(page, width) {
       const launchpad = page.locator(".prisma-shortcuts");
       const group = await launchpad.evaluate((el) => ({
         gap: getComputedStyle(el).gap,
+        columns: getComputedStyle(el).gridTemplateColumns.split(" ").length,
         children: [...el.querySelectorAll(".glass-shortcut")].map((x) => ({
           r: getComputedStyle(x).borderRadius,
           shadow: getComputedStyle(x).boxShadow,
@@ -739,6 +740,7 @@ async function overflow(page, width) {
         })),
       }));
       assert.equal(group.gap, "1px");
+      assert.equal(group.columns, viewport.width === 390 ? 2 : 3);
       assert(
         group.children.length >= 2 &&
           group.children.every((x) => x.r === "0px" && x.shadow === "none" && x.box > 100),
@@ -839,91 +841,113 @@ async function overflow(page, width) {
     await page.screenshot({ path: path.join(output, "1366-companion-destructive-hover.png") });
   });
   await test("Native-like menu and dense form sheet: 280 DPR4 text200, keyboard and touch geometry", async () => {
-    for (const viewport of [
-      { width: 390, height: 844, dpr: 3, text: 100 },
-      { width: 1366, height: 900, dpr: 1, text: 100 },
-      { width: 280, height: 640, dpr: 4, text: 200 },
-    ]) {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await cdp.send("Emulation.setDeviceMetricsOverride", {
-        width: viewport.width,
-        height: viewport.height,
-        deviceScaleFactor: viewport.dpr,
-        mobile: false,
-      });
-      await page.goto(app + "/calendario");
-      await page.locator(".calendar-board").waitFor();
-      if (viewport.text === 200)
-        await page.addStyleTag({ content: "html {font-size:200%!important}" });
-      const trigger = page.getByRole("button", { name: "Mi perfil" });
-      await trigger.focus();
-      await page.keyboard.press("Enter");
-      const menu = page.getByRole("menu");
-      await menu.waitFor();
-      const mm = await menu.evaluate((el) => ({
-        left: el.getBoundingClientRect().left,
-        right: el.getBoundingClientRect().right,
-        width: el.scrollWidth,
-        client: el.clientWidth,
-        items: [...el.querySelectorAll("[role=menuitem]")].map(
-          (x) => x.getBoundingClientRect().height,
-        ),
-      }));
-      assert(
-        mm.left >= -1 &&
-          mm.right <= viewport.width + 1 &&
-          mm.width <= mm.client + 1 &&
-          mm.items.every((x) => x >= 44),
-        JSON.stringify(mm),
-      );
-      await page.screenshot({ path: path.join(output, viewport.width + "-companion-menu.png") });
-      await page.keyboard.press("Escape");
-      await menu.waitFor({ state: "hidden" });
-      await button(page, "Proponer plan").click();
-      const form = page.getByRole("dialog");
-      await form.waitFor();
-      await form.evaluate((el) =>
-        Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
-      );
-      const geometry = await form.evaluate((el) => {
-        const box = el.getBoundingClientRect(),
-          title = el.querySelector(".ne-dialog-title").getBoundingClientRect(),
-          close = el.querySelector(".ne-dialog-close").getBoundingClientRect();
-        return {
-          left: box.left,
-          right: box.right,
+    try {
+      for (const viewport of [
+        { width: 390, height: 844, dpr: 3, text: 100 },
+        { width: 1366, height: 900, dpr: 1, text: 100 },
+        { width: 280, height: 640, dpr: 4, text: 200 },
+      ]) {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: viewport.width,
+          height: viewport.height,
+          deviceScaleFactor: viewport.dpr,
+          mobile: false,
+        });
+        await page.goto(app + "/calendario");
+        await page.locator(".calendar-board").waitFor();
+        const applyMetrics = async () => {
+          await cdp.send("Emulation.setDeviceMetricsOverride", {
+            width: viewport.width,
+            height: viewport.height,
+            deviceScaleFactor: viewport.dpr,
+            mobile: false,
+          });
+          await page.waitForFunction((d) => devicePixelRatio === d, viewport.dpr);
+        };
+        await applyMetrics();
+        if (viewport.text === 200)
+          await page.addStyleTag({ content: "html {font-size:200%!important}" });
+        const trigger = page.getByRole("button", { name: "Mi perfil" });
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        const menu = page.getByRole("menu");
+        await menu.waitFor();
+        const mm = await menu.evaluate((el) => ({
+          left: el.getBoundingClientRect().left,
+          right: el.getBoundingClientRect().right,
           width: el.scrollWidth,
           client: el.clientWidth,
-          title: { right: title.right, top: title.top, bottom: title.bottom },
-          close: { left: close.left, right: close.right, width: close.width, height: close.height },
-          dpr: devicePixelRatio,
-        };
-      });
-      assert(
-        geometry.left >= -1 &&
-          geometry.right <= viewport.width + 1 &&
-          geometry.width <= geometry.client + 1,
-        JSON.stringify(geometry),
-      );
-      assert(
-        geometry.title.right <= geometry.close.left + 1 &&
-          geometry.close.width === 44 &&
-          geometry.close.height === 44,
-        JSON.stringify(geometry),
-      );
-      assert.equal(geometry.dpr, viewport.dpr);
-      await page.getByLabel("Título").fill("Cita de laboratorio");
-      await page.getByLabel("Detalles").fill("Contenido sintético no guardado.");
-      await page.getByLabel("Título").evaluate((e) => e.scrollIntoView({ block: "center" }));
-      await page.screenshot({
-        path: path.join(output, viewport.width + "-companion-plan-form.png"),
-      });
-      await page.keyboard.press("Escape");
-      await form.waitFor({ state: "hidden" });
-      await cdp.send("Emulation.clearDeviceMetricsOverride");
+          items: [...el.querySelectorAll("[role=menuitem]")].map(
+            (x) => x.getBoundingClientRect().height,
+          ),
+        }));
+        assert(
+          mm.left >= -1 &&
+            mm.right <= viewport.width + 1 &&
+            mm.width <= mm.client + 1 &&
+            mm.items.every((x) => x >= 44),
+          JSON.stringify(mm),
+        );
+        await page.screenshot({ path: path.join(output, viewport.width + "-companion-menu.png") });
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        await applyMetrics(); // Playwright screenshot restores context DPR; re-establish actual device.
+        await button(page, "Proponer plan").click();
+        const form = page.getByRole("dialog");
+        await form.waitFor();
+        await form.evaluate((el) =>
+          Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+        );
+        const geometry = await form.evaluate((el) => {
+          const box = el.getBoundingClientRect(),
+            title = el.querySelector(".ne-dialog-title").getBoundingClientRect(),
+            close = el.querySelector(".ne-dialog-close").getBoundingClientRect();
+          return {
+            left: box.left,
+            right: box.right,
+            width: el.scrollWidth,
+            client: el.clientWidth,
+            title: { right: title.right, top: title.top, bottom: title.bottom },
+            close: {
+              left: close.left,
+              right: close.right,
+              width: close.width,
+              height: close.height,
+            },
+            dpr: devicePixelRatio,
+          };
+        });
+        assert(
+          geometry.left >= -1 &&
+            geometry.right <= viewport.width + 1 &&
+            geometry.width <= geometry.client + 1,
+          JSON.stringify(geometry),
+        );
+        assert(
+          geometry.title.right <= geometry.close.left + 1 &&
+            geometry.close.width === 44 &&
+            geometry.close.height === 44,
+          JSON.stringify(geometry),
+        );
+        assert.equal(geometry.dpr, viewport.dpr);
+        await page.getByLabel("Título").fill("Cita de laboratorio");
+        await page.getByLabel("Detalles").fill("Contenido sintético no guardado.");
+        await page.getByLabel("Título").evaluate((e) => e.scrollIntoView({ block: "center" }));
+        assert.equal(await page.evaluate(() => devicePixelRatio), viewport.dpr);
+        await page.screenshot({
+          path: path.join(output, viewport.width + "-companion-plan-form.png"),
+        });
+        await page.keyboard.press("Escape");
+        await form.waitFor({ state: "hidden" });
+        await cdp.send("Emulation.clearDeviceMetricsOverride");
+      }
+    } finally {
+      await page.keyboard.press("Escape").catch(() => {});
+      await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await settings(page);
     }
-    await page.setViewportSize({ width: 1366, height: 900 });
-    await settings(page);
   });
   await test("Account B shares only legacy mode, not account A visual; logout clears runtime", async () => {
     await page.getByRole("button", { name: "Cerrar sesión" }).click();

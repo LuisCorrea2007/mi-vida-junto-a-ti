@@ -620,7 +620,7 @@ html[data-ne-visual][data-glass-preference="solid"] :is(.glass-header,.area-nav,
    while layout changes are deliberately scoped to known product components. */
 html[data-ne-visual="1"] {
   --ne-inset: color-mix(in srgb,var(--ne-visual-panel) 73%,var(--ne-visual-secondary));
-  --ne-divider: color-mix(in srgb,var(--ne-visual-accent) 24%,#b5beca);
+  --ne-divider: color-mix(in srgb,var(--ne-visual-accent) 14%,#d4dae2);
   --ne-control-border: color-mix(in srgb,var(--ne-visual-accent) 65%,#586378);
   --ne-control-radii: var(--prisma-control-radius);
   --ne-control-shadow: inset 0 1px 2px #25304a12,0 1px 0 #fff;
@@ -659,7 +659,13 @@ html[data-ne-visual] .prisma-app .home-data-row {
 @media(max-width:767px) {
   html[data-ne-visual] .prisma-app .prisma-shortcuts {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
-@media(max-width:480px) {
+@media(max-width:639px) {
+  /* At regular 390px fit two launchpad rows per band; rem-aware minimum
+     falls back to one column when text scale or available width requires. */
+  html[data-ne-visual] .prisma-app .prisma-shortcuts {grid-template-columns:repeat(auto-fit,minmax(min(100%,max(9.6rem,calc((100% - 1px)/2))),1fr));}
+  html[data-ne-visual] .prisma-app .prisma-shortcuts .glass-shortcut {padding:10px 9px;gap:7px;}
+}
+@media(max-width:359px) {
   html[data-ne-visual] .prisma-app .prisma-shortcuts {grid-template-columns:minmax(0,1fr);}
 }
 
@@ -678,6 +684,7 @@ html[data-ne-visual] .prisma-app .companion-field-row { margin:0!important; min-
 html[data-ne-visual] .prisma-app .companion-field-row + .companion-field-row {border-top:1px solid var(--ne-divider);}
 html[data-ne-visual] .prisma-app .companion-field-row > label {font-size:.82rem; font-weight:700; letter-spacing:.005em;}
 html[data-ne-visual] .prisma-app .companion-field-row input {max-width:100%; min-width:0;}
+html[data-ne-visual] .prisma-app .companion-fields input.ne-field:not([aria-invalid="true"]) {border-color:var(--ne-control-border);}
 html[data-ne-visual] .prisma-app .companion-preferences > label:not(:first-of-type) {border-top:1px solid var(--ne-divider); padding-block-start:8px;}
 html[data-ne-visual] .prisma-app .companion-preferences label {min-height:44px; overflow-wrap:anywhere;}
 html[data-ne-visual] .prisma-app .visual-controls .appearance-option {background:var(--ne-visual-panel);}
@@ -762,14 +769,20 @@ html[data-ne-visual] .prisma-app .chat-thread {
   border:1px solid var(--ne-divider); box-shadow:var(--ne-control-shadow);
 }
 html[data-ne-visual] .prisma-app .chat-bubble {
-  border:1px solid var(--ne-divider);box-shadow:0 2px 5px #25304a12; min-width:0;
+  border:1px solid var(--ne-divider);box-shadow:0 2px 5px #25304a0c; min-width:0;
   border-radius:var(--ne-control-radii);
 }
-html[data-ne-visual] .prisma-app .chat-bubble-mine {background:var(--ne-visual-secondary);color:var(--foreground);border-bottom-right-radius:5px;}
+html[data-ne-visual] .prisma-app .chat-bubble-mine {background:var(--ne-visual-tint);color:var(--foreground);border-bottom-right-radius:5px;}
 html[data-ne-visual] .prisma-app .chat-bubble-other {background:var(--ne-visual-panel);border-bottom-left-radius:5px;}
 html[data-ne-visual] .prisma-app .chat-message-meta {color:var(--muted-foreground);opacity:1;}
 html[data-ne-visual] .prisma-app .chat-date-divider {font-weight:650;color:var(--muted-foreground);}
 html[data-ne-visual] .prisma-app .chat-composer {background:var(--ne-visual-panel);border:1px solid var(--ne-divider);border-radius:var(--prisma-radius);box-shadow:var(--prisma-shadow);}
+html[data-ne-visual] .prisma-app .chat-composer textarea.ne-field:not([aria-invalid="true"]) {
+  background:var(--ne-inset);border-color:var(--ne-control-border);border-radius:var(--ne-control-radii);
+}
+html[data-ne-visual] .prisma-app .chat-composer textarea.ne-field:not([aria-invalid="true"]):focus-visible {
+  outline:2px solid var(--primary);outline-offset:2px;
+}
 html[data-ne-visual] .prisma-app :is(.chat-search,.reaction-tray) {background:var(--ne-inset);border:1px solid var(--ne-divider);border-radius:var(--ne-control-radii);}
 html[data-ne-visual] .prisma-app .reaction-choice:focus-visible {outline:2px solid var(--primary);outline-offset:2px;}
 
