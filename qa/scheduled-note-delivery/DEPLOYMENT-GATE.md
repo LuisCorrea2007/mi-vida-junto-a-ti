@@ -79,3 +79,20 @@ SELECT/DELETE and invitation RPCs intact.
    may change hashes; stop and reconcile, do not infer deletion or
    overwrite rows. Publish approved frontend promptly.
 5. No production real-note creation, send, edit or delete tests.
+
+### Isolated verification result
+
+PG15.19 (local private Unix socket, synthetic auth/users, no network to
+production), exact source bca8ce3f: `run-deploy-preflight-lab.sh` exited
+0. With legacy direct UPDATE on both browser roles and additional
+authenticated per-column UPDATE, six expected checks red, original
+feature guard rejects before creating schema. Disabled capacity
+trigger separately rejects ACL repair before changing privileges.
+After restoration, exact ACL repair succeeds: 29/29 preflight checks,
+preserved membership and all five historical count/fingerprint values.
+Authenticated create, issue invite, join, SELECT and own DELETE unlink
+work in rollback; direct UPDATE raises insufficient_privilege.
+Exact scheduled migration then passes 5/5 postflight checks with
+unchanged aggregate values and no raw synthetic canary returned.
+Cluster stopped and temp fixture removed. This verifies source and
+synthetic PostgreSQL behavior, does not authorize applying production.
