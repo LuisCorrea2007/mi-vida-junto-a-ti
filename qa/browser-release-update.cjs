@@ -19,7 +19,7 @@ fs.mkdirSync(out, { recursive: true });
     headless: true,
     args: ["--mute-audio", "--disable-background-networking"],
   });
-  const test = async (name, scenario) => {
+  const test = async (name, scenario, initiallyOffline = false) => {
     const ctx = await browser.newContext({
       viewport: { width: 320, height: 640 },
       serviceWorkers: "block",
@@ -49,11 +49,17 @@ fs.mkdirSync(out, { recursive: true });
         blocked.push(u.origin + u.pathname);
         return route.abort();
       });
-      await ctx.addInitScript(() => {
+      await ctx.addInitScript((offline) => {
         window.__qaReleaseRequests = [];
-        // SSR/assets still load from loopback; emulate the hydrated tab's
-        // connection state before any natural focus/pageshow event.
-        window.__qaOnline = false;
+        // Keep the tab hidden until the explicit focus/online event. Preserve
+        // coherent connection state: focused checks start online; reconnect
+        // scenario alone starts offline and emits online when that changes.
+        window.__qaOnline = !offline;
+        window.__qaVisible = false;
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => (window.__qaVisible ? "visible" : "hidden"),
+        });
         Object.defineProperty(navigator, "onLine", {
           configurable: true,
           get: () => window.__qaOnline,
@@ -69,11 +75,29 @@ fs.mkdirSync(out, { recursive: true });
             });
           return fetch(url, options);
         };
-      });
+      }, initiallyOffline);
       const page = await ctx.newPage();
+      let navigations = 0;
+      page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame()) navigations++;
+      });
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(app + "/auth");
       await page.locator("#li-email").waitFor();
+      // SSR renders the email before React effects exist. Wait for enabled
+      // tabs and exercise the actual React interaction before testing events.
+      if (initiallyOffline)
+        await page.getByRole("status").filter({ hasText: "Sin conexión. Puedes ver" }).waitFor();
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll('[role="tab"]')).some(
+          (el) => el.textContent?.trim() === "Entrar" && !el.disabled,
+        ),
+      );
+      await page.getByRole("tab", { name: "Crear cuenta" }).click();
+      await page.locator("#su-email").waitFor();
+      await page.getByRole("tab", { name: "Entrar", exact: true }).click();
+      await page.locator("#li-email").waitFor();
+      assert.equal(fetched, 0);
       release = await page.locator('meta[name="ne-app-release"]').getAttribute("content");
       assert.match(release, /^[a-f0-9]{64}$/);
       const publicHtml = await ctx.request.get(app + "/");
@@ -82,10 +106,18 @@ fs.mkdirSync(out, { recursive: true });
       assert.ok(
         (await publicHtml.text()).includes(`<meta name="ne-app-release" content="${release}"`),
       );
+      const beforeNavigation = navigations;
       await scenario({ page, setMode: (m) => (mode = m), getFetched: () => fetched });
-      results.push({ name, success: true, release, fetched });
+      assert.equal(navigations, beforeNavigation, "unexpected automatic navigation/reload");
+      results.push({
+        name,
+        success: true,
+        release,
+        fetched,
+        automaticNavigations: navigations - beforeNavigation,
+      });
     } catch (e) {
-      results.push({ name, success: false, error: e.message });
+      results.push({ name, success: false, error: e.message, fetched });
     } finally {
       await ctx.close();
     }
@@ -93,7 +125,7 @@ fs.mkdirSync(out, { recursive: true });
   try {
     await test("actual same build silent; focus bursts bounded", async ({ page, getFetched }) => {
       await page.evaluate(() => {
-        window.__qaOnline = true;
+        window.__qaVisible = true;
         window.dispatchEvent(new Event("focus"));
       });
       await page.waitForFunction(() => window.__qaReleaseRequests.length === 1);
@@ -112,7 +144,7 @@ fs.mkdirSync(out, { recursive: true });
       await page.locator("#li-email").fill("synthetic-unsaved@example.invalid");
       setMode("different");
       await page.evaluate(() => {
-        window.__qaOnline = true;
+        window.__qaVisible = true;
         window.dispatchEvent(new Event("focus"));
       });
       await page.getByRole("button", { name: "Actualizar aplicación" }).waitFor();
@@ -138,36 +170,39 @@ fs.mkdirSync(out, { recursive: true });
       );
       assert.equal(await page.getByText("Nueva versión disponible.", { exact: false }).count(), 0);
     });
-    await test("synthetic offline to online without focus event detects update; unsaved input remains", async ({
-      page,
-      setMode,
-      getFetched,
-    }) => {
-      setMode("different");
-      await page.locator("#li-email").fill("reconnect-unsaved@example.invalid");
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await page.waitForTimeout(300);
-      assert.equal(getFetched(), 0);
-      await page.evaluate(() => {
-        window.__qaOnline = true;
-        window.dispatchEvent(new Event("online"));
-      });
-      await page.getByRole("button", { name: "Actualizar aplicación" }).waitFor();
-      assert.equal(getFetched(), 1);
-      assert.equal(
-        await page.locator("#li-email").inputValue(),
-        "reconnect-unsaved@example.invalid",
-      );
-      await page.getByRole("button", { name: "Más tarde" }).click();
-      assert.equal(
-        await page.locator("#li-email").inputValue(),
-        "reconnect-unsaved@example.invalid",
-      );
-    });
+    await test(
+      "synthetic offline to online without focus event detects update; unsaved input remains",
+      async ({ page, setMode, getFetched }) => {
+        setMode("different");
+        await page.locator("#li-email").fill("reconnect-unsaved@example.invalid");
+        await page.evaluate(() => {
+          window.__qaVisible = true;
+          window.dispatchEvent(new Event("focus"));
+        });
+        await page.waitForTimeout(300);
+        assert.equal(getFetched(), 0);
+        await page.evaluate(() => {
+          window.__qaOnline = true;
+          window.dispatchEvent(new Event("online"));
+        });
+        await page.getByRole("button", { name: "Actualizar aplicación" }).waitFor();
+        assert.equal(getFetched(), 1);
+        assert.equal(
+          await page.locator("#li-email").inputValue(),
+          "reconnect-unsaved@example.invalid",
+        );
+        await page.getByRole("button", { name: "Más tarde" }).click();
+        assert.equal(
+          await page.locator("#li-email").inputValue(),
+          "reconnect-unsaved@example.invalid",
+        );
+      },
+      true,
+    );
     await test("malformed marker fails silently", async ({ page, setMode }) => {
       setMode("bad");
       await page.evaluate(() => {
-        window.__qaOnline = true;
+        window.__qaVisible = true;
         window.dispatchEvent(new Event("focus"));
       });
       await page.waitForFunction(() => window.__qaReleaseRequests.length === 1);
