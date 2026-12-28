@@ -6,6 +6,7 @@ SET LOCAL lock_timeout='4s';
 SET LOCAL statement_timeout='20s';
 LOCK TABLE public.couple_members IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
+DECLARE shape_ok boolean;
 BEGIN
  IF to_regnamespace('ne_note_private') IS NOT NULL OR EXISTS (
    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -68,16 +69,82 @@ BEGIN
    WHERE has_table_privilege(r.role_name,'public.couple_members','UPDATE')
       OR has_any_column_privilege(r.role_name,'public.couple_members','UPDATE'))
  THEN RAISE EXCEPTION 'membership update ACL repair unexpected shape or no drift';END IF;
+ WITH target AS (
+ SELECT oid,relowner,relacl FROM pg_class WHERE oid='public.couple_members'::regclass
+), browser AS (
+ SELECT oid,rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname IN ('anon','authenticated')
+), grants AS (
+ SELECT 0::smallint AS column_no,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+ FROM target t CROSS JOIN LATERAL aclexplode(coalesce(t.relacl,acldefault('r',t.relowner))) a
+ UNION ALL
+ SELECT col.attnum,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+ FROM target t JOIN pg_attribute col ON col.attrelid=t.oid
+ CROSS JOIN LATERAL aclexplode(col.attacl) a WHERE col.attnum>0 AND NOT col.attisdropped
+), checks AS (
+ SELECT 'browser_roles_not_privileged' AS item,
+ (SELECT count(*)=2 FROM browser WHERE NOT rolsuper AND NOT rolbypassrls) AS ok
+ UNION ALL SELECT 'public_no_update_table_or_column',
+ NOT EXISTS(SELECT 1 FROM grants WHERE grantee=0 AND privilege_type='UPDATE')
+ UNION ALL SELECT 'direct_anon_update_table',
+ EXISTS(SELECT 1 FROM grants g JOIN browser b ON b.oid=g.grantee WHERE b.rolname='anon' AND g.column_no=0 AND g.privilege_type='UPDATE')
+ UNION ALL SELECT 'direct_authenticated_update_table',
+ EXISTS(SELECT 1 FROM grants g JOIN browser b ON b.oid=g.grantee WHERE b.rolname='authenticated' AND g.column_no=0 AND g.privilege_type='UPDATE')
+ UNION ALL SELECT 'direct_update_owner_grantor_no_grant_option',
+ NOT EXISTS(SELECT 1 FROM grants g CROSS JOIN target t
+ WHERE g.grantee IN(SELECT oid FROM browser) AND g.privilege_type='UPDATE'
+ AND (g.grantor<>t.relowner OR g.is_grantable))
+ UNION ALL SELECT 'no_browser_delegated_update',
+ NOT EXISTS(SELECT 1 FROM grants WHERE privilege_type='UPDATE' AND grantor IN(SELECT oid FROM browser))
+ UNION ALL SELECT 'no_browser_owner_or_cross_role_membership',
+ NOT EXISTS(SELECT 1 FROM browser b CROSS JOIN target t WHERE pg_has_role(b.oid,t.relowner,'MEMBER'))
+ AND NOT EXISTS(SELECT 1 FROM browser a CROSS JOIN browser b WHERE a.oid<>b.oid AND pg_has_role(a.oid,b.oid,'MEMBER'))
+ UNION ALL SELECT 'no_inherited_update_role_path',
+ NOT EXISTS(SELECT 1 FROM grants g CROSS JOIN browser b WHERE g.privilege_type='UPDATE'
+ AND g.grantee NOT IN(SELECT oid FROM browser)
+ AND CASE WHEN g.grantee=0 THEN false ELSE pg_has_role(b.oid,g.grantee,'MEMBER') END)
+)
+ SELECT count(*)=8 AND bool_and(ok IS TRUE) INTO shape_ok FROM checks;
+ IF NOT coalesce(shape_ok,false) THEN RAISE EXCEPTION 'unexpected UPDATE ACL provenance or inherited role path';END IF;
 END $guard$;
--- Remove only UPDATE table + per-column grants; no other privilege affected.
-REVOKE UPDATE ON TABLE public.couple_members FROM PUBLIC,anon,authenticated;
+-- Remove only explicit browser UPDATE. PUBLIC is proven absent, not revoked.
 DO $revoke$
-DECLARE columns_sql text;
+DECLARE columns_sql text; acl_value text; before_acl text;
 BEGIN
+ WITH target AS (
+ SELECT oid,relowner,relacl FROM pg_class WHERE oid='public.couple_members'::regclass
+), browser AS (
+ SELECT oid,rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname IN ('anon','authenticated')
+), grants AS (
+ SELECT 0::smallint AS column_no,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+ FROM target t CROSS JOIN LATERAL aclexplode(coalesce(t.relacl,acldefault('r',t.relowner))) a
+ UNION ALL
+ SELECT col.attnum,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+ FROM target t JOIN pg_attribute col ON col.attrelid=t.oid
+ CROSS JOIN LATERAL aclexplode(col.attacl) a WHERE col.attnum>0 AND NOT col.attisdropped
+)
+SELECT md5(coalesce(string_agg(format('%s:%s:%s:%s:%s',column_no,grantor,grantee,privilege_type,is_grantable),'|' ORDER BY column_no,grantor,grantee,privilege_type,is_grantable),'')) INTO acl_value
+FROM grants WHERE NOT(privilege_type='UPDATE' AND grantee IN(SELECT oid FROM browser));
+ before_acl:=acl_value;
+ REVOKE UPDATE ON TABLE public.couple_members FROM anon,authenticated;
  SELECT string_agg(format('%I',attname),',' ORDER BY attnum) INTO columns_sql
  FROM pg_attribute WHERE attrelid='public.couple_members'::regclass AND attnum>0 AND NOT attisdropped;
  IF columns_sql IS NULL THEN RAISE EXCEPTION 'membership columns absent';END IF;
- EXECUTE format('REVOKE UPDATE (%s) ON TABLE public.couple_members FROM PUBLIC,anon,authenticated',columns_sql);
+ EXECUTE format('REVOKE UPDATE (%s) ON TABLE public.couple_members FROM anon,authenticated',columns_sql);
+ WITH target AS (
+ SELECT oid,relowner,relacl FROM pg_class WHERE oid='public.couple_members'::regclass
+), browser AS (
+ SELECT oid,rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname IN ('anon','authenticated')
+), grants AS (
+ SELECT 0::smallint AS column_no,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+ FROM target t CROSS JOIN LATERAL aclexplode(coalesce(t.relacl,acldefault('r',t.relowner))) a
+ UNION ALL
+ SELECT col.attnum,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+ FROM target t JOIN pg_attribute col ON col.attrelid=t.oid
+ CROSS JOIN LATERAL aclexplode(col.attacl) a WHERE col.attnum>0 AND NOT col.attisdropped
+)
+SELECT md5(coalesce(string_agg(format('%s:%s:%s:%s:%s',column_no,grantor,grantee,privilege_type,is_grantable),'|' ORDER BY column_no,grantor,grantee,privilege_type,is_grantable),'')) INTO acl_value
+FROM grants WHERE NOT(privilege_type='UPDATE' AND grantee IN(SELECT oid FROM browser));
+ IF acl_value IS DISTINCT FROM before_acl THEN RAISE EXCEPTION 'unrelated membership ACL changed';END IF;
 END $revoke$;
 DO $verify$
 BEGIN

@@ -36,6 +36,42 @@ echo 'RED exact migration rejects browser UPDATE drift; diagnostic preflight ide
 member_fingerprint(){ p -Atqc "SELECT md5(coalesce(string_agg(md5(to_jsonb(m)::text),'' ORDER BY id),'')) FROM public.couple_members m"; }
 before_members=$(member_fingerprint)
 repair="$suite/candidate-membership-update-acl.sql"
+shape="$suite/deploy-acl-shape-readonly.sql"
+p -c "CREATE ROLE qa_unrelated; CREATE ROLE qa_inherited; GRANT SELECT,UPDATE ON public.couple_members TO qa_unrelated; GRANT UPDATE(created_at) ON public.couple_members TO qa_unrelated;" >/dev/null
+acl_unchanged(){ p -Atqc "SELECT md5(coalesce(string_agg(v,'|' ORDER BY v),'')) FROM (SELECT format('%s:%s',oid,relacl) v FROM pg_class WHERE oid='public.couple_members'::regclass UNION ALL SELECT format('%s:%s',attnum,attacl) FROM pg_attribute WHERE attrelid='public.couple_members'::regclass AND attnum>0 AND NOT attisdropped) q"; }
+expect_acl_refusal(){
+ local before
+ before=$(acl_unchanged)
+ if p -f "$repair" >"$d/acl-drift.log" 2>&1;then echo 'FAIL unsafe ACL provenance accepted';exit 1;fi
+ grep -q 'unexpected UPDATE ACL provenance or inherited role path' "$d/acl-drift.log"
+ test "$(acl_unchanged)" = "$before"
+ test "$(member_fingerprint)" = "$before_members"
+}
+# PUBLIC UPDATE would affect unrelated roles; never revoke it as side effect.
+p -c 'GRANT UPDATE ON public.couple_members TO PUBLIC; CREATE ROLE qa_public_only;' >/dev/null
+p -Atf "$shape" >"$d/public.tsv"
+grep -q '^public_no_update_table_or_column|f$' "$d/public.tsv"
+expect_acl_refusal
+test "$(p -Atqc "SELECT has_table_privilege('qa_public_only','public.couple_members','UPDATE')")" = t
+p -c 'REVOKE UPDATE ON public.couple_members FROM PUBLIC; GRANT UPDATE(user_id) ON public.couple_members TO PUBLIC;' >/dev/null
+p -Atf "$shape" >"$d/public-column.tsv"
+grep -q '^public_no_update_table_or_column|f$' "$d/public-column.tsv"
+expect_acl_refusal
+test "$(p -Atqc "SELECT has_column_privilege('qa_public_only','public.couple_members','user_id','UPDATE')")" = t
+p -c 'REVOKE UPDATE(user_id) ON public.couple_members FROM PUBLIC; GRANT UPDATE ON public.couple_members TO qa_inherited; GRANT qa_inherited TO authenticated;' >/dev/null
+p -Atf "$shape" >"$d/inherited.tsv"
+grep -q '^no_inherited_update_role_path|f$' "$d/inherited.tsv"
+expect_acl_refusal
+test "$(p -Atqc "SELECT has_table_privilege('qa_inherited','public.couple_members','UPDATE')")" = t
+p -c 'REVOKE qa_inherited FROM authenticated; GRANT UPDATE ON public.couple_members TO authenticated WITH GRANT OPTION; SET ROLE authenticated; GRANT UPDATE ON public.couple_members TO qa_public_only; RESET ROLE;' >/dev/null
+p -Atf "$shape" >"$d/delegated.tsv"
+grep -q '^direct_update_owner_grantor_no_grant_option|f$' "$d/delegated.tsv"
+grep -q '^no_browser_delegated_update|f$' "$d/delegated.tsv"
+expect_acl_refusal
+p -c 'SET ROLE authenticated; REVOKE UPDATE ON public.couple_members FROM qa_public_only; RESET ROLE; REVOKE GRANT OPTION FOR UPDATE ON public.couple_members FROM authenticated;' >/dev/null
+p -Atf "$shape" >"$d/shape-green.tsv"
+test "$(grep -c '|t$' "$d/shape-green.tsv")" = 8
+echo 'PASS 8/8 direct ACL shape; PUBLIC table/column, inherited and delegated UPDATE drift refuse atomically'
 p -c 'ALTER TABLE public.couple_members DISABLE TRIGGER couple_members_capacity;' >/dev/null
 if p -f "$repair" >"$d/drift.log" 2>&1;then echo 'FAIL ACL candidate ignores unrelated metadata drift';exit 1;fi
 grep -q 'unexpected membership generation' "$d/drift.log"
@@ -43,6 +79,7 @@ test "$(p -Atqc "SELECT has_table_privilege('authenticated','public.couple_membe
 p -c 'ALTER TABLE public.couple_members ENABLE TRIGGER couple_members_capacity;' >/dev/null
 p -f "$repair" >/dev/null
 test "$(member_fingerprint)" = "$before_members"
+test "$(p -Atqc "SELECT has_table_privilege('qa_unrelated','public.couple_members','SELECT') AND has_table_privilege('qa_unrelated','public.couple_members','UPDATE') AND has_column_privilege('qa_unrelated','public.couple_members','created_at','UPDATE') AND has_table_privilege('qa_inherited','public.couple_members','UPDATE')")" = t
 p -Atf "$suite/deploy-preflight-readonly.sql" >"$d/pre-green.tsv"
 test "$(grep -c '^guard|.*|t||$' "$d/pre-green.tsv")" = 29
 grep '^table|' "$d/pre-red.tsv" >"$d/before.tsv"

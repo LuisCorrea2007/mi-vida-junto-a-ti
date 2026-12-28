@@ -40,8 +40,8 @@ SELECT/DELETE and invitation RPCs intact.
   private scheduled-notes table itself.
 - `candidate-membership-update-acl.sql`: **not installed and not
   approved for production**, separate minimal transaction that revokes
-  only table/column UPDATE from browser/Public if drift is present.
-  Pins all other original guard conditions, two exact existing member
+  only explicit table/column UPDATE from anon/authenticated if drift is present. PUBLIC UPDATE must be absent; never revoke PUBLIC.
+  Pins all other original guard conditions and eight direct ACL provenance checks, two exact existing member
   policies with RLS, capacity/source body, expected retained privileges,
   no browser bypass role; fail closed if any unknown drift. Reasserts
   exact original feature guards under transaction after repair. No
@@ -56,7 +56,7 @@ SELECT/DELETE and invitation RPCs intact.
    column grant, exact feature RED, unrelated guard drift refusal,
    then ACL-only repair + exact 29/29, create/invite/join/read/unlink
    compatibility in rolled-back fixture, feature migration + postflight
-   5/5 and unchanged all five feature fingerprints plus synthetic
+   5/5, PUBLIC table/column and inherited/grant-option/delegated UPDATE refusal, and unchanged all five feature fingerprints plus synthetic
    membership fingerprint. This is a separate PG resource slot;
    do not run against production to debug.
 2. Fresh authorized deploy preflight for actual Lovable project,
@@ -68,8 +68,12 @@ SELECT/DELETE and invitation RPCs intact.
    member_column:authenticated:UPDATE. If only one role still has
    UPDATE, diagnose that narrower mismatch; never assume the exact
    old snapshot remains current. Other false/missing checks block.
-3. If UPDATE drift confirmed, review and authorize separately the
-   tested ACL-only transaction; do not weaken original feature guard.
+3. If UPDATE drift confirmed, run exact separate
+   `deploy-acl-shape-readonly.sql` (8 booleans, metadata only) to prove
+   explicit owner-granted browser UPDATE, PUBLIC absence, no grant
+   options/delegated grants, no membership inheritance to an UPDATE
+   grantee or owner/cross-browser role. All 8/8 must be true. Review
+   and authorize separately the tested ACL-only transaction; do not weaken original feature guard.
    Recheck preflight 29/29 and all five fingerprints after repair.
    If repair returns uncertain result, inspect metadata only; no
    repeat blindly. If no UPDATE drift, skip repair altogether.
@@ -96,3 +100,33 @@ Exact scheduled migration then passes 5/5 postflight checks with
 unchanged aggregate values and no raw synthetic canary returned.
 Cluster stopped and temp fixture removed. This verifies source and
 synthetic PostgreSQL behavior, does not authorize applying production.
+
+### Independent P2 hardening and repeat laboratory proof
+
+The first candidate could revoke PUBLIC UPDATE, affecting an unrelated
+role with only that effective grant. Superseded; do not execute its
+old SHA. The exact new repair 1bbc007b2bb839657babc157b6cae34fb800981912e8e26d7f7b39cdcceef36f
+requires all eight ACL provenance checks again under the existing
+membership lock. Only explicit anon/authenticated UPDATE is revoked;
+all unrelated effective grant paths are rejected and unrelated explicit
+ACL identity (column, grantor, grantee, privilege and grant option) is
+fingerprinted internally before/after. PUBLIC is neither targeted nor
+altered. Trusted admin concurrency is not inferred safe; serialize
+deployment and stop if unexpected drift. The former role permissions
+and unrelated roles remain intact; the unchanged feature SQL still
+performs exact preconditions.
+
+The new read-only ACL provenance SELECT SHA-256
+1ca820f4f0b7ffb2a31b50492aaee77bd04bf1ea2799d9aec54b870147dc3590
+returns only eight booleans. No row, role names beyond known role labels,
+actual ACL records or internal fingerprints are returned. The existing
+pre/post SELECT and feature SQL digests remain unchanged.
+
+Repeated isolated PG15.19 runner EXIT0: PUBLIC table UPDATE available
+to unrelated qa_public_only and PUBLIC column UPDATE are refused with
+unchanged permissions/fingerprints; inherited-role UPDATE, grant
+option/delegated UPDATE, and unrelated capacity drift are independently
+refused atomically. Exact direct provenance 8/8, ACL-only repair,
+retained unrelated role grants and member fingerprint, original 29/29,
+create/issue/join/SELECT/DELETE unlink rollback, final 5/5 and five
+historical fingerprint pairs unchanged. No production modification.
