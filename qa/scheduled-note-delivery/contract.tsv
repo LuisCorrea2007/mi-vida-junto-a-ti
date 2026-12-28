@@ -31,3 +31,5 @@ D29	Browser	global search, panel, timeline, stats, album/PDF, legacy detail	no s
 D30	Browser	backup export	owner-only safe export or explicit excluded UI; no received payload
 D31	Browser	no notification/upload/legacy DML	interceptor asserts zero such calls; no persisted private data
 D32	Browser	280 width DPR4 text200 landscape, keyboard/touch/reduced motion	no overflow/truncated action; visible timezone/confirmation and error; focus valid
+D33	PG	recipient detail/list waits on row lock; concurrent unlink commits before lock release	recheck exact generation against fresh serialization snapshot, null/empty result; deterministic proof via pg_blocking_pids
+D34	PG	member id default or approved join/create function/trigger changed	migration metadata guard rejects and leaves private schema absent

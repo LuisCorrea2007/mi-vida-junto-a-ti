@@ -53,3 +53,30 @@ test "$(p -Atqc "SET ROLE authenticated; SET request.jwt.claim.sub='$recipient';
 p -c "INSERT INTO couple_members(id,couple_id,user_id,created_at) VALUES('$member_b','$space','$recipient','$member_b_created')" >/dev/null
 test "$(fingerprint)" = "$before"
 echo 'PASS concurrent revocation blocks publication; original legacy fixture restored exactly'
+# D33: A holds existing due note row, B received detail/list passes initial
+# authorization and waits on row. C revokes membership and commits while
+# A is still sleeping. In-flight response must then freshly deny at serialization.
+for mode in detail list; do
+ app_a="delivery_read_${mode}_a"
+ app_b="delivery_read_${mode}_b"
+ p -Atqc "SET application_name='$app_a'; BEGIN; SELECT id FROM ne_note_private.scheduled_notes_v1 WHERE id='$raceid' FOR UPDATE; SELECT pg_sleep(4); COMMIT;" >"$d/read-$mode-a.log" & apid=$!
+ barrier "$app_a"
+ if [ "$mode" = detail ]; then
+   read_expr="coalesce(public.scheduled_note_get_v1('$raceid')::text,'NULL')"
+   expected='NULL'
+ else
+   read_expr="jsonb_array_length(public.scheduled_note_list_v1('received')->'items')"
+   expected='0'
+ fi
+ p -Atqc "SET application_name='$app_b'; SET ROLE authenticated; SET request.jwt.claim.sub='$recipient'; SELECT $read_expr;" >"$d/read-$mode-b.log" 2>&1 & bpid=$!
+ blocked "$app_a" "$app_b"
+ # C really commits before A releases; no membership row lock held by B.
+ p -c "DELETE FROM couple_members WHERE id='$member_b'" >/dev/null
+ test "$(p -Atqc "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='$app_a' AND wait_event='PgSleep') AND NOT EXISTS(SELECT 1 FROM couple_members WHERE id='$member_b')")" = t
+ wait "$apid"
+ wait "$bpid"
+ test "$(cat "$d/read-$mode-b.log")" = "$expected" || { echo "FAIL $mode leaked after revocation while row lock waited"; exit 1; }
+ p -c "INSERT INTO couple_members(id,couple_id,user_id,created_at) VALUES('$member_b','$space','$recipient','$member_b_created')" >/dev/null
+ test "$(fingerprint)" = "$before"
+ echo "PASS read-after-wait $mode: observed B blocked, C unlinked, no payload serialized"
+done

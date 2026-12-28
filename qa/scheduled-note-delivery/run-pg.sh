@@ -32,6 +32,27 @@ if p -f "$migration" >"$d/all.log" 2>&1; then echo "FAIL all-tables publication 
 grep -q 'publication' "$d/all.log"
 test "$(p -Atqc "SELECT to_regnamespace('ne_note_private') IS NULL")" = t
 p -c 'DROP PUBLICATION qa_all' >/dev/null
+# D34 guard must pin the automatic generation of membership IDs.
+p -c 'ALTER TABLE public.couple_members ALTER COLUMN id DROP DEFAULT' >/dev/null
+if p -f "$migration" >"$d/member-default.log" 2>&1; then echo 'FAIL missing member UUID generation accepted';exit 1;fi
+grep -q 'membership generation' "$d/member-default.log"
+test "$(p -Atqc "SELECT to_regnamespace('ne_note_private') IS NULL")" = t
+p -c 'ALTER TABLE public.couple_members ALTER COLUMN id SET DEFAULT gen_random_uuid()' >/dev/null
+p -c 'ALTER TABLE public.couple_members DISABLE TRIGGER couple_members_capacity' >/dev/null
+if p -f "$migration" >"$d/member-capacity.log" 2>&1; then echo 'FAIL disabled capacity trigger accepted';exit 1;fi
+grep -q 'membership generation' "$d/member-capacity.log"
+test "$(p -Atqc "SELECT to_regnamespace('ne_note_private') IS NULL")" = t
+p -c 'ALTER TABLE public.couple_members ENABLE TRIGGER couple_members_capacity' >/dev/null
+# Simulate altered join RPC body in a disposable child database is unnecessary:
+# save original source exact as runnable CREATE OR REPLACE via catalog query,
+# replace with a harmless fixture definition, and restore exact.
+p -Atqc "SELECT pg_get_functiondef('public.join_couple_space(text)'::regprocedure)" > "$d/join-restore.sql"
+p -c "CREATE OR REPLACE FUNCTION public.join_couple_space(invite_code text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS \$\$ BEGIN RETURN NULL; END \$\$;" >/dev/null
+if p -f "$migration" >"$d/member-join.log" 2>&1; then echo 'FAIL changed join definition accepted';exit 1;fi
+grep -q 'membership generation' "$d/member-join.log"
+test "$(p -Atqc "SELECT to_regnamespace('ne_note_private') IS NULL")" = t
+p -f "$d/join-restore.sql" >/dev/null
+echo 'PASS generation guard rejects default, capacity, join-body drift'
 p -f "$migration" >/dev/null
 if p -f "$migration" >"$d/rerun.log" 2>&1; then echo 'FAIL version collision did not refuse';exit 1;fi
 grep -q 'version already exists' "$d/rerun.log"
