@@ -29,6 +29,8 @@ p -c "ALTER ROLE service_role BYPASSRLS; GRANT ALL ON public.notes,public.note_a
 p -f "$root/supabase/migrations/20261228205000_scope_capsule_opening.sql" >/dev/null
 p -f "$root/supabase/migrations/20261228210000_scope_note_child_parent.sql" >/dev/null
 p -f "$root/supabase/migrations/20261228211000_private_scheduled_notes.sql" >/dev/null
+postflight=$(p -Atf "$suite/postflight-read-only.sql"); test "$(printf "%s\n" "$postflight" | grep -c "|t$")" = 5
+echo "PASS exact metadata-only postflight 5/5"
 # PostgREST v16 sets request.jwt.claims JSON. Emulate Supabase auth.uid in this
 # synthetic fixture only, retaining direct-test compatibility. No prod DDL.
 p <<'SQL' >/dev/null
