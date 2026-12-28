@@ -40,6 +40,26 @@ it("release digest is stable, changes with shipped app inputs, ignores private a
     expect(changed).not.toBe(original);
     put("public/icon.png", "D");
     expect(appRelease(root)).not.toBe(changed);
+    // Exact effective build inputs matter, regardless of env insertion order.
+    const config = {
+      VITE_SUPABASE_URL: "https://example.invalid",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "synthetic-public",
+      VITE_SUPABASE_PROJECT_ID: "synthetic",
+    };
+    const configured = appRelease(root, config);
+    expect(configured).toBe(
+      appRelease(root, {
+        VITE_SUPABASE_PROJECT_ID: config.VITE_SUPABASE_PROJECT_ID,
+        VITE_SUPABASE_PUBLISHABLE_KEY: config.VITE_SUPABASE_PUBLISHABLE_KEY,
+        VITE_SUPABASE_URL: config.VITE_SUPABASE_URL,
+      }),
+    );
+    for (const key of Object.keys(config)) {
+      expect(appRelease(root, { ...config, [key]: "changed" })).not.toBe(configured);
+    }
+    expect(
+      appRelease(root, { ...config, PRIVATE_TOKEN: "synthetic-ignored" } as typeof config),
+    ).toBe(configured);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

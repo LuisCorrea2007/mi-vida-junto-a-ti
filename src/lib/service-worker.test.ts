@@ -1,7 +1,13 @@
 import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-function load(pref: unknown = null, contentType = "text/javascript", redirected = false) {
+function load(
+  pref: unknown = null,
+  contentType = "text/javascript",
+  redirected = false,
+  status = 200,
+  vary = "",
+) {
   const events = new Map<string, ((e: any) => void)[]>(),
     stored: string[] = [],
     shown: unknown[] = [],
@@ -57,7 +63,8 @@ function load(pref: unknown = null, contentType = "text/javascript", redirected 
       cacheModes.push(options?.cache);
       modes.push(options);
       const response = new Response("synthetic fixture", {
-        headers: { "content-length": "17", "content-type": contentType },
+        status,
+        headers: { "content-length": "17", "content-type": contentType, vary },
       });
       Object.defineProperty(response, "redirected", { value: redirected });
       return response;
@@ -204,6 +211,33 @@ it("only caches matching public asset MIME, no redirects, signed queries, auth o
     });
     await reply;
     expect(stored.length).toBe(cache ? 1 : 0);
-    if (reply) expect(modes[0]).toMatchObject({ credentials: "omit" });
+    if (reply) expect(modes[0]).toMatchObject({ credentials: "omit", cache: "no-store" });
+  }
+});
+
+it("never seeds cache from partial or credential-varying responses", async () => {
+  for (const [status, vary, shouldCache] of [
+    [206, "", false],
+    [200, "Cookie", false],
+    [200, "Accept-Encoding, AUTHORIZATION", false],
+    [200, "*", false],
+    [200, "Accept-Encoding", true],
+  ] as const) {
+    const { events, stored, modes } = load(null, "text/javascript", false, status, vary);
+    let reply: Promise<unknown> | undefined;
+    events.get("fetch")![0]!({
+      request: {
+        method: "GET",
+        url: "https://example.invalid/assets/main-abcd1234.js",
+        mode: "cors",
+      },
+      respondWith: (p: Promise<unknown>) => {
+        reply = p;
+      },
+    });
+    const response = (await reply) as Response;
+    expect(response.status).toBe(status);
+    expect(stored.length).toBe(shouldCache ? 1 : 0);
+    expect(modes[0]).toMatchObject({ credentials: "omit", cache: "no-store" });
   }
 });

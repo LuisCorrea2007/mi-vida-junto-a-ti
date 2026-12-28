@@ -10,15 +10,19 @@ const PUBLIC_BACKEND = {
   VITE_SUPABASE_PROJECT_ID: "jutbwoquwasjmwcdrivm",
 } as const;
 
+// Use exactly the same allowlisted effective values for the fingerprint and for Vite.
+const effectivePublicBackend = Object.fromEntries(
+  Object.entries(PUBLIC_BACKEND).map(([key, value]) => [key, process.env[key] || value]),
+);
 export default defineConfig({
   define: {
     "import.meta.env.VITE_APP_RELEASE": JSON.stringify(
-      appRelease(fileURLToPath(new URL(".", import.meta.url))),
+      appRelease(fileURLToPath(new URL(".", import.meta.url)), effectivePublicBackend),
     ),
     ...Object.fromEntries(
-      Object.entries(PUBLIC_BACKEND).map(([key, value]) => [
+      Object.entries(effectivePublicBackend).map(([key, value]) => [
         `import.meta.env.${key}`,
-        JSON.stringify(process.env[key] || value),
+        JSON.stringify(value),
       ]),
     ),
   },

@@ -51,6 +51,13 @@ fs.mkdirSync(out, { recursive: true });
       });
       await ctx.addInitScript(() => {
         window.__qaReleaseRequests = [];
+        // SSR/assets still load from loopback; emulate the hydrated tab's
+        // connection state before any natural focus/pageshow event.
+        window.__qaOnline = false;
+        Object.defineProperty(navigator, "onLine", {
+          configurable: true,
+          get: () => window.__qaOnline,
+        });
         const fetch = window.fetch.bind(window);
         window.fetch = (url, options) => {
           if (url === "/")
@@ -85,7 +92,10 @@ fs.mkdirSync(out, { recursive: true });
   };
   try {
     await test("actual same build silent; focus bursts bounded", async ({ page, getFetched }) => {
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.evaluate(() => {
+        window.__qaOnline = true;
+        window.dispatchEvent(new Event("focus"));
+      });
       await page.waitForFunction(() => window.__qaReleaseRequests.length === 1);
       await page.evaluate(() => {
         for (let i = 0; i < 10; i++) window.dispatchEvent(new Event("focus"));
@@ -101,7 +111,10 @@ fs.mkdirSync(out, { recursive: true });
     }) => {
       await page.locator("#li-email").fill("synthetic-unsaved@example.invalid");
       setMode("different");
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.evaluate(() => {
+        window.__qaOnline = true;
+        window.dispatchEvent(new Event("focus"));
+      });
       await page.getByRole("button", { name: "Actualizar aplicación" }).waitFor();
       const calls = await page.evaluate(() => window.__qaReleaseRequests);
       assert.deepEqual(calls, [
@@ -125,9 +138,38 @@ fs.mkdirSync(out, { recursive: true });
       );
       assert.equal(await page.getByText("Nueva versión disponible.", { exact: false }).count(), 0);
     });
+    await test("synthetic offline to online without focus event detects update; unsaved input remains", async ({
+      page,
+      setMode,
+      getFetched,
+    }) => {
+      setMode("different");
+      await page.locator("#li-email").fill("reconnect-unsaved@example.invalid");
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.waitForTimeout(300);
+      assert.equal(getFetched(), 0);
+      await page.evaluate(() => {
+        window.__qaOnline = true;
+        window.dispatchEvent(new Event("online"));
+      });
+      await page.getByRole("button", { name: "Actualizar aplicación" }).waitFor();
+      assert.equal(getFetched(), 1);
+      assert.equal(
+        await page.locator("#li-email").inputValue(),
+        "reconnect-unsaved@example.invalid",
+      );
+      await page.getByRole("button", { name: "Más tarde" }).click();
+      assert.equal(
+        await page.locator("#li-email").inputValue(),
+        "reconnect-unsaved@example.invalid",
+      );
+    });
     await test("malformed marker fails silently", async ({ page, setMode }) => {
       setMode("bad");
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.evaluate(() => {
+        window.__qaOnline = true;
+        window.dispatchEvent(new Event("focus"));
+      });
       await page.waitForFunction(() => window.__qaReleaseRequests.length === 1);
       await page.waitForTimeout(1000);
       assert.equal(await page.getByText("Nueva versión disponible.", { exact: false }).count(), 0);

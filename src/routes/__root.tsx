@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { applyAppearance, currentAppearance } from "@/lib/appearance";
-import { createReleaseChecker } from "@/lib/release-update";
+import { createReleaseChecker, RECONNECT_BACKOFF } from "@/lib/release-update";
 import { createAuthRefreshPolicy } from "@/lib/performance-policy";
 import { createAccountCache } from "@/lib/account-cache";
 import { keys, del } from "idb-keyval";
@@ -211,19 +211,36 @@ function RootComponent() {
       now: Date.now,
       fetch: (url, init) => window.fetch(url, init),
     });
-    const visible = () => {
+    const checkVisible = (reconnect = false) => {
       if (document.visibilityState === "visible" && navigator.onLine)
-        void check(controller.signal).then((updated) => {
+        void check(controller.signal, reconnect).then((updated) => {
           if (updated && !controller.signal.aborted) setNewRelease(true);
         });
+    };
+    const visible = () => checkVisible();
+    let reconnectTimer: number | undefined;
+    const clearReconnect = () => {
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
+    };
+    const reconnect = () => {
+      clearReconnect();
+      checkVisible(true);
+      // A fetch just interrupted by a disconnect gets one bounded retry.
+      reconnectTimer = window.setTimeout(() => checkVisible(true), RECONNECT_BACKOFF);
     };
     const timer = window.setTimeout(visible, 30_000);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("focus", visible);
     window.addEventListener("pageshow", visible);
+    window.addEventListener("online", reconnect);
+    window.addEventListener("offline", clearReconnect);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      clearReconnect();
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", clearReconnect);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("focus", visible);
       window.removeEventListener("pageshow", visible);

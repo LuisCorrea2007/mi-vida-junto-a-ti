@@ -1,5 +1,5 @@
 // No authenticated pages, private requests, signed URLs or user content enter Cache Storage.
-const CACHE = "nuestro-espacio-v5";
+const CACHE = "nuestro-espacio-v6";
 const OFFLINE = "/offline.html";
 const MAX_ASSETS = 100;
 const PREF_KEY = "ne-push-preference-v1";
@@ -56,10 +56,16 @@ function canCache(res, url) {
     ico: ["image/x-icon", "image/vnd.microsoft.icon"],
   };
   if (res.redirected || !types[ext]?.includes(mime)) return false;
+  const vary = (res.headers.get("vary") || "")
+    .toLowerCase()
+    .split(",")
+    .map((name) => name.trim());
+  if (vary.some((name) => ["*", "cookie", "authorization", "proxy-authorization"].includes(name)))
+    return false;
   const control = res.headers.get("cache-control") || "";
   const bytes = Number(res.headers.get("content-length"));
   return (
-    res.ok &&
+    res.status === 200 &&
     res.type !== "opaque" &&
     !/private|no-store|no-cache/i.test(control) &&
     bytes > 0 &&
@@ -89,7 +95,7 @@ self.addEventListener("fetch", (event) => {
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req);
       if (cached) return cached;
-      const res = await fetch(req, { credentials: "omit" });
+      const res = await fetch(req, { credentials: "omit", cache: "no-store" });
       if (canCache(res, url)) {
         try {
           const keys = await cache.keys();

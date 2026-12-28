@@ -63,3 +63,24 @@ it("fails silently offline, on non-HTML/HTTP errors and malformed release marker
     expect(await check()).toBe(false);
   }
 });
+it("a reconnect can retry a failed read after bounded backoff, but not bypass a successful read's throttle", async () => {
+  let now = 0,
+    attempts = 0;
+  const check = createReleaseChecker(current, {
+    now: () => now,
+    fetch: async () => {
+      attempts++;
+      if (attempts === 1) throw Error("connection lost");
+      return new Response(html(latest), { headers: { "content-type": "text/html" } });
+    },
+  });
+  expect(await check()).toBe(false);
+  now = 14999;
+  expect(await check(undefined, true)).toBe(false);
+  expect(attempts).toBe(1);
+  now = 15000;
+  expect(await check(undefined, true)).toBe(true);
+  now = 30000;
+  expect(await check(undefined, true)).toBe(false);
+  expect(attempts).toBe(2);
+});

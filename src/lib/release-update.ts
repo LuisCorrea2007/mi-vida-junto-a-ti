@@ -1,5 +1,6 @@
 const RELEASE = /^[a-f0-9]{64}$/;
 const CHECK_INTERVAL = 5 * 60 * 1000;
+export const RECONNECT_BACKOFF = 15_000;
 
 export function readRelease(html: string): string | null {
   // Parse only this exact, machine-generated tag, never insert fetched HTML in the live document.
@@ -18,12 +19,14 @@ type ReleaseDeps = {
 export function createReleaseChecker(current: string, deps: ReleaseDeps) {
   let last = -Infinity;
   let pending = false;
-  return async (signal?: AbortSignal): Promise<boolean> => {
+  let lastSucceeded = false;
+  return async (signal?: AbortSignal, reconnect = false): Promise<boolean> => {
     const now = deps.now();
-    if (!RELEASE.test(current) || pending || signal?.aborted || now - last < CHECK_INTERVAL)
-      return false;
+    const interval = reconnect && !lastSucceeded ? RECONNECT_BACKOFF : CHECK_INTERVAL;
+    if (!RELEASE.test(current) || pending || signal?.aborted || now - last < interval) return false;
     last = now;
     pending = true;
+    lastSucceeded = false;
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
@@ -40,7 +43,8 @@ export function createReleaseChecker(current: string, deps: ReleaseDeps) {
       if (!response.ok || !/^text\/html(?:;|$)/i.test(response.headers.get("content-type") || ""))
         return false;
       const latest = readRelease(await response.text());
-      return !controller.signal.aborted && !!latest && latest !== current;
+      lastSucceeded = !controller.signal.aborted && !!latest;
+      return lastSucceeded && latest !== current;
     } catch {
       return false;
     } finally {
