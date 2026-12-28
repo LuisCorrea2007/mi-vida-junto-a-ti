@@ -33,8 +33,9 @@ SELECT (:'instant'::timestamptz AT TIME ZONE 'UTC') AS civil \gset
 SELECT public.scheduled_note_time_v1(:'civil'::timestamp,'UTC') AS candidates \gset
 SELECT public.qa_delivery_assert(jsonb_array_length(:'candidates'::jsonb)=1 AND (:'candidates'::jsonb->0->>'instant')::timestamptz=:'instant'::timestamptz,'UTC preview roundtrip');
 SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000001',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA FUTURE PRIVATE','CANARY PRIVATE FUTURE','amor') AS created \gset
+SELECT (:'created'::jsonb->>'id') AS note_id \gset
 SELECT public.qa_delivery_assert((:'created'::jsonb->>'revision')::int=1,'created exactly revision1');
-SELECT public.qa_delivery_assert((public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001')->>'content')='CANARY PRIVATE FUTURE','owner reads full text immediately');
+SELECT public.qa_delivery_assert((public.scheduled_note_get_v1(:'note_id'::uuid)->>'content')='CANARY PRIVATE FUTURE','owner reads full text immediately');
 SELECT public.qa_delivery_assert(jsonb_array_length(public.scheduled_note_list_v1('owned')->'items')=1,'owner list');
 -- D09 retry same UUID and exact input does not duplicate.
 SELECT public.qa_delivery_assert((public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000001',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA FUTURE PRIVATE','CANARY PRIVATE FUTURE','amor')->>'revision')::int=1,'same request id and payload idempotent');
@@ -60,34 +61,31 @@ SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_create_v1(%
  '10000000-0000-4000-8000-000000000092',:'bind'::jsonb->>'owner_member_id',:'bind'::jsonb->>'recipient_member_id',:'civil','America/Guayaquil',:'instant','title','wrong zone roundtrip','amor'),'22023');
 SELECT public.qa_delivery_assert(jsonb_array_length(public.scheduled_note_time_v1(:'civil'::timestamp,'Pacific/Kiritimati'))=1,'date line valid');
 -- D11, D13 soft cancel and revision conflict on separate note.
-SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000002',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA EDIT','initial','amor');
-SELECT public.qa_delivery_assert((public.scheduled_note_edit_v1('10000000-0000-4000-8000-000000000002',1,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA EDITED','revised','amor')->>'revision')::int=2,'owner edit CAS increments');
-SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_edit_v1(%L,1,%L,%L,%L,%L,%L,%L)','10000000-0000-4000-8000-000000000002',:'civil','UTC',:'instant','stale','stale','amor'),'40001');
-SELECT public.qa_delivery_assert((public.scheduled_note_transition_v1('10000000-0000-4000-8000-000000000002',2,'cancel')->>'revision')::int=3,'owner cancels by CAS');
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000002')->>'status'='cancelled','cancel retains owned note private');
-SELECT public.qa_delivery_error('SELECT public.scheduled_note_transition_v1(''10000000-0000-4000-8000-000000000002'',3,''publish_now'')','40001');
+SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000002',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA EDIT','initial','amor') AS created_edit \gset
+SELECT (:'created_edit'::jsonb->>'id') AS edit_id \gset
+SELECT public.qa_delivery_assert((public.scheduled_note_edit_v1(:'edit_id'::uuid,1,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA EDITED','revised','amor')->>'revision')::int=2,'owner edit CAS increments');
+SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_edit_v1(%L,1,%L,%L,%L,%L,%L,%L)',:'edit_id',:'civil','UTC',:'instant','stale','stale','amor'),'40001');
+SELECT public.qa_delivery_assert((public.scheduled_note_transition_v1(:'edit_id'::uuid,2,'cancel')->>'revision')::int=3,'owner cancels by CAS');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'edit_id'::uuid)->>'status'='cancelled','cancel retains owned note private');
+SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_transition_v1(%L,3,%L)',:'edit_id','publish_now'),'40001');
 -- D14 immediate explicit publication uses server time and does not alter original stored date.
-SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000003',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA PUBLISH','explicit now','amor');
-SELECT public.qa_delivery_assert((public.scheduled_note_transition_v1('10000000-0000-4000-8000-000000000003',1,'publish_now')->>'revision')::int=2,'explicit publish_now succeeds once');
-SELECT public.qa_delivery_assert((public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000003')->>'original_release_at')::timestamptz=:'instant'::timestamptz,'original planned instant preserved');
-SELECT public.qa_delivery_assert((public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000003')->>'release_at')::timestamptz<=clock_timestamp(),'effective release server time');
-SELECT public.qa_delivery_error('SELECT public.scheduled_note_transition_v1(''10000000-0000-4000-8000-000000000003'',1,''publish_now'')','40001');
+SELECT public.scheduled_note_create_v1('10000000-0000-4000-8000-000000000003',(:'bind'::jsonb->>'owner_member_id')::uuid,(:'bind'::jsonb->>'recipient_member_id')::uuid,:'civil'::timestamp,'UTC',:'instant'::timestamptz,'QA PUBLISH','explicit now','amor') AS created_publish \gset
+SELECT (:'created_publish'::jsonb->>'id') AS publish_id \gset
+SELECT public.qa_delivery_assert((public.scheduled_note_transition_v1(:'publish_id'::uuid,1,'publish_now')->>'revision')::int=2,'explicit publish_now succeeds once');
+SELECT public.qa_delivery_assert((public.scheduled_note_get_v1(:'publish_id'::uuid)->>'original_release_at')::timestamptz=:'instant'::timestamptz,'original planned instant preserved');
+SELECT public.qa_delivery_assert((public.scheduled_note_get_v1(:'publish_id'::uuid)->>'release_at')::timestamptz<=clock_timestamp(),'effective release server time');
+SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_transition_v1(%L,1,%L)',:'publish_id','publish_now'),'40001');
 -- D02 intended recipient cannot even discover ID/title/count.
 SET LOCAL request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001') IS NULL,'recipient get before release no row');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'recipient get before release no row');
 SELECT public.qa_delivery_assert(jsonb_array_length(public.scheduled_note_list_v1('received')->'items')=1,'recipient list excludes future and cancelled, includes only explicit release');
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000002') IS NULL,'recipient cancelled text inaccessible');
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000003')->>'content'='explicit now','recipient explicit release visible');
-SELECT public.qa_delivery_error('SELECT public.scheduled_note_transition_v1(''10000000-0000-4000-8000-000000000001'',1,''publish_now'')','42501');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'edit_id'::uuid) IS NULL,'recipient cancelled text inaccessible');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'publish_id'::uuid)->>'content'='explicit now','recipient explicit release visible');
+SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_transition_v1(%L,1,%L)',:'note_id','publish_now'),'42501');
 -- D07 outsider and anon denial; D23 guessed legacy child ID no parent.
 SET LOCAL request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001') IS NULL,'outsider guessed ID denied');
-DO $$ BEGIN
- BEGIN
-  INSERT INTO public.note_replies(id,note_id,user_id,content) VALUES('10000000-0000-4000-8000-000000000099','10000000-0000-4000-8000-000000000001',auth.uid(),'QA ILLEGAL CHILD');
-  RAISE EXCEPTION 'FAIL: unauthorized child insert';
- EXCEPTION WHEN insufficient_privilege OR foreign_key_violation THEN NULL; END;
-END $$;
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'outsider guessed ID denied');
+SELECT public.qa_delivery_error(format('INSERT INTO public.note_replies(id,note_id,user_id,content) VALUES(%L,%L,auth.uid(),%L)','10000000-0000-4000-8000-000000000099',:'note_id','QA ILLEGAL CHILD'),'42501');
 RESET ROLE;
 SET LOCAL ROLE anon;
 SET LOCAL request.jwt.claim.sub='';
@@ -101,26 +99,26 @@ RESET ROLE;
 -- D03 synthetic trusted timer adjustment only, private table fresh, rollback.
 UPDATE ne_note_private.scheduled_notes_v1 SET original_release_at=date_trunc('minute',statement_timestamp()),
  local_time=date_trunc('minute',statement_timestamp()) AT TIME ZONE 'UTC'
- WHERE id='10000000-0000-4000-8000-000000000001';
+ WHERE id=:'note_id'::uuid;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001')->>'content'='CANARY PRIVATE FUTURE','recipient due reads exactly authorized text');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid)->>'content'='CANARY PRIVATE FUTURE','recipient due reads exactly authorized text');
 SELECT public.qa_delivery_assert(jsonb_array_length(public.scheduled_note_list_v1('received')->'items')=2,'recipient due and explicit release in list');
 SET LOCAL request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111';
-SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_edit_v1(%L,1,%L,%L,%L,%L,%L,%L)','10000000-0000-4000-8000-000000000001',:'civil','UTC',:'instant','too late','too late','amor'),'40001');
-SELECT public.qa_delivery_error('SELECT public.scheduled_note_transition_v1(''10000000-0000-4000-8000-000000000001'',1,''cancel'')','40001');
+SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_edit_v1(%L,1,%L,%L,%L,%L,%L,%L)',:'note_id',:'civil','UTC',:'instant','too late','too late','amor'),'40001');
+SELECT public.qa_delivery_error(format('SELECT public.scheduled_note_transition_v1(%L,1,%L)',:'note_id','cancel'),'40001');
 -- D04 D05 revoke then rejoin same space and account, new member UUID.
 RESET ROLE;
 DELETE FROM public.couple_members WHERE user_id='a2222222-2222-4222-8222-222222222222';
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001') IS NULL,'revocation excludes due recipient');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'revocation excludes due recipient');
 RESET ROLE;
 INSERT INTO public.couple_members(couple_id,user_id)
 VALUES('aaaaaaaa-aaaa-4aaa-8aaa-000000000001','a2222222-2222-4222-8222-222222222222');
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001') IS NULL,'same pair and space with new membership row denied');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'same pair and space with new membership row denied');
 -- D06 new partner never gets old note. D04 author retains.
 RESET ROLE;
 DELETE FROM public.couple_members WHERE user_id='a2222222-2222-4222-8222-222222222222';
@@ -128,9 +126,9 @@ INSERT INTO public.couple_members(couple_id,user_id)
 VALUES('aaaaaaaa-aaaa-4aaa-8aaa-000000000001','a3333333-3333-4333-8333-333333333333');
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001') IS NULL,'new partner not inferred');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid) IS NULL,'new partner not inferred');
 SET LOCAL request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111';
-SELECT public.qa_delivery_assert(public.scheduled_note_get_v1('10000000-0000-4000-8000-000000000001')->>'content'='CANARY PRIVATE FUTURE','author retained after relink');
+SELECT public.qa_delivery_assert(public.scheduled_note_get_v1(:'note_id'::uuid)->>'content'='CANARY PRIVATE FUTURE','author retained after relink');
 -- D17 legacy dates still visible for current pair, no reinterpretation.
 SET LOCAL request.jwt.claim.sub='a3333333-3333-4333-8333-333333333333';
 SELECT public.qa_delivery_assert((SELECT count(*)=3 FROM notes WHERE user_id='a1111111-1111-4111-8111-111111111111'),'legacy notes all three dates remain');

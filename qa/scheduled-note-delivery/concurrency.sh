@@ -8,11 +8,11 @@ member_a=$(p -Atqc "SELECT id FROM couple_members WHERE user_id='$owner'")
 member_b=$(p -Atqc "SELECT id FROM couple_members WHERE user_id='$recipient'")
 member_b_created=$(p -Atqc "SELECT created_at FROM couple_members WHERE user_id='$recipient'")
 bind_actor="SET ROLE authenticated; SET request.jwt.claim.sub='$owner';"
-raceid=10000000-0000-4000-8000-000000000050
-unlinkid=10000000-0000-4000-8000-000000000051
-for id in "$raceid" "$unlinkid"; do
- p -Atqc "$bind_actor SELECT public.scheduled_note_create_v1('$id','$member_a','$member_b',date_trunc('minute',now()+interval '1 day') AT TIME ZONE 'UTC','UTC',date_trunc('minute',now()+interval '1 day'),'QA CONCURRENT','synthetic only','amor');" >/dev/null
-done
+create_race_note(){
+ p -Atqc "$bind_actor SELECT public.scheduled_note_create_v1('$1','$member_a','$member_b',date_trunc('minute',now()+interval '1 day') AT TIME ZONE 'UTC','UTC',date_trunc('minute',now()+interval '1 day'),'QA CONCURRENT','synthetic only','amor')->>'id';"
+}
+raceid=$(create_race_note 10000000-0000-4000-8000-000000000050)
+unlinkid=$(create_race_note 10000000-0000-4000-8000-000000000051)
 barrier(){
  for i in {1..100}; do
    if test "$(p -Atqc "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name='$1' AND state='active' AND wait_event='PgSleep')")" = t; then return 0; fi
