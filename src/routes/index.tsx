@@ -52,14 +52,18 @@ function Landing() {
   const navigate = useNavigate();
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({data}) => {
-      if (active && data.session) void navigate({to:"/panel",replace:true});
+    supabase.auth.getSession().then(({ data }) => {
+      if (active && data.session) void navigate({ to: "/panel", replace: true });
     });
-    const {data:sub} = supabase.auth.onAuthStateChange((event,session) => {
-      if(active && session && (event==="INITIAL_SESSION"||event==="SIGNED_IN")) void navigate({to:"/panel",replace:true});
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (active && session && (event === "INITIAL_SESSION" || event === "SIGNED_IN"))
+        void navigate({ to: "/panel", replace: true });
     });
-    return ()=>{active=false;sub.subscription.unsubscribe();};
-  },[navigate]);
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [navigate]);
   return (
     <div className="min-h-screen">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-6">
@@ -73,27 +77,36 @@ function Landing() {
         </div>
       </header>
 
-      <section className="relative mx-3 overflow-hidden rounded-[2rem] border border-border bg-card/50 shadow-[var(--shadow-lift)] backdrop-blur-xl sm:mx-6">
+      <section className="cafe-landing relative mx-auto max-w-6xl overflow-hidden rounded-[1.5rem] sm:rounded-[2rem]">
         <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:py-24">
-          <p className="animate-fade-up text-xs font-medium uppercase tracking-[0.28em] text-primary">
+          <p className="animate-fade-up text-xs font-medium uppercase tracking-[0.18em] text-[#e6c0a0]">
             privado · sin ruido · para dos
           </p>
-          <h1 className="animate-fade-up mt-5 font-display text-4xl font-semibold leading-tight text-foreground sm:text-7xl">
-            Todo lo nuestro, en un<span className="text-gradient"> solo lugar</span>
+          <h1 className="animate-fade-up mt-5 font-display text-4xl font-bold leading-tight text-white sm:text-7xl">
+            Todo lo nuestro, en un<span className="text-[#e6c0a0]"> solo lugar</span>
           </h1>
-          <p className="animate-fade-up mx-auto mt-6 max-w-xl text-base text-muted-foreground">
+          <p className="animate-fade-up mx-auto mt-6 max-w-xl text-base text-stone-200">
             Un espacio íntimo donde guardar las notas que se escriben, las fotos que toman, las
             citas que planean y los hitos que quieren recordar siempre.
           </p>
           <div className="animate-fade-up mt-9 flex flex-wrap justify-center gap-3">
-            <Button asChild size="lg" className="w-full rounded-full px-6 shadow-[var(--shadow-lift)] min-[420px]:w-auto sm:px-8">
+            <Button
+              asChild
+              size="lg"
+              className="w-full rounded-xl px-6 shadow-[var(--shadow-lift)] min-[420px]:w-auto sm:px-8"
+            >
               <Link to="/auth">Crear nuestro espacio</Link>
             </Button>
-            <Button asChild size="lg" variant="outline" className="w-full rounded-full px-6 min-[420px]:w-auto sm:px-8">
+            <Button
+              asChild
+              size="lg"
+              variant="outline"
+              className="w-full rounded-xl px-6 bg-transparent text-white border-white/50 hover:text-white hover:bg-white/10 min-[420px]:w-auto sm:px-8"
+            >
               <Link to="/auth">Ya tenemos cuenta</Link>
             </Button>
           </div>
-          <Heart className="animate-heartbeat mx-auto mt-14 size-8 fill-primary/20 text-primary" />
+          <Heart className="mx-auto mt-12 size-9 fill-[#b47a52]/25 text-[#e6c0a0]" />
         </div>
       </section>
 
@@ -103,7 +116,10 @@ function Landing() {
         </h2>
         <div className="mt-10 grid gap-5 sm:grid-cols-2">
           {FEATURES.map((f) => (
-            <article key={f.title} className="surface p-6 transition-shadow hover:shadow-[var(--shadow-lift)]">
+            <article
+              key={f.title}
+              className="surface p-6 transition-shadow hover:shadow-[var(--shadow-lift)]"
+            >
               <f.icon className="size-6 text-primary" />
               <h3 className="mt-4 font-display text-xl font-semibold">{f.title}</h3>
               <p className="mt-2 text-sm text-muted-foreground">{f.text}</p>

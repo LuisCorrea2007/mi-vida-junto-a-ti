@@ -51,7 +51,10 @@ function rememberAccount(acc: SavedAccount) {
 }
 
 function forgetAccount(email: string) {
-  window.localStorage.setItem(SAVED_KEY, JSON.stringify(readSaved().filter((a) => a.email !== email)));
+  window.localStorage.setItem(
+    SAVED_KEY,
+    JSON.stringify(readSaved().filter((a) => a.email !== email)),
+  );
 }
 
 function AuthPage() {
@@ -85,11 +88,17 @@ function AuthPage() {
   }, []);
 
   async function signInWith(email: string, password: string) {
-    if (!passSchema.safeParse(password).success) { toast.error("Mínimo 8 caracteres"); return; }
+    if (!passSchema.safeParse(password).success) {
+      toast.error("Mínimo 8 caracteres");
+      return;
+    }
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
-    if (error) { toast.error("Contraseña incorrecta"); return; }
+    if (error) {
+      toast.error("Contraseña incorrecta");
+      return;
+    }
     navigate({ to: "/panel", replace: true });
   }
 
@@ -98,8 +107,14 @@ function AuthPage() {
     const form = new FormData(e.currentTarget);
     const email = emailSchema.safeParse(form.get("email"));
     const password = passSchema.safeParse(form.get("password"));
-    if (!email.success) { toast.error(email.error.issues[0]!.message); return; }
-    if (!password.success) { toast.error(password.error.issues[0]!.message); return; }
+    if (!email.success) {
+      toast.error(email.error.issues[0]!.message);
+      return;
+    }
+    if (!password.success) {
+      toast.error(password.error.issues[0]!.message);
+      return;
+    }
 
     setLoading(true);
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -107,9 +122,16 @@ function AuthPage() {
       password: password.data,
     });
     setLoading(false);
-    if (error) { toast.error("No pudimos entrar: revisa el correo y la contraseña"); return; }
+    if (error) {
+      toast.error("No pudimos entrar: revisa el correo y la contraseña");
+      return;
+    }
     const meta = data.user.user_metadata as { name?: string };
-    rememberAccount({ email: email.data, name: meta.name ?? email.data.split("@")[0]!, provider: "password" });
+    rememberAccount({
+      email: email.data,
+      name: meta.name ?? email.data.split("@")[0]!,
+      provider: "password",
+    });
     navigate({ to: "/panel", replace: true });
   }
 
@@ -119,9 +141,18 @@ function AuthPage() {
     const name = nameSchema.safeParse(form.get("name"));
     const email = emailSchema.safeParse(form.get("email"));
     const password = passSchema.safeParse(form.get("password"));
-    if (!name.success) { toast.error(name.error.issues[0]!.message); return; }
-    if (!email.success) { toast.error(email.error.issues[0]!.message); return; }
-    if (!password.success) { toast.error(password.error.issues[0]!.message); return; }
+    if (!name.success) {
+      toast.error(name.error.issues[0]!.message);
+      return;
+    }
+    if (!email.success) {
+      toast.error(email.error.issues[0]!.message);
+      return;
+    }
+    if (!password.success) {
+      toast.error(password.error.issues[0]!.message);
+      return;
+    }
 
     setLoading(true);
     const { error } = await supabase.auth.signUp({
@@ -133,7 +164,10 @@ function AuthPage() {
       },
     });
     setLoading(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Cuenta creada. Si te pedimos confirmar el correo, revisa tu bandeja.");
     navigate({ to: "/panel", replace: true });
   }
@@ -145,7 +179,8 @@ function AuthPage() {
     });
     if (result.error) {
       setLoading(false);
-      toast.error("No pudimos conectar con Google"); return;
+      toast.error("No pudimos conectar con Google");
+      return;
     }
     if (result.redirected) return;
     navigate({ to: "/panel", replace: true });
@@ -155,19 +190,25 @@ function AuthPage() {
     const email = window.prompt("¿A qué correo enviamos el enlace de recuperación?");
     if (!email) return;
     const parsed = emailSchema.safeParse(email);
-    if (!parsed.success) { toast.error("Correo inválido"); return; }
+    if (!parsed.success) {
+      toast.error("Correo inválido");
+      return;
+    }
     const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, {
       redirectTo: `${window.location.origin}/auth`,
     });
-    if (error) { toast.error(error.message); return; }
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     toast.success("Te enviamos un enlace para restablecer la contraseña");
   }
 
   return (
-    <div className="warm-gradient flex min-h-screen items-center justify-center px-4 py-12">
+    <div className="cafe-auth flex min-h-screen items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
-        <Link to="/" className="mb-8 flex items-center justify-center gap-2">
-          <Heart className="size-6 fill-primary text-primary" />
+        <Link to="/" className="mb-8 flex items-center justify-center gap-2 text-white">
+          <Heart className="size-6 fill-[#b47a52] text-[#e6c0a0]" />
           <span className="font-display text-2xl font-semibold">Nuestro Espacio</span>
         </Link>
 
@@ -194,7 +235,14 @@ function AuthPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="pk-pass">Contraseña</Label>
-                  <Input id="pk-pass" name="password" type="password" autoComplete="current-password" autoFocus required />
+                  <Input
+                    id="pk-pass"
+                    name="password"
+                    type="password"
+                    autoComplete="current-password"
+                    autoFocus
+                    required
+                  />
                 </div>
                 <Button type="submit" className="w-full rounded-full" disabled={loading}>
                   {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
@@ -253,85 +301,86 @@ function AuthPage() {
             )}
           </div>
         ) : (
-        <div className="surface animate-fade-up p-6 sm:p-8">
-          <Tabs defaultValue="login">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="login">Entrar</TabsTrigger>
-              <TabsTrigger value="signup">Crear cuenta</TabsTrigger>
-            </TabsList>
+          <div className="surface animate-fade-up p-6 sm:p-8">
+            <Tabs defaultValue="login">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="login">Entrar</TabsTrigger>
+                <TabsTrigger value="signup">Crear cuenta</TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="login" className="mt-6">
-              <form onSubmit={signIn} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="li-email">Correo</Label>
-                  <Input id="li-email" name="email" type="email" autoComplete="email" required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="li-pass">Contraseña</Label>
-                  <Input
-                    id="li-pass"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                  />
-                </div>
-                <Button type="submit" className="w-full rounded-full" disabled={loading}>
-                  {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
-                  Entrar
-                </Button>
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
-                >
-                  Olvidé mi contraseña
-                </button>
-              </form>
-            </TabsContent>
+              <TabsContent value="login" className="mt-6">
+                <form onSubmit={signIn} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="li-email">Correo</Label>
+                    <Input id="li-email" name="email" type="email" autoComplete="email" required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="li-pass">Contraseña</Label>
+                    <Input
+                      id="li-pass"
+                      name="password"
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full rounded-full" disabled={loading}>
+                    {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
+                    Entrar
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+                  >
+                    Olvidé mi contraseña
+                  </button>
+                </form>
+              </TabsContent>
 
-            <TabsContent value="signup" className="mt-6">
-              <form onSubmit={signUp} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="su-name">¿Cómo te llamamos?</Label>
-                  <Input id="su-name" name="name" maxLength={60} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="su-email">Correo</Label>
-                  <Input id="su-email" name="email" type="email" autoComplete="email" required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="su-pass">Contraseña</Label>
-                  <Input
-                    id="su-pass"
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </div>
-                <Button type="submit" className="w-full rounded-full" disabled={loading}>
-                  {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
-                  Crear cuenta
-                </Button>
-              </form>
-            </TabsContent>
-          </Tabs>
+              <TabsContent value="signup" className="mt-6">
+                <form onSubmit={signUp} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="su-name">¿Cómo te llamamos?</Label>
+                    <Input id="su-name" name="name" maxLength={60} required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="su-email">Correo</Label>
+                    <Input id="su-email" name="email" type="email" autoComplete="email" required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="su-pass">Contraseña</Label>
+                    <Input
+                      id="su-pass"
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full rounded-full" disabled={loading}>
+                    {loading && <Loader2 className="mr-2 size-4 animate-spin" />}
+                    Crear cuenta
+                  </Button>
+                </form>
+              </TabsContent>
+            </Tabs>
 
-          <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" /> o <span className="h-px flex-1 bg-border" />
+            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" /> o{" "}
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <Button
+              variant="outline"
+              className="w-full rounded-full"
+              onClick={google}
+              disabled={loading}
+            >
+              Continuar con Google
+            </Button>
           </div>
-
-          <Button
-            variant="outline"
-            className="w-full rounded-full"
-            onClick={google}
-            disabled={loading}
-          >
-            Continuar con Google
-          </Button>
-        </div>
         )}
       </div>
     </div>
