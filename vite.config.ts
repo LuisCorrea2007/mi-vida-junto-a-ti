@@ -1,4 +1,6 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { appRelease } from "./scripts/app-release.mjs";
+import { fileURLToPath } from "node:url";
 
 // Valores públicos del backend (clave publicable, segura en el cliente).
 // Se incrustan en la compilación para que el sitio publicado nunca quede sin conexión.
@@ -9,10 +11,15 @@ const PUBLIC_BACKEND = {
 } as const;
 
 export default defineConfig({
-  define: Object.fromEntries(
-    Object.entries(PUBLIC_BACKEND).map(([key, value]) => [
-      `import.meta.env.${key}`,
-      JSON.stringify(process.env[key] || value),
-    ]),
-  ),
+  define: {
+    "import.meta.env.VITE_APP_RELEASE": JSON.stringify(
+      appRelease(fileURLToPath(new URL(".", import.meta.url))),
+    ),
+    ...Object.fromEntries(
+      Object.entries(PUBLIC_BACKEND).map(([key, value]) => [
+        `import.meta.env.${key}`,
+        JSON.stringify(process.env[key] || value),
+      ]),
+    ),
+  },
 });

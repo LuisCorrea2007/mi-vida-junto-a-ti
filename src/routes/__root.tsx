@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { applyAppearance, currentAppearance } from "@/lib/appearance";
+import { createReleaseChecker } from "@/lib/release-update";
 import { createAuthRefreshPolicy } from "@/lib/performance-policy";
 import { createAccountCache } from "@/lib/account-cache";
 import { keys, del } from "idb-keyval";
@@ -77,6 +78,13 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           >
             Ir al inicio
           </a>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center rounded-full border border-input bg-background px-5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            Actualizar aplicación
+          </button>
         </div>
       </div>
     </div>
@@ -89,6 +97,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", content: "#eff2fb" },
+      { name: "ne-app-release", content: import.meta.env.VITE_APP_RELEASE },
       { name: "color-scheme", content: "light" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
@@ -145,6 +154,7 @@ function RootComponent() {
   const router = useRouter();
   const [online, setOnline] = useState(true);
   const [reconnected, setReconnected] = useState(false);
+  const [newRelease, setNewRelease] = useState(false);
   useEffect(() => {
     applyAppearance(currentAppearance());
     // Old versions automatically remembered email/name; keep only explicit consent.
@@ -194,6 +204,32 @@ function RootComponent() {
     navigator.serviceWorker.register("/app-sw.js", { scope: "/" }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    const controller = new AbortController();
+    const check = createReleaseChecker(import.meta.env.VITE_APP_RELEASE, {
+      now: Date.now,
+      fetch: (url, init) => window.fetch(url, init),
+    });
+    const visible = () => {
+      if (document.visibilityState === "visible" && navigator.onLine)
+        void check(controller.signal).then((updated) => {
+          if (updated && !controller.signal.aborted) setNewRelease(true);
+        });
+    };
+    const timer = window.setTimeout(visible, 30_000);
+    document.addEventListener("visibilitychange", visible);
+    window.addEventListener("focus", visible);
+    window.addEventListener("pageshow", visible);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("focus", visible);
+      window.removeEventListener("pageshow", visible);
+    };
+  }, []);
+
   // Aviso discreto cuando se cae la conexión.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -230,6 +266,29 @@ function RootComponent() {
           {!online
             ? "Sin conexión. Puedes ver lo que ya abriste en esta sesión; los cambios requieren Internet."
             : "Conexión recuperada. Actualizando los datos…"}
+        </div>
+      )}
+      {newRelease && online && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-center gap-2 border-b bg-background px-4 py-2 text-center text-sm text-foreground"
+        >
+          <span>Nueva versión disponible. Guarda los cambios antes de actualizar.</span>
+          <button
+            type="button"
+            className="min-h-11 rounded-full bg-primary px-4 py-2 text-primary-foreground"
+            onClick={() => window.location.reload()}
+          >
+            Actualizar aplicación
+          </button>
+          <button
+            type="button"
+            className="min-h-11 rounded-full px-3 py-2"
+            onClick={() => setNewRelease(false)}
+          >
+            Más tarde
+          </button>
         </div>
       )}
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}

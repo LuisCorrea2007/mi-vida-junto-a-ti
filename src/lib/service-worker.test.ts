@@ -1,11 +1,12 @@
 import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-function load(pref: unknown = null) {
+function load(pref: unknown = null, contentType = "text/javascript", redirected = false) {
   const events = new Map<string, ((e: any) => void)[]>(),
     stored: string[] = [],
     shown: unknown[] = [],
     cacheModes: unknown[] = [];
+  const modes: (RequestInit | undefined)[] = [];
   const self = {
     location: { origin: "https://example.invalid" },
     addEventListener: (n: string, f: (e: any) => void) =>
@@ -54,7 +55,12 @@ function load(pref: unknown = null) {
     indexedDB,
     fetch: async (_req: unknown, options?: RequestInit) => {
       cacheModes.push(options?.cache);
-      return new Response("<html>synthetic</html>", { headers: { "content-length": "22" } });
+      modes.push(options);
+      const response = new Response("synthetic fixture", {
+        headers: { "content-length": "17", "content-type": contentType },
+      });
+      Object.defineProperty(response, "redirected", { value: redirected });
+      return response;
     },
     caches: {
       open: async () => cache,
@@ -64,7 +70,7 @@ function load(pref: unknown = null) {
     },
   };
   vm.runInNewContext(readFileSync("public/app-sw.js", "utf8"), scope);
-  return { events, stored, self, shown, cacheModes };
+  return { events, stored, self, shown, cacheModes, modes };
 }
 it("one worker has offline and push handlers", () => {
   const { events } = load();
@@ -154,4 +160,50 @@ it("push notifications ignore stale recipients, do not reveal body and only open
   click("a");
   await result;
   expect(opened).toBe("https://example.invalid/panel");
+});
+
+it("unversioned icons and manifests never enter the immutable asset cache", async () => {
+  const { events, stored } = load();
+  for (const path of ["/manifest.json", "/favicon.png", "/offline.html", "/brand-mark.svg"]) {
+    let reply: Promise<unknown> | undefined;
+    events.get("fetch")![0]!({
+      request: { method: "GET", url: "https://example.invalid" + path, mode: "cors" },
+      respondWith: (p: Promise<unknown>) => {
+        reply = p;
+      },
+    });
+    expect(reply).toBeUndefined();
+  }
+  expect(stored).toEqual([]);
+});
+
+it("only caches matching public asset MIME, no redirects, signed queries, auth or range", async () => {
+  for (const [file, mime, redirected, headers, cache] of [
+    ["main-abcd1234.js", "text/html", false, {}, false],
+    ["main-abcd1234.js", "text/javascript", true, {}, false],
+    ["main-abcd1234.js", "text/javascript", false, { Authorization: "Bearer synthetic" }, false],
+    ["main-abcd1234.js", "text/javascript", false, { Range: "bytes=0-1" }, false],
+    ["main-abcd1234.js?token=x", "text/javascript", false, {}, false],
+    ["main-abcd1234.js", "text/javascript", false, {}, true],
+    ["main-abcd1234.css", "text/css", false, {}, true],
+    ["font-abcd1234.woff2", "font/woff2", false, {}, true],
+    ["image-abcd1234.png", "image/png", false, {}, true],
+  ] as const) {
+    const { events, stored, modes } = load(null, mime, redirected);
+    let reply: Promise<unknown> | undefined;
+    events.get("fetch")![0]!({
+      request: {
+        method: "GET",
+        url: "https://example.invalid/assets/" + file,
+        mode: "cors",
+        headers: new Headers(headers),
+      },
+      respondWith: (p: Promise<unknown>) => {
+        reply = p;
+      },
+    });
+    await reply;
+    expect(stored.length).toBe(cache ? 1 : 0);
+    if (reply) expect(modes[0]).toMatchObject({ credentials: "omit" });
+  }
 });
