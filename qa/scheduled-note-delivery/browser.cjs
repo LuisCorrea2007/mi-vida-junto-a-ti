@@ -119,7 +119,10 @@ const summary=({content,...rest})=>rest;
  await page.evaluate(()=>{document.documentElement.style.fontSize="200%";});
  const geometry=await d.evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
  assert(geometry.scroll<=geometry.client+1,JSON.stringify(geometry));
+ await d.getByRole("button",{name:"Confirmar fecha y guardar"}).scrollIntoViewIfNeeded();
+ assert(await d.getByRole("button",{name:"Confirmar fecha y guardar"}).isVisible(),"confirmation reachable at text200");
  await page.screenshot({path:out+"/form-280-text200.png"});await page.evaluate(()=>{document.documentElement.style.fontSize="";});
+ await page.screenshot({path:out+"/form-280-normal.png"});
  const layouts=[];
  for(const size of [{width:568,height:320},{width:1366,height:768}]){
    await page.setViewportSize(size);
