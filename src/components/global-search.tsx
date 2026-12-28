@@ -34,6 +34,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { escapeLike, searchSections, safeInternalHref } from "@/lib/lumen";
 import { Input } from "@/components/ui/input";
+import { searchQueryPolicy } from "@/lib/performance-policy";
 
 type Result = {
   kind: string;
@@ -560,14 +561,11 @@ export function GlobalSearch() {
     return () => window.clearTimeout(id);
   }, [open, q]);
 
-  const searchTerm = mode === "favoritos" ? "" : debouncedQ;
+  const search = searchQueryPolicy(open, mode, q, debouncedQ);
   const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: ["buscar", searchTerm],
-    enabled:
-      open &&
-      mode !== "secciones" &&
-      (!q.trim() || mode === "favoritos" || (searchTerm.length >= 2 && searchTerm === q.trim())),
-    queryFn: ({ signal }) => (searchTerm ? searchAll(searchTerm, signal) : loadFavorites(signal)),
+    queryKey: search.key,
+    enabled: search.enabled,
+    queryFn: ({ signal }) => (search.term ? searchAll(search.term, signal) : loadFavorites(signal)),
     retry: 1,
   });
   const showContent =
