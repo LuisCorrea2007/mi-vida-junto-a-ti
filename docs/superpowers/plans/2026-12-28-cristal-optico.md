@@ -1,0 +1,7 @@
+# Cristal Óptico 2 — refinamiento aprobado
+Base exacta d020d5c8. Conservar la personalización v2 local y su accesibilidad; no añadir proveedor, almacenamiento externo ni cambio funcional.
+
+- Referencias conceptuales: Apple HIG [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Color](https://developer.apple.com/design/human-interface-guidelines/color/), WWDC25 [Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/). Adaptación original en CSS al espacio Aurora: no activos Apple ni shader de refracción real.
+- Profundidad cromática: tres focos cromáticos complementarios contrastados, borde suave y reflejo asimétrico. Chrome suspendido sobre el fondo: margen lateral, separación superior, borde óptico doble, sombra de contacto, indicador luminoso sin repetir filtro debajo del contenido.
+- Maquetación adaptable (280 DIP,390,1366 y horizontal) y contraste conservador en toda superficie nueva mediante barrido de 4096 semillas. El límite de película de navegación 84% mantiene 4.6:1 sobre negro. No animar filtros ni fondo; ≤3 zonas visibles con blur. Reducir transparencia deshabilita lente, borde secundario y filtro; forced-colors y falta de soporte ofrecen sólido.
+- Aceptación: capturas antes/después con fixture sintética; test funcional de apariencia y privacidad, rutas panel/calendario, texto 200%, terreno óptico visible en scroll; registrar muestras rAF sin afirmar 60 fps universales. Comparar con capturas final-v2 anteriores.

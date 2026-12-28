@@ -145,6 +145,7 @@ export function HomeCustomization({
                     <label className="home-editor-choice">
                       <input
                         type="checkbox"
+                        className="ne-preference-toggle"
                         checked={item.visible}
                         onChange={() => {
                           setDraft((d) => toggleWidget(d, item.id));

@@ -757,7 +757,7 @@ function CalendarPage() {
               <article
                 key={e.id + e.date}
                 id={listed.findIndex((row) => row.id === e.id) === index ? e.id : undefined}
-                className="surface animate-fade-up p-5 target:ring-2 target:ring-primary"
+                className="companion-event-row surface animate-fade-up p-5 target:ring-2 target:ring-primary"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{labelFor(EVENT_CATEGORIES, e.category)}</Badge>

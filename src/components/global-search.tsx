@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarHeart,
   Flame,
@@ -34,6 +34,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { escapeLike, searchSections, safeInternalHref } from "@/lib/lumen";
 import { Input } from "@/components/ui/input";
+import { useCouple } from "@/hooks/use-couple";
+import { isSearchScopeCurrent, privateSearchPolicy, purgeSearchScope, scopePrivateSearch } from "@/lib/private-search";
 
 type Result = {
   kind: string;
@@ -533,13 +535,8 @@ async function loadFavorites(
   return { results: out, unavailable: [notes, photos, deds].filter((r) => r.error).length };
 }
 
-export function GlobalSearch() {
+export function GlobalSearch({ owner }: { owner: string }) {
   const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  const [mode, setMode] = useState<"todo" | "secciones" | "favoritos">("todo");
-  const navigate = useNavigate();
-
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -550,29 +547,98 @@ export function GlobalSearch() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded-full transition-transform hover:scale-110"
+        aria-label="Buscar en todo"
+        onClick={() => setOpen(true)}
+      >
+        <Search className="size-5" />
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {open && <SearchPanel key={owner} owner={owner} close={() => setOpen(false)} />}
+      </Dialog>
+    </>
+  );
+}
+
+function SearchPanel({owner,close}:{owner:string;close:()=>void}) {
+  const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [mode, setMode] = useState<"todo" | "secciones" | "favoritos">("todo");
+  const navigate = useNavigate();
+  const qc=useQueryClient();
+  const membership=useCouple(owner,true);
+  // QueryObserver exposes isStale, but invalidating an already time-stale
+  // query with refetchType:none can leave its result otherwise unchanged.
+  // Subscribe directly to this membership cache flag so the rendered gate
+  // closes even without an immediate fetch.
+  const subscribeMembership = useCallback((notify:()=>void) =>
+    qc.getQueryCache().subscribe(event=>{
+      const key=event.query.queryKey;
+      if(key[0]==="couple" && key[1]===owner) notify();
+    }),[qc,owner]);
+  const invalidated = useSyncExternalStore(
+    subscribeMembership,
+    ()=>qc.getQueryState(["couple",owner])?.isInvalidated ?? true,
+    ()=>true,
+  );
+  const [online, setOnline]=useState(()=>navigator.onLine);
+
+  // On reconnect, do not display previous content until membership is re-read.
+  const refetchMembership=membership.refetch;
+  useEffect(() => {
+    let generation=0;
+    const offline=()=>{generation++;setOnline(false);};
+    const reconnect=()=>{
+      const epoch=++generation;
+      setOnline(false);
+      void refetchMembership().then(()=>{
+        if(epoch===generation) setOnline(navigator.onLine);
+      });
+    };
+    window.addEventListener("offline",offline);
+    window.addEventListener("online",reconnect);
+    return ()=>{
+      generation++;
+      window.removeEventListener("offline",offline);
+      window.removeEventListener("online",reconnect);
+    };
+  },[refetchMembership]);
 
   useEffect(() => {
-    if (!open) {
-      setDebouncedQ("");
-      return;
-    }
     const id = window.setTimeout(() => setDebouncedQ(q.trim()), 220);
     return () => window.clearTimeout(id);
-  }, [open, q]);
+  }, [q]);
 
-  const searchTerm = mode === "favoritos" ? "" : debouncedQ;
-  const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: ["buscar", searchTerm],
-    enabled:
-      open &&
-      mode !== "secciones" &&
-      (!q.trim() || mode === "favoritos" || (searchTerm.length >= 2 && searchTerm === q.trim())),
-    queryFn: ({ signal }) => (searchTerm ? searchAll(searchTerm, signal) : loadFavorites(signal)),
-    retry: 1,
+  const scope=scopePrivateSearch(owner,{
+    isSuccess:membership.isSuccess,
+    isFetchedAfterMount:membership.isFetchedAfterMount,
+    fetchStatus:membership.fetchStatus,
+    data:membership.data,
+    isInvalidated:invalidated,
+  },online);
+  const search=privateSearchPolicy(scope,mode,q,debouncedQ);
+  const {data,isFetching,isError,refetch}=useQuery({
+    queryKey:search.key,
+    enabled:search.enabled,
+    queryFn:({signal})=>{
+      if(!scope || mode==="secciones" || !navigator.onLine || !isSearchScopeCurrent(qc,scope)) throw new Error("Privacidad: espacio sin verificar");
+      return search.term?searchAll(search.term,signal):loadFavorites(signal);
+    },
+    gcTime:0,
+    retry:1,
   });
-  const showContent =
-    mode !== "secciones" &&
-    (mode === "favoritos" || !q.trim() || (q.trim() === debouncedQ && q.trim().length >= 2));
+  // Any uncertain membership must cancel/purge earlier content (including a same-scope cache).
+  // Primitive dependencies avoid invalidating during ordinary input and result renders.
+  useEffect(()=>{
+    purgeSearchScope(qc,scope);
+  },[qc,scope?.owner,scope?.coupleId,scope?.partnerId]);
+  useEffect(()=>()=>purgeSearchScope(qc,null),[qc]);
+  const showContent=search.showContent;
   const results = showContent ? data?.results : undefined;
   const sections = useMemo(
     () =>
@@ -591,40 +657,18 @@ export function GlobalSearch() {
   }, [results]);
 
   function go(r: Result) {
-    setOpen(false);
-    setQ("");
+    if(!scope || !showContent || !navigator.onLine || !isSearchScopeCurrent(qc,scope)) return;
+    close();
     const destination = safeInternalHref(r.to, window.location.origin);
     if (destination) navigate({ href: destination });
   }
 
   function goSection(to: string) {
-    setOpen(false);
-    setQ("");
-    setMode("todo");
+    close();
     const href = safeInternalHref(to, window.location.origin);
     if (href) navigate({ href });
   }
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="rounded-full transition-transform hover:scale-110"
-        aria-label="Buscar en todo"
-        onClick={() => setOpen(true)}
-      >
-        <Search className="size-5" />
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(value) => {
-          setOpen(value);
-          if (!value) {
-            setQ("");
-            setMode("todo");
-          }
-        }}
-      >
         <DialogContent className="lumen-search-dialog top-4 max-w-lg translate-y-0 p-0 sm:top-[10%]">
           <DialogTitle className="lumen-search-heading px-5 pt-5 text-lg font-semibold">
             Encuentra lo nuestro
@@ -695,6 +739,16 @@ export function GlobalSearch() {
                 ))}
               </div>
             )}
+            {mode !== "secciones" && !scope && (
+              <p role="status" className="px-3 py-3 text-xs text-muted-foreground">
+                {!online ? "Sin conexión. El contenido privado no está disponible." : membership.isError || (invalidated && membership.fetchStatus==="idle") ? "No pudimos comprobar tu espacio compartido." : "Comprobando tu espacio privado…"}
+                {online && (membership.isError || (invalidated && membership.fetchStatus==="idle")) && (
+                  <button className="ml-2 text-primary underline" onClick={() => void refetchMembership()}>
+                    Reintentar
+                  </button>
+                )}
+              </p>
+            )}
             {showContent && (isError || !!data?.unavailable) && (
               <p role="status" className="text-xs text-muted-foreground px-3 py-2">
                 {isError
@@ -749,7 +803,5 @@ export function GlobalSearch() {
             ))}
           </div>
         </DialogContent>
-      </Dialog>
-    </>
   );
 }

@@ -1,4 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { purgeObsoleteMemoryScope } from "@/lib/memory-edit";
 import { supabase } from "@/integrations/supabase/client";
 
 export type CoupleState = {
@@ -7,14 +9,17 @@ export type CoupleState = {
 };
 
 /** Espacio compartido de la pareja: su id sirve como código de invitación. */
-export function useCouple(userId?: string) {
-  return useQuery({
+export function useCouple(userId?: string, revalidateOnMount = false) {
+  const qc = useQueryClient();
+  const result = useQuery({
     queryKey: ["couple", userId],
     enabled: !!userId,
-    queryFn: async (): Promise<CoupleState> => {
+    ...(revalidateOnMount ? { refetchOnMount: "always" as const } : {}),
+    queryFn: async ({ signal }): Promise<CoupleState> => {
       const { data, error } = await supabase
         .from("couple_members")
-        .select("couple_id, user_id");
+        .select("couple_id, user_id")
+        .abortSignal(signal);
       if (error) throw error;
       const rows = data ?? [];
       const mine = rows.find((r) => r.user_id === userId);
@@ -23,4 +28,15 @@ export function useCouple(userId?: string) {
       return { coupleId: mine.couple_id, partnerId: partner?.user_id ?? null };
     },
   });
+  const fresh =
+    revalidateOnMount &&
+    result.isSuccess &&
+    result.isFetchedAfterMount &&
+    result.fetchStatus === "idle";
+  const partnerId = result.data?.partnerId ?? null;
+  useEffect(() => {
+    if (!fresh || !userId) return;
+    purgeObsoleteMemoryScope(qc, userId, partnerId);
+  }, [fresh, userId, partnerId, qc]);
+  return result;
 }

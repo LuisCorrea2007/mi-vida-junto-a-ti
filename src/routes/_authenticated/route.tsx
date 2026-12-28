@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { Loader2, WifiOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/app-shell";
+import { VisualAppearanceProvider } from "@/components/visual-appearance-provider";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -112,8 +113,10 @@ function AuthGate() {
       </div>
     );
   return (
-    <AppShell key={state.owner}>
-      <Outlet />
-    </AppShell>
+    <VisualAppearanceProvider key={state.owner} owner={state.owner}>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </VisualAppearanceProvider>
   );
 }

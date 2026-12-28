@@ -432,7 +432,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
             {mounted && user && <ThinkingOfYou userId={user.id} name={profile?.name} />}
-            {mounted && user && <GlobalSearch />}
+            {mounted && user && <GlobalSearch owner={user.id} />}
             {mounted && user && <NotificationBell userId={user.id} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

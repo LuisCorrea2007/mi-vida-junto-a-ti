@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { applyAppearance, currentAppearance } from "@/lib/appearance";
+import { createAuthRefreshPolicy } from "@/lib/performance-policy";
 import { createAccountCache } from "@/lib/account-cache";
 import { keys, del } from "idb-keyval";
 import { reconcilePushOwner } from "@/lib/notify";
@@ -156,6 +157,7 @@ function RootComponent() {
   useEffect(() => {
     const cache = createAccountCache(queryClient, { keys, del });
     let authEpoch = 0;
+    const acceptRefresh = createAuthRefreshPolicy();
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY" && session?.user.id) {
         markRecoveryPending(session.user.id);
@@ -164,13 +166,7 @@ function RootComponent() {
       }
       if (event === "SIGNED_OUT") clearRecovery();
       // Supabase gives the session in the callback. Do not recursively call Auth here.
-      if (
-        event === "INITIAL_SESSION" ||
-        event === "SIGNED_IN" ||
-        event === "SIGNED_OUT" ||
-        event === "USER_UPDATED" ||
-        event === "PASSWORD_RECOVERY"
-      ) {
+      if (acceptRefresh(event, session?.user.id ?? null, session?.access_token ?? null)) {
         const epoch = ++authEpoch;
         const owner = session?.user.id ?? null;
         const cleaned = cache.setOwner(owner);
