@@ -221,3 +221,8 @@ html[data-glass-preference="solid"] :is(.glass-header,.area-nav,.feature-header,
   .prisma-app .prisma-settings-layout > .feature-header {grid-column:1/-1;}
   .prisma-app .prisma-settings-layout > section {min-width:0;height:fit-content;}
 }
+
+/* Own-host/webview visual override; only the verified badge container. */
+#lovable-badge {
+  display: none !important;
+}
