@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -6,7 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useBlocker } from "@tanstack/react-router";
 import {
   ArrowDown,
   ArrowLeft,
@@ -14,6 +16,9 @@ import {
   ArrowUp,
   Download,
   Gamepad2,
+  Gamepad,
+  Layers2,
+  ExternalLink,
   HardDrive,
   LockKeyhole,
   Maximize2,
@@ -21,6 +26,8 @@ import {
   Pause,
   Play,
   Upload,
+  LibraryBig,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -28,7 +35,14 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import {
-  controlFromKey,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   detectRetroSystem,
   RETRO_SYSTEMS,
   localSaveFile,
@@ -42,8 +56,82 @@ import {
   type RetroPlay,
   type RetroSlot,
 } from "@/lib/retro-gba";
-import { RetroInput, dpadDirections } from "@/lib/retro-input";
+import { RetroInput, dpadDirections, standardGamepadControls, resolveKeyboardProfile, type KeyboardProfile } from "@/lib/retro-input";
+import { safePspPlayerUrl } from "@/lib/retro-launch";
+import { readLocalLibrary, addLocalRom, removeLocalRom, localRomFile, type LocalRom } from "@/lib/retro-library";
 import "@/components/retro-gba.css";
+import "@/components/retro-launcher.css";
+
+const NdsPanel = lazy(() =>
+  import("@/components/retro-nds").then((m) => ({ default: m.RetroNdsPanel })),
+);
+type RetroFamily = "handheld" | "nds" | "psp";
+const families = [
+  { id: "handheld", name: "Game Boy", detail: "GBA · GB · GBC", icon: Gamepad2, tint: "lilac" },
+  { id: "nds", name: "Nintendo DS", detail: "NDS · doble pantalla", icon: Layers2, tint: "mint" },
+  {
+    id: "psp",
+    name: "PlayStation Portable",
+    detail: "PSP · consola aislada",
+    icon: Gamepad,
+    tint: "ice",
+  },
+] as const;
+
+// Release gate: pin the exact independent HTTPS origin only after it's tested and
+// approved. The lab permits loopback-to-loopback on another port, never the app origin.
+const APPROVED_PSP_ORIGIN = "";
+function PspPanel() {
+  const destination =
+    typeof window === "undefined"
+      ? null
+      : safePspPlayerUrl(
+          import.meta.env["VITE_RETRO_PSP_URL"],
+          window.location.origin,
+          APPROVED_PSP_ORIGIN,
+        );
+  return (
+    <article className="retro-panel retro-psp-launch">
+      <div className="retro-psp-art" aria-hidden="true">
+        <span className="retro-psp-shape">
+          <span className="retro-psp-preview-dpad" />
+          <span className="retro-psp-preview-screen">
+            <span>RETRO · PLAY</span>
+            <Gamepad size={22} />
+          </span>
+          <span className="retro-psp-preview-buttons">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+        </span>
+      </div>
+      <div className="retro-psp-copy">
+        <span className="retro-kicker">MODO DE JUEGO AISLADO</span>
+        <h2>PlayStation Portable</h2>
+        <p>
+          Consola panorámica y controles táctiles. El reproductor se abre en un entorno separado de
+          tu cuenta para que tus archivos y partidas no salgan del dispositivo.
+        </p>
+        <p className="retro-launch-tip">
+          Solo copias propias o autorizadas. Sin juegos comerciales ni BIOS incluidos.
+        </p>
+        {destination ? (
+          <Button asChild className="retro-launch-action">
+            <a href={destination} rel="noreferrer">
+              <ExternalLink size={18} /> Abrir consola PSP
+            </a>
+          </Button>
+        ) : (
+          <p role="status" className="retro-launch-tip">
+            El reproductor está pendiente de configurar una dirección aislada y verificada.
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
 
 export const Route = createFileRoute("/_authenticated/mundo")({
   head: () => ({
@@ -59,6 +147,33 @@ export const Route = createFileRoute("/_authenticated/mundo")({
 });
 function RetroPage() {
   const { user, loading } = useAuth();
+  const [family, setFamily] = useState<RetroFamily>("handheld");
+  const [handheldBusy, setHandheldBusy] = useState(false);
+  const [ndsOpen, setNdsOpen] = useState(false);
+  useEffect(() => {
+    setFamily("handheld");
+    setHandheldBusy(false);
+    setNdsOpen(false);
+  }, [user?.id]);
+
+  const cancelExit = useRef<HTMLButtonElement>(null);
+  const hasSession = Boolean(user && (handheldBusy || ndsOpen));
+  const needsBlock = useCallback(
+    ({ next, current }: { next: { pathname: string }; current: { pathname: string } }) =>
+      hasSession && next.pathname !== current.pathname && next.pathname !== "/auth",
+    [hasSession],
+  );
+  const blocker = useBlocker({
+    shouldBlockFn: needsBlock,
+    enableBeforeUnload: hasSession,
+    withResolver: true,
+    disabled: !user,
+  });
+  useEffect(() => {
+    if (blocker.status === "blocked" && document.fullscreenElement)
+      void document.exitFullscreen().catch(() => {});
+  }, [blocker.status]);
+
   return (
     <section className="retro-room">
       <header className="feature-header retro-heading">
@@ -79,8 +194,89 @@ function RetroPage() {
           Preparando tu espacio…
         </p>
       ) : (
-        <RetroSession key={user.id} userId={user.id} />
+        <>
+          <nav className="retro-launcher" aria-label="Elegir familia de consolas">
+            {families.map(({ id, name, detail, icon: Icon, tint }) => (
+              <button
+                type="button"
+                key={id}
+                data-tint={tint}
+                aria-pressed={family === id}
+                disabled={(handheldBusy || family === "nds") && family !== id}
+                onClick={() => setFamily(id)}
+              >
+                <span className="retro-launch-icon">
+                  <Icon size={22} />
+                </span>
+                <span className="retro-launch-title">
+                  <b>{name}</b>
+                  <small>{detail}</small>
+                </span>
+                <span className="retro-launch-led" aria-hidden="true" />
+              </button>
+            ))}
+          </nav>
+          {(handheldBusy || family === "nds") && (
+            <p className="retro-switch-hint" role="status">
+              Guarda y cierra tu sesión actual para cambiar de consola.
+            </p>
+          )}
+          {family === "handheld" && (
+            <RetroSession key={user.id} userId={user.id} onBusyChange={setHandheldBusy} navigationBlocked={blocker.status === "blocked"} />
+          )}
+          {family === "nds" && (
+            <Suspense fallback={<p role="status">Preparando Nintendo DS…</p>}>
+              <NdsPanel
+                key={user.id}
+                navigationBlocked={blocker.status === "blocked"}
+                onOpenChange={setNdsOpen}
+                onBack={() => {
+                  setNdsOpen(false);
+                  setFamily("handheld");
+                }}
+              />
+            </Suspense>
+          )}
+          {family === "psp" && <PspPanel />}
+        </>
       )}
+      <Dialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(open) => {
+          if (!open && blocker.status === "blocked") blocker.reset();
+        }}
+      >
+        <DialogContent
+          className="!z-[1200]"
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            cancelExit.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>¿Salir de la partida?</DialogTitle>
+            <DialogDescription>
+              Antes de cambiar de página, guarda tu progreso. Si sales sin guardar, podrías perder
+              los cambios de esta sesión.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              ref={cancelExit}
+              variant="outline"
+              onClick={() => blocker.status === "blocked" && blocker.reset()}
+            >
+              Seguir jugando
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => blocker.status === "blocked" && blocker.proceed()}
+            >
+              Salir de la consola
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -96,7 +292,15 @@ const keys: Record<GbaControl, string> = {
   start: "START",
   select: "SELECT",
 };
-function RetroSession({ userId }: { userId: string }) {
+function RetroSession({
+  userId,
+  onBusyChange,
+  navigationBlocked,
+}: {
+  userId: string;
+  onBusyChange: (value: boolean) => void;
+  navigationBlocked: boolean;
+}) {
   const [authorized, setAuthorized] = useState(false),
     [file, setFile] = useState<File | null>(null),
     [phase, setPhase] = useState<"idle" | "starting" | "running" | "paused" | "closing">("idle"),
@@ -106,14 +310,35 @@ function RetroSession({ userId }: { userId: string }) {
     [busy, setBusy] = useState(false),
     [confirmSlot, setConfirmSlot] = useState<number | null>(null),
     [frames, setFrames] = useState(0);
+  const [library, setLibrary] = useState<LocalRom[]>([]);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [libraryWarning, setLibraryWarning] = useState("");
+  const [removeConfirm, setRemoveConfirm] = useState<string | null>(null);
+  const libraryOp = useRef(false);
+  useEffect(() => {
+    let valid = true;
+    readLocalLibrary(userId).then(items => { if(valid) setLibrary(items); }).catch(() => {if(valid) setLibraryWarning("El almacenamiento local no está disponible.");});
+    return () => {valid=false;};
+  }, [userId]);
+  useEffect(() => {
+    onBusyChange(phase !== "idle");
+  }, [phase, onBusyChange]);
   const [system, setSystem] = useState<RetroSystem>("gba"),
     [systemFilter, setSystemFilter] = useState<RetroSystem | "all">("all");
+  const [keyboardProfile, setKeyboardProfile] = useState<KeyboardProfile>("classic");
+  const [enablePad, setEnablePad] = useState(false);
+  const [swapPadFace, setSwapPadFace] = useState(false);
+  const [padConnected, setPadConnected] = useState(false);
   const [held, setHeld] = useState<GbaControl[]>([]),
     [immersive, setImmersive] = useState<"none" | "native" | "modal" | "fixed">("none");
   const shell = useRef<HTMLDialogElement>(null),
     immersiveRef = useRef<typeof immersive>("none"),
     returnFocus = useRef<HTMLElement | null>(null),
+    immersiveGeneration=useRef(0),
+    immersivePendingRef=useRef(false),
+    navigationPaused=useRef(false),
     pulseTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [immersivePending,setImmersivePending]=useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
     play = useRef<RetroPlay | null>(null),
     epoch = useRef(0),
@@ -141,8 +366,44 @@ function RetroSession({ userId }: { userId: string }) {
     pulseTimers.current.clear();
     inputRef.current?.clear();
   }, []);
+  // A controller is opt-in per session, never polled while paused, hidden or on another page.
+  useEffect(() => {
+    if (!enablePad || phase !== "running" || navigationBlocked || typeof navigator.getGamepads !== "function") {
+      inputRef.current?.release("gamepad");
+      setPadConnected(false);
+      return;
+    }
+    let frame = 0, last = -100, connected = false, index = -1, requireNeutral=true;
+    const poll = (now: number) => {
+      frame = requestAnimationFrame(poll);
+      if (now - last < 30) return;
+      last = now;
+      let pad: Gamepad | undefined;
+      if (!document.hidden && document.hasFocus()) {
+        try { pad = Array.from(navigator.getGamepads()).find(p => p?.connected && p.mapping === "standard") ?? undefined; } catch {}
+      }
+      if (index !== (pad?.index ?? -1)) {
+        inputRef.current?.release("gamepad");
+        index = pad?.index ?? -1;
+        requireNeutral=true;
+      }
+      if (connected !== Boolean(pad)) { connected = Boolean(pad); setPadConnected(connected); }
+      const controls=pad?standardGamepadControls(pad,swapPadFace):[];
+      if(!pad){requireNeutral=true;inputRef.current?.release("gamepad");}
+      else if(requireNeutral){if(!controls.length)requireNeutral=false;inputRef.current?.release("gamepad");}
+      else inputRef.current?.set("gamepad",controls);
+    };
+    frame = requestAnimationFrame(poll);
+    const neutral=()=>{requireNeutral=true;inputRef.current?.release("gamepad");};
+    window.addEventListener("blur",neutral);document.addEventListener("visibilitychange",neutral);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("blur",neutral);document.removeEventListener("visibilitychange",neutral);
+      inputRef.current?.release("gamepad");
+    };
+  }, [enablePad, phase, swapPadFace, navigationBlocked]);
   const press = (id: string, controls: GbaControl[]) => {
-    if (!play.current || phase !== "running") return;
+    if (!play.current || phase !== "running" || navigationBlocked) return;
     inputRef.current?.set(id, controls);
   };
   const release = (id: string) => inputRef.current?.release(id);
@@ -164,6 +425,7 @@ function RetroSession({ userId }: { userId: string }) {
     setImmersive(mode);
   };
   const exitImmersive = useCallback(() => {
+    ++immersiveGeneration.current; immersivePendingRef.current=false;setImmersivePending(false);
     releaseAll();
     const el = shell.current;
     const mode = immersiveRef.current;
@@ -175,36 +437,32 @@ function RetroSession({ userId }: { userId: string }) {
       el.close();
       el.setAttribute("open", "");
     }
-    returnFocus.current?.focus({ preventScroll: true });
+    if(!navigationPaused.current)returnFocus.current?.focus({ preventScroll: true });
     returnFocus.current = null;
   }, [releaseAll]);
   const expand = async () => {
-    if (!shell.current) return;
-    if (immersiveRef.current !== "none") {
-      exitImmersive();
-      return;
-    }
+    if (!shell.current || immersivePendingRef.current || navigationBlocked) return;
+    if (immersiveRef.current !== "none") { exitImmersive(); return; }
     releaseAll();
-    const el = shell.current;
+    const el = shell.current, token=++immersiveGeneration.current;
+    immersivePendingRef.current=true;setImmersivePending(true);
     returnFocus.current = document.activeElement as HTMLElement;
+    const valid=()=>mounted.current&&token===immersiveGeneration.current&&!navigationPaused.current&&shell.current===el;
     try {
       if (!el.requestFullscreen) throw Error("No native fullscreen");
       await el.requestFullscreen();
-      if (!mounted.current) return;
-      immersiveMode("native");
+      if (!valid()) { if(document.fullscreenElement===el)void document.exitFullscreen().catch(()=>{});return; }
+      immersiveMode(document.fullscreenElement===el?"native":"fixed");
     } catch {
-      if (!mounted.current) return;
+      if (!valid()) return;
       try {
         if (!el.showModal) throw Error("No modal");
-        el.close();
-        el.showModal();
-        immersiveMode("modal");
-      } catch {
-        el.setAttribute("open", "");
-        immersiveMode("fixed");
-      }
+        el.close();el.showModal();immersiveMode("modal");
+      } catch { el.setAttribute("open", "");immersiveMode("fixed"); }
+    } finally {
+      if(valid()){immersivePendingRef.current=false;setImmersivePending(false);}
     }
-    canvas.current?.focus({ preventScroll: true });
+    if(valid())canvas.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
     const onFullscreen = () => {
@@ -224,7 +482,7 @@ function RetroSession({ userId }: { userId: string }) {
   const reconcile = useCallback(() => {
     const engine = play.current;
     if (!engine) return;
-    if (manualPause.current || hidden.current) {
+    if (manualPause.current || hidden.current || navigationPaused.current) {
       releaseAll();
       engine.pause("retro-host");
       setPhase("paused");
@@ -233,6 +491,11 @@ function RetroSession({ userId }: { userId: string }) {
       setPhase("running");
     }
   }, [releaseAll]);
+  useEffect(()=>{
+    navigationPaused.current=navigationBlocked;
+    if(navigationBlocked)exitImmersive();
+    reconcile();
+  },[navigationBlocked,exitImmersive,reconcile]);
   useEffect(() => {
     mounted.current = true;
     const onVisibility = () => {
@@ -245,6 +508,8 @@ function RetroSession({ userId }: { userId: string }) {
     return () => {
       mounted.current = false;
       ++epoch.current;
+      ++immersiveGeneration.current;immersivePendingRef.current=false;
+      if(document.fullscreenElement===shell.current)void document.exitFullscreen().catch(()=>{});
       releaseAll();
       stopFrames.current();
       const e = play.current;
@@ -257,6 +522,7 @@ function RetroSession({ userId }: { userId: string }) {
   }, [releaseAll, reconcile]);
   const choose = (next: File | undefined) => {
     setMessage("");
+    setAuthorized(false);
     if (!next) {
       setFile(null);
       return;
@@ -266,9 +532,36 @@ function RetroSession({ userId }: { userId: string }) {
     if (error) setMessage(error);
     else setSystem(detectRetroSystem(next.name));
   };
+  async function saveToLibrary() {
+    if (!file || !authorized || phase !== "idle" || libraryOp.current) return;
+    libraryOp.current = true; setLibraryBusy(true);setLibraryWarning("");
+    try {
+      await addLocalRom(userId,file);
+      const items = await readLocalLibrary(userId);
+      if(mounted.current){setLibrary(items);setLibraryWarning("Cartucho añadido a la biblioteca local.");}
+    } catch(err) {
+      if(mounted.current)setLibraryWarning(err instanceof Error ? err.message : "No se pudo guardar el cartucho.");
+    } finally {libraryOp.current=false;if(mounted.current)setLibraryBusy(false);}
+  }
+  async function selectLibrary(entry:LocalRom) {
+    if(phase!=="idle"||libraryOp.current)return;
+    libraryOp.current=true;setLibraryBusy(true);setLibraryWarning("");
+    try {const next=await localRomFile(entry);if(mounted.current){setSystemFilter("all");choose(next);}}
+    catch {if(mounted.current)setLibraryWarning("No se pudo comprobar el archivo local. Selecciona una copia válida.");}
+    finally{libraryOp.current=false;if(mounted.current)setLibraryBusy(false);}
+  }
+  async function deleteLibrary(id:string) {
+    if(phase!=="idle"||libraryOp.current)return;
+    if(removeConfirm!==id){setRemoveConfirm(id);return;}
+    setRemoveConfirm(null);libraryOp.current=true;setLibraryBusy(true);setLibraryWarning("");
+    try {await removeLocalRom(userId,id);const items=await readLocalLibrary(userId);if(mounted.current){setLibrary(items);setLibraryWarning("Copia local eliminada; el archivo original y las partidas guardadas no se modificaron.");}}
+    catch{if(mounted.current)setLibraryWarning("No se pudo eliminar la copia local.");}
+    finally{libraryOp.current=false;if(mounted.current)setLibraryBusy(false);}
+  }
   const start = async () => {
     if (!file || !authorized || !canvas.current || phase !== "idle" || op.current) return;
     op.current = true;
+    onBusyChange(true);
     const token = ++epoch.current;
     const target = canvas.current;
     setPhase("starting");
@@ -330,8 +623,9 @@ function RetroSession({ userId }: { userId: string }) {
         setSlots([]);
         setFile(null);
         setAuthorized(false);
+        setEnablePad(false);
         setConfirmSlot(null);
-        setMessage("Sesión cerrada. El archivo de juego no se conserva.");
+        setMessage("Sesión cerrada. Solo se conservan las copias que hayas añadido a tu biblioteca.");
         const ctx = canvas.current?.getContext("2d");
         if (ctx && canvas.current) ctx.clearRect(0, 0, canvas.current.width, canvas.current.height);
       }
@@ -382,9 +676,11 @@ function RetroSession({ userId }: { userId: string }) {
     }
   };
   const download = async (slot: number) => {
-    if (!play.current || op.current) return;
+    const engine=play.current,token=epoch.current;
+    if (!engine || op.current) return;
     try {
-      const data = await localSaveFile(play.current, slot);
+      const data = await localSaveFile(engine, slot);
+      if(!mounted.current||epoch.current!==token||play.current!==engine)return;
       const url = URL.createObjectURL(data);
       const link = document.createElement("a");
       link.href = url;
@@ -392,7 +688,7 @@ function RetroSession({ userId }: { userId: string }) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      setMessage("No hay una copia persistente para esta ranura.");
+      if(mounted.current&&epoch.current===token)setMessage("No hay una copia persistente para esta ranura.");
     }
   };
   const pointerDown = (e: PointerEvent<HTMLButtonElement>, c: GbaControl) => {
@@ -470,6 +766,7 @@ function RetroSession({ userId }: { userId: string }) {
             type="button"
             aria-label={immersive === "none" ? "Ampliar pantalla" : "Salir de pantalla ampliada"}
             onClick={() => void expand()}
+            disabled={immersivePending||navigationBlocked}
             title={immersive === "none" ? "Ampliar pantalla" : "Salir de pantalla ampliada"}
           >
             {immersive === "none" ? <Maximize2 size={19} /> : <Minimize2 size={19} />}
@@ -480,14 +777,14 @@ function RetroSession({ userId }: { userId: string }) {
             <div
               className="retro-screen"
               onKeyDown={(e: KeyboardEvent) => {
-                const c = controlFromKey(e.code);
+                const c = resolveKeyboardProfile(keyboardProfile, e.code);
                 if (c && active) {
                   e.preventDefault();
                   if (!e.repeat) press(`k:${e.code}`, [c]);
                 }
               }}
               onKeyUp={(e) => {
-                const c = controlFromKey(e.code);
+                const c = resolveKeyboardProfile(keyboardProfile, e.code);
                 if (c) {
                   e.preventDefault();
                   release(`k:${e.code}`);
@@ -500,7 +797,7 @@ function RetroSession({ userId }: { userId: string }) {
                 height={160}
                 ref={canvas}
                 tabIndex={active ? 0 : -1}
-                aria-label="Pantalla de juego. Flechas, X, Z, A, S, Enter y Shift derecho."
+                aria-label={keyboardProfile === "classic" ? "Pantalla de juego. Flechas, X, Z, A, S, Enter y Shift derecho." : "Pantalla de juego. W A S D, K, J, Q, E, Enter y Shift derecho."}
                 data-frames={frames}
               />
               {!active && (
@@ -611,21 +908,24 @@ function RetroSession({ userId }: { userId: string }) {
                   <button
                     type="button"
                     aria-pressed={systemFilter === "all"}
+                    disabled={libraryBusy||phase!=="idle"}
                     onClick={() => setSystemFilter("all")}
                   >
                     Todas
                   </button>
                 </div>
                 <div className="retro-systems">
-                  {RETRO_SYSTEMS.map((s) => (
+                  {RETRO_SYSTEMS.filter((s) => s.ready).map((s) => (
                     <button
                       key={s.id}
                       type="button"
                       aria-pressed={systemFilter === s.id}
                       data-ready={s.ready}
+                      disabled={libraryBusy||phase!=="idle"}
                       onClick={() => {
                         setSystemFilter(s.id);
                         setFile(null);
+                        setAuthorized(false);
                         setMessage(s.ready ? "" : `${s.name}: motor aún por validar.`);
                       }}
                     >
@@ -651,7 +951,7 @@ function RetroSession({ userId }: { userId: string }) {
                           ? ".gbc"
                           : ".gba,.gb,.gbc"
                   }
-                  disabled={phase !== "idle" || systemFilter === "nds" || systemFilter === "psp"}
+                  disabled={libraryBusy || phase !== "idle" || systemFilter === "nds" || systemFilter === "psp"}
                   onChange={(e) => choose(e.target.files?.[0])}
                 />
               </label>
@@ -660,13 +960,13 @@ function RetroSession({ userId }: { userId: string }) {
                   type="checkbox"
                   checked={authorized}
                   onChange={(e) => setAuthorized(e.target.checked)}
-                  disabled={phase !== "idle"}
+                  disabled={libraryBusy || phase !== "idle"}
                 />
                 Confirmo que puedo usar este archivo.
               </label>
               <Button
                 className="retro-primary"
-                disabled={!authorized || !file || phase !== "idle"}
+                disabled={!authorized || !file || phase !== "idle" || libraryBusy}
                 onClick={() => void start()}
               >
                 <Play size={17} /> {phase === "starting" ? "Iniciando…" : "Iniciar juego"}
@@ -676,7 +976,7 @@ function RetroSession({ userId }: { userId: string }) {
             <>
               <p className="retro-name">{file?.name}</p>
               <div className="retro-toolbar">
-                <Button variant="outline" onClick={() => void expand()}>
+                <Button variant="outline" disabled={immersivePending||navigationBlocked} onClick={() => void expand()}>
                   <Maximize2 size={16} /> Pantalla ampliada
                 </Button>
                 <Button variant="outline" disabled={busy} onClick={() => void close()}>
@@ -694,6 +994,38 @@ function RetroSession({ userId }: { userId: string }) {
               {message}
             </p>
           )}
+        </article>
+        <article className="retro-panel retro-config">
+          <div className="retro-panel-heading"><LibraryBig size={19}/><h2>Mi biblioteca</h2></div>
+          <p>Opcional: conserva copias propias en este navegador, sin subirlas. No es una caja fuerte: otras personas que usen este mismo perfil del navegador podrían acceder al almacenamiento local.</p>
+          {phase === "idle" && <Button variant="outline" disabled={!file||!authorized||libraryBusy} onClick={()=>void saveToLibrary()}><HardDrive size={16}/> Guardar cartucho localmente</Button>}
+          <div className="retro-local-list">
+            {library.length===0 ? <p className="retro-launch-tip">Todavía no tienes cartuchos en la biblioteca.</p> : library.map(entry=><div key={entry.id} className="retro-local-entry">
+              <button type="button" disabled={phase!=="idle"||libraryBusy} onClick={()=>void selectLibrary(entry)} aria-label={"Seleccionar "+entry.name}><b>{entry.name}</b><small>{entry.system.toUpperCase()} · {(entry.size/1024/1024).toFixed(2)} MB</small></button>
+              <button type="button" disabled={phase!=="idle"||libraryBusy} onClick={()=>void deleteLibrary(entry.id)} aria-label={(removeConfirm===entry.id?"Confirmar quitar ":"Quitar ")+entry.name}>{removeConfirm===entry.id?"Confirmar":<Trash2 size={17}/>}</button>
+            </div>)}
+          </div>
+          {libraryWarning&&<p role="status" className="retro-launch-tip">{libraryWarning}</p>}
+        </article>
+        <article className="retro-panel retro-config">
+          <div className="retro-panel-heading">
+            <Gamepad size={19} /><h2>Controles</h2>
+          </div>
+          <label className="retro-control-choice">
+            Teclado
+            <select aria-label="Perfil de teclado" value={keyboardProfile} onChange={(e) => { releaseAll(); setKeyboardProfile(e.target.value === "wasd" ? "wasd" : "classic"); }}>
+              <option value="classic">Clásico · flechas + X/Z</option>
+              <option value="wasd">WASD · K/J</option>
+            </select>
+          </label>
+          <label className="retro-check">
+            <input type="checkbox" checked={enablePad} onChange={e => { releaseAll(); setEnablePad(e.target.checked); }} />
+            Usar mando Bluetooth o USB
+          </label>
+          {enablePad && <>
+            <p role="status" className="retro-launch-tip">{padConnected ? "Mando estándar conectado." : active ? "Conecta un mando compatible y pulsa un botón." : "El mando se detectará al iniciar la partida."}</p>
+            <label className="retro-check"><input type="checkbox" checked={swapPadFace} onChange={e => { releaseAll(); setSwapPadFace(e.target.checked); }} /> Intercambiar A y B</label>
+          </>}
         </article>
         <article className="retro-panel retro-config">
           <div className="retro-panel-heading">
@@ -745,7 +1077,7 @@ function RetroSession({ userId }: { userId: string }) {
             <h2>Tu partida es tuya</h2>
           </div>
           <p>
-            La ROM vive en memoria durante la sesión. Los guardados se quedan en el dispositivo,
+            La ROM vive en memoria durante la sesión, salvo que elijas guardarla en la biblioteca local. Los guardados se quedan en el dispositivo,
             separados por cuenta y archivo. No se envían al servidor.
           </p>
           <p>
