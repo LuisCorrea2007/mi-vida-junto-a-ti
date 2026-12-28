@@ -563,7 +563,7 @@ function NoteDetail() {
         <ArrowLeft className="size-4" /> Notas
       </Link>
 
-      <article className="surface animate-fade-up p-4 sm:p-7">
+      <article className="reading-paper surface p-4 sm:p-7">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{labelFor(NOTE_CATEGORIES, note.category)}</Badge>
           <span className="text-xs text-muted-foreground">

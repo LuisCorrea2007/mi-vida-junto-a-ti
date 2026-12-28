@@ -210,7 +210,7 @@ function CuponesPage() {
     <div className="space-y-8">
       {hearts}
 
-      <section className="surface warm-gradient p-5 text-center sm:p-8">
+      <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Regalos para canjear</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Cupones de amor</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
@@ -226,7 +226,7 @@ function CuponesPage() {
               <Plus className="mr-2 size-4" /> Crear cupón
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogContent presentation="sheet" className="max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Nuevo cupón</DialogTitle>
             </DialogHeader>
@@ -326,7 +326,7 @@ function CuponesPage() {
         </Dialog>
       </section>
 
-      <section className="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <section className="feature-toolbar surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-2">
           {(
             [

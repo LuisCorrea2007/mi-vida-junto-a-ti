@@ -122,7 +122,7 @@ function DiaryPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestro diario</p>
           <h1 className="font-display text-3xl font-semibold">Cada capítulo que escribimos juntos</h1>
@@ -134,7 +134,7 @@ function DiaryPage() {
               <Plus className="mr-1 size-4" /> Añadir momento
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent presentation="sheet">
             <DialogHeader>
               <DialogTitle className="font-display">Nuevo momento</DialogTitle>
             </DialogHeader>
@@ -244,7 +244,7 @@ function DiaryPage() {
           {visible.map((m) => (
             <li key={m.id} id={m.id} className="animate-fade-up relative scroll-mt-24 target:ring-2 target:ring-primary">
               <span className="absolute -left-[31px] top-2 size-3 rounded-full bg-primary ring-4 ring-background" />
-              <div className="surface p-5">
+              <div className="timeline-memory surface p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">

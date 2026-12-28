@@ -229,7 +229,7 @@ function CancionesPage() {
     <div className="space-y-8">
       {hearts}
 
-      <section className="surface warm-gradient p-5 text-center sm:p-8">
+      <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestra banda sonora</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Canciones y frases</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
@@ -241,7 +241,7 @@ function CancionesPage() {
               <Plus className="mr-2 size-4" /> Añadir canción
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent presentation="sheet">
             <DialogHeader>
               <DialogTitle>Nueva canción</DialogTitle>
             </DialogHeader>
@@ -306,7 +306,7 @@ function CancionesPage() {
         {visibleSongs.length ? (
           <ul className="grid gap-4 sm:grid-cols-2">
             {visibleSongs.map((s) => (
-              <li key={s.id} id={s.id} className="surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
+              <li key={s.id} id={s.id} className="playlist-track surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
                 <div className="flex items-start gap-3">
                   <Music className="mt-1 size-4 shrink-0 text-primary" />
                   <div className="min-w-0 flex-1">

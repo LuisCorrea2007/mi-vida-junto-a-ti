@@ -158,12 +158,12 @@ function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <header>
+      <header className="feature-header">
         <h1 className="font-display text-3xl font-semibold">Ajustes</h1>
         <p className="text-sm text-muted-foreground">Su perfil y los detalles del espacio.</p>
       </header>
 
-      <section className="surface space-y-5 p-6">
+      <section className="settings-group surface space-y-5 p-6">
         <div className="flex items-center gap-4">
           <Avatar className="size-16 border">
             <AvatarImage src={avatar ?? undefined} alt={profile?.name ?? "Perfil"} />
@@ -223,7 +223,7 @@ function SettingsPage() {
         </Button>
       </section>
 
-      <section className="surface space-y-4 p-6">
+      <section className="settings-group surface space-y-4 p-6">
         <div className="flex items-center gap-2">
           <HeartHandshake className="size-5 text-primary" />
           <h2 className="font-display text-xl font-semibold">Su espacio de pareja</h2>
@@ -291,7 +291,7 @@ function SettingsPage() {
       <PushSection userId={user?.id} />
       <InstallSection />
 
-      <section className="surface p-6">
+      <section className="settings-group surface p-6">
         <h2 className="font-display text-xl font-semibold">Almacenamiento</h2>
 
         <p className="mt-2 text-sm text-muted-foreground">

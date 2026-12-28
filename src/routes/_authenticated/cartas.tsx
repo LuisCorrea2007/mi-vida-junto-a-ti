@@ -95,19 +95,19 @@ function CartasPage() {
 
   return (
     <div className="space-y-8">
-      <header className="animate-fade-up">
+      <header className="feature-header animate-fade-up">
         <p className="text-sm uppercase tracking-[0.2em] text-primary">Cartas de amor</p>
         <h1 className="mt-2 font-display text-4xl font-semibold">Lo que el corazón dice despacio</h1>
         <p className="mt-2 max-w-xl text-muted-foreground">Escribe sin prisa. Tu carta llega en un sobre cerrado y solo se abre cuando tu amor decide leerla.</p>
       </header>
 
-      <form className="surface animate-fade-up space-y-4 p-5 [animation-delay:80ms]" onSubmit={(e) => { e.preventDefault(); if (title.trim() && content.trim()) send.mutate(); }}>
+      <form className="letter-composer surface space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); if (title.trim() && content.trim()) send.mutate(); }}>
         <div className="flex items-center gap-2 text-sm font-medium"><Feather className="size-4 text-primary" /> Nueva carta</div>
         <Input maxLength={120} placeholder="Para la persona que me cambió la vida…" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Título" />
         <Textarea maxLength={8000} rows={7} placeholder="Hoy quiero contarte algo que no siempre sé decir en voz alta…" value={content} onChange={(e) => setContent(e.target.value)} aria-label="Carta" className="font-serif text-base leading-relaxed" />
         <div className="flex flex-wrap items-center gap-2">
           {MOODS.map((m) => (
-            <button type="button" key={m.value} onClick={() => setMood(m.value)} className={cn("flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm transition-all", mood === m.value ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
+            <button type="button" key={m.value} aria-pressed={mood===m.value} onClick={() => setMood(m.value)} className={cn("flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm transition-all", mood === m.value ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
               <m.icon className="size-4" /> {m.label}
             </button>
           ))}
@@ -128,7 +128,7 @@ function CartasPage() {
             const M = moodOf(l.mood);
             const sealed = !l.opened_at && l.user_id !== user?.id;
             return (
-              <button key={l.id} onClick={() => void open(l)} style={{ animationDelay: `${i * 50}ms` }} className="surface animate-fade-up group space-y-3 p-5 text-left">
+              <button key={l.id} onClick={() => void open(l)} style={{ animationDelay: `${i * 50}ms` }} className="letter-envelope surface group space-y-3 p-5 text-left">
                 <div className="flex items-center justify-between">
                   <span className={cn("flex size-10 items-center justify-center rounded-full bg-primary/15 text-primary transition-transform group-hover:scale-110", sealed && "animate-heartbeat")}>{sealed ? <Mail className="size-5" /> : <MailOpen className="size-5" />}</span>
                   <span className="flex items-center gap-1 text-xs text-muted-foreground"><M.icon className="size-3.5" /> {M.label}</span>

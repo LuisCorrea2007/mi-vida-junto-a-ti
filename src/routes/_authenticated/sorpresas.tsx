@@ -138,7 +138,7 @@ function SorpresasPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-6">
-      <header className="flex flex-wrap items-center gap-3">
+      <header className="feature-header flex flex-wrap items-center gap-3">
         <div className="grid size-11 place-items-center rounded-2xl bg-primary/15 text-primary">
           <PartyPopper className="size-5" />
         </div>
@@ -218,7 +218,7 @@ function SorpresasPage() {
             const isMine = s.user_id === user?.id;
             const unlocked = s.unlock_date <= today();
             return (
-              <li key={s.id} className="surface space-y-3 p-5">
+              <li key={s.id} className="surprise-card surface space-y-3 p-5">
                 <div className="flex items-start gap-3">
                   <span className="text-3xl"><Glyph name={s.emoji} /></span>
                   <div className="min-w-0 flex-1">

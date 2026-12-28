@@ -156,7 +156,7 @@ function DedicationsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Para siempre</p>
           <h1 className="mt-1 font-display text-3xl font-semibold">Dedicatorias</h1>
@@ -170,7 +170,7 @@ function DedicationsPage() {
               <Gift className="mr-2 size-4" /> Dedicar algo
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-lg">
+          <DialogContent presentation="sheet" className="max-w-lg">
             <NewDedicationForm
               userId={user?.id}
               partnerId={couple?.partnerId ?? null}
@@ -466,7 +466,7 @@ function DedicationCard({
     <>
       <article
         id={`ded-${d.id}`}
-        className="surface group flex flex-col p-5 transition-shadow target:ring-2 target:ring-primary hover:shadow-[var(--shadow-lift)]"
+        className="dedication-card surface group flex flex-col p-5 transition-shadow target:ring-2 target:ring-primary hover:shadow-[var(--shadow-lift)]"
       >
         <button className="flex-1 text-left" onClick={() => setOpen(true)}>
           <div className="flex items-start justify-between gap-2">

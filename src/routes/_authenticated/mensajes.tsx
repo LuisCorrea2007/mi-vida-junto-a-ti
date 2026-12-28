@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CornerUpLeft, Send, SmilePlus, Trash2, X } from "lucide-react";
+import { CornerUpLeft, Send, SmilePlus, Trash2, X, Heart, Search } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -44,6 +44,7 @@ function MensajesPage() {
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [picker, setPicker] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
 
   const { data: msgs = [] } = useQuery({
     queryKey: ["private_messages"],
@@ -71,7 +72,8 @@ function MensajesPage() {
   const nameOf = (id: string) => (id === user?.id ? "Tú" : profiles.find((p) => p.id === id)?.name || "Tu pareja");
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const thread=threadRef.current;
+    if(thread) thread.scrollTop=thread.scrollHeight;
   }, [msgs.length]);
 
   // Marcar como leídos los mensajes de la pareja
@@ -119,22 +121,23 @@ function MensajesPage() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-8rem)] max-w-3xl flex-col gap-3">
-      <header className="flex flex-wrap items-end justify-between gap-2">
+    <div className="chat-page mx-auto flex max-w-3xl flex-col gap-3">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="font-display text-3xl font-semibold">Mensajes</h1>
           <p className="text-sm text-muted-foreground">Solo para los dos. Toca un mensaje para responder o reaccionar.</p>
         </div>
-        <input
+        <div className="chat-search"><Search className="size-4 text-muted-foreground" aria-hidden="true"/><input
+          aria-label="Buscar mensajes"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Buscar mensajes…"
-          className="h-9 w-48 rounded-full border border-border bg-card/60 px-4 text-sm outline-none focus:border-primary"
-        />
+          className="min-w-0 flex-1 bg-transparent px-1 text-sm outline-none"
+        />{q&&<button type="button" aria-label="Limpiar búsqueda de mensajes" onClick={()=>setQ("")}><X className="size-4"/></button>}</div>
       </header>
 
-      <div className="flex-1 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card/40 p-4">
-        {msgs.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Aún no hay mensajes. ¡Escribe el primero!</p>}
+      <div ref={threadRef} className="chat-thread flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-label="Conversación privada">
+        {msgs.length === 0 && <div className="chat-empty"><Heart className="size-9 text-primary"/><h2 className="font-semibold">Su conversación empieza aquí</h2><p className="text-sm text-muted-foreground">Aún no hay mensajes. ¡Escribe el primero!</p></div>}
         {q && shown.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No hay mensajes con “{q}”.</p>}
         {shown.map((m) => {
           const mine = m.user_id === user?.id;
@@ -142,7 +145,7 @@ function MensajesPage() {
           const groups = EMOJIS.map((e) => ({ e, list: reactions.filter((r) => r.message_id === m.id && r.emoji === e) })).filter((g) => g.list.length);
           return (
             <div key={m.id} className={cn("group flex flex-col", mine ? "items-end" : "items-start")}>
-              <div className={cn("max-w-[80%] rounded-2xl px-4 py-2 shadow-sm", mine ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground")}>
+              <div className={cn("chat-bubble max-w-[85%] px-4 py-2", mine ? "chat-bubble-mine bg-primary text-primary-foreground" : "chat-bubble-other bg-card text-foreground")}>
                 {parent && (
                   <div className="mb-1 border-l-2 border-current/40 pl-2 text-xs opacity-75">
                     <span className="font-medium">{nameOf(parent.user_id)}:</span> {parent.content.slice(0, 80)}
@@ -181,9 +184,9 @@ function MensajesPage() {
                 )}
               </div>
               {picker === m.id && (
-                <div className="flex gap-1 rounded-full border border-border bg-card px-2 py-1">
+                <div className="reaction-tray flex flex-wrap gap-1 rounded-full border border-border bg-card px-2 py-1">
                   {EMOJIS.map((e) => (
-                    <button key={e} className="text-lg transition hover:scale-125" onClick={() => toggleReaction(m.id, e)}>
+                    <button key={e} aria-label={`Reacción ${e}`} className="reaction-choice text-lg" onClick={() => toggleReaction(m.id, e)}>
                       <Glyph name={e} />
                     </button>
                   ))}
@@ -206,7 +209,7 @@ function MensajesPage() {
         </div>
       )}
       <form
-        className="flex items-end gap-2"
+        className="chat-composer flex items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           send.mutate();
@@ -216,12 +219,12 @@ function MensajesPage() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              send.mutate();
+              if(text.trim() && !send.isPending) send.mutate();
             }
           }}
-          placeholder="Escribe algo bonito…"
+          aria-label="Escribir mensaje" placeholder="Escribe algo bonito…"
           rows={1}
           className="min-h-11 resize-none"
         />

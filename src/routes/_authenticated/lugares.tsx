@@ -136,7 +136,7 @@ function LugaresPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 font-display text-3xl font-semibold">
             <MapPinned className="size-7 text-primary" /> Nuestros lugares
@@ -146,7 +146,7 @@ function LugaresPage() {
         <Button variant="outline" className="rounded-full" onClick={randomPick}>¿A dónde vamos?</Button>
       </header>
 
-      <div className="rounded-2xl border bg-card/60 p-4">
+      <div className="map-stage rounded-2xl border bg-card/60 p-4">
         <div className="mb-2 flex justify-between text-sm">
           <span>{visitedCount} de {places.length} visitados</span>
           <span className="text-primary">{pct}%</span>

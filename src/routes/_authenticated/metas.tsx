@@ -211,7 +211,7 @@ function MetasPage() {
     <div className="space-y-8">
       {hearts}
 
-      <section className="surface warm-gradient p-5 text-center sm:p-8">
+      <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Sueños con fecha</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Metas juntos</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
@@ -227,7 +227,7 @@ function MetasPage() {
               <Plus className="mr-2 size-4" /> Nueva meta
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogContent presentation="sheet" className="max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Nueva meta</DialogTitle>
             </DialogHeader>
@@ -289,6 +289,7 @@ function MetasPage() {
           ).map((t) => (
             <Button
               key={t.key}
+              aria-pressed={tab===t.key}
               size="sm"
               variant={tab === t.key ? "default" : "outline"}
               className="rounded-full"
@@ -313,7 +314,7 @@ function MetasPage() {
             const mine = g.user_id === user?.id;
             const own = contributions.filter((c) => c.goal_id === g.id).slice(0, 4);
             return (
-              <li key={g.id} id={g.id} className={cn("surface p-5 scroll-mt-24", g.is_completed && "opacity-70")}>
+              <li key={g.id} id={g.id} className={cn("goal-card surface p-5 scroll-mt-24", g.is_completed && "opacity-70")}>
                 <div className="flex items-start gap-3">
                   <span className="text-2xl"><Glyph name={g.emoji} /></span>
                   <div className="min-w-0 flex-1">

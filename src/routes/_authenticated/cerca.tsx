@@ -303,7 +303,7 @@ function DistanceAndMap({ userId }: { userId: string }) {
 
 
   return (
-    <section className="surface overflow-hidden">
+    <section className="feature-header surface overflow-hidden">
       <div className="warm-gradient p-6 text-center">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Distancia entre los dos</p>
         {isLoading ? (

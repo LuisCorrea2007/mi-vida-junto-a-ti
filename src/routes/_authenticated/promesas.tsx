@@ -118,14 +118,14 @@ function PromesasPage() {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="feature-header">
         <h1 className="flex items-center gap-2 font-display text-3xl font-semibold">
           <HandHeart className="size-7 text-primary" /> Promesas
         </h1>
         <p className="text-sm text-muted-foreground">Lo que nos prometemos… y lo que ya cumplimos.</p>
       </header>
 
-      <div className="rounded-2xl border bg-card/60 p-4">
+      <div className="promise-progress rounded-2xl border bg-card/60 p-4">
         <div className="mb-2 flex justify-between text-sm">
           <span>{kept} de {items.length} cumplidas</span>
           <span className="text-primary">{pct}%</span>

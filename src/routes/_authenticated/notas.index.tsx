@@ -144,7 +144,7 @@ function NotesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl font-semibold">Notas</h1>
           <p className="text-sm text-muted-foreground">Lo que se quieren decir, guardado para siempre.</p>
@@ -155,7 +155,7 @@ function NotesPage() {
               <Plus className="mr-1 size-4" /> Nueva nota
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent presentation="sheet">
             <DialogHeader>
               <DialogTitle className="font-display">Escribir una nota</DialogTitle>
             </DialogHeader>
@@ -283,7 +283,7 @@ function NotesPage() {
           ))}
         </div>
       ) : visible.length === 0 ? (
-        <div className="surface flex flex-col items-center gap-3 p-14 text-center">
+        <div className="feature-empty surface flex flex-col items-center gap-3 p-14 text-center">
           <Heart className="size-8 text-primary" />
           <p className="font-display text-xl">Aquí no hay nada todavía</p>
           <p className="text-sm text-muted-foreground">La primera nota siempre es la más bonita.</p>

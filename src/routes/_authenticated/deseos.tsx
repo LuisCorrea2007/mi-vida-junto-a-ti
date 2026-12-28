@@ -188,7 +188,7 @@ function WishesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl font-semibold">Deseos</h1>
           <p className="text-sm text-muted-foreground">Todo lo que quieren hacer juntos, priorizado.</p>
@@ -207,7 +207,7 @@ function WishesPage() {
                 <Plus className="mr-1 size-4" /> Nuevo deseo
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent presentation="sheet">
               <DialogHeader>
                 <DialogTitle className="font-display">Añadir deseo</DialogTitle>
               </DialogHeader>
@@ -340,7 +340,7 @@ function WishesPage() {
             const voted = votes?.some((v) => v.wish_id === w.id && v.user_id === user?.id);
             const wc = comments?.filter((c) => c.wish_id === w.id) ?? [];
             return (
-              <article key={w.id} id={w.id} className="surface animate-fade-up p-5 target:ring-2 target:ring-primary">
+              <article key={w.id} id={w.id} className="wish-card surface p-5 target:ring-2 target:ring-primary">
                 <div className="flex items-start gap-4">
                   <button
                     onClick={() => toggleVote.mutate(w.id)}

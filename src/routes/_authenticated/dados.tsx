@@ -101,7 +101,7 @@ function DadosPage() {
   ];
 
   return <div className="love-dice-page space-y-6 pb-6">
-    <header className="relative isolate -mx-4 flex min-h-64 items-end overflow-hidden px-5 py-7 sm:mx-0 sm:min-h-72 sm:px-8">
+    <header className="feature-header relative isolate -mx-4 flex min-h-64 items-end overflow-hidden px-5 py-7 sm:mx-0 sm:min-h-72 sm:px-8">
       <img src={diceCover} width={1536} height={768} alt="Dos dados de corazones sobre terciopelo vino" className="absolute inset-0 -z-20 h-full w-full object-cover object-right" fetchPriority="high" />
       <div className="dice-cover-shade absolute inset-0 -z-10" />
       <div className="max-w-lg"><p className="mb-3 flex items-center gap-2 text-xs font-medium uppercase text-gold"><Dices className="size-4" /> Solo tú y yo</p>
