@@ -324,7 +324,7 @@ async function overflow(page, width) {
     const profile = page.getByRole("button", {name:"Cambiar foto"});
     assert(await profile.isVisible(), "profile photo button remains available");
     const profileGeometry = await profile.evaluate(el=>{
-      const header=el.closest(".settings-profile-header"), avatar=header.querySelector("[data-slot=avatar]"), label=el.querySelector("span");
+      const header=el.closest(".settings-profile-header"), avatar=header.firstElementChild, label=el.querySelector("span");
       const button=el.getBoundingClientRect(), holder=header.getBoundingClientRect(), image=avatar.getBoundingClientRect();
       const text=label.firstChild, words=label.textContent.trim().split(/\s+/); let start=0;
       const wordRects=words.map(word=>{
