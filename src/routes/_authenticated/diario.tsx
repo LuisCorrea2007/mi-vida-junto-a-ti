@@ -211,9 +211,9 @@ function DiaryPage() {
               <Plus className="mr-1 size-4" /> Añadir momento
             </Button>
           </DialogTrigger>
-          <DialogContent presentation="sheet">
-            <DialogHeader>
-              <DialogTitle className="font-display">
+          <DialogContent presentation="sheet" className="grid-cols-1 min-w-0">
+            <DialogHeader className="min-w-0 pr-[clamp(36px,3rem,64px)] text-left sm:text-left">
+              <DialogTitle className="font-display min-w-0 [overflow-wrap:anywhere]">
                 {editing ? "Editar momento" : "Nuevo momento"}
               </DialogTitle>
             </DialogHeader>
@@ -247,7 +247,7 @@ function DiaryPage() {
                 />
               </div>
             </div>
-            <DialogFooter>
+            <DialogFooter className="min-w-0 gap-2">
               <Button
                 className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal break-words rounded-full"
                 disabled={create.isPending || !form.title.trim() || !form.date}
@@ -264,16 +264,19 @@ function DiaryPage() {
             if (!value && !remove.isPending) setDeleting(null);
           }}
         >
-          <DialogContent presentation="sheet">
-            <DialogHeader>
-              <DialogTitle>¿Eliminar este momento?</DialogTitle>
+          <DialogContent presentation="sheet" className="grid-cols-1 min-w-0">
+            <DialogHeader className="min-w-0 pr-[clamp(36px,3rem,64px)] text-left sm:text-left">
+              <DialogTitle className="min-w-0 [overflow-wrap:anywhere]">
+                ¿Eliminar este momento?
+              </DialogTitle>
             </DialogHeader>
-            <p className="break-words">
+            <p className="min-w-0 [overflow-wrap:anywhere]">
               Se eliminará «{deleting?.title}» del diario de ambos. No se puede deshacer.
             </p>
-            <DialogFooter>
+            <DialogFooter className="min-w-0 gap-2">
               <Button
                 variant="outline"
+                className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal"
                 disabled={remove.isPending}
                 onClick={() => setDeleting(null)}
               >
@@ -285,7 +288,7 @@ function DiaryPage() {
                 disabled={remove.isPending}
                 onClick={() => deleting && remove.mutate(deleting)}
               >
-                Eliminar definitivamente
+                <span className="min-w-0 [overflow-wrap:anywhere]">Eliminar definitivamente</span>
               </Button>
             </DialogFooter>
           </DialogContent>

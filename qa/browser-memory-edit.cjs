@@ -112,7 +112,8 @@ const results = [],
   reads = [];
 let conflict = false,
   failedNotes = false,
-  revokeOnSave = false;
+  revokeOnSave = false,
+  failedNoteReads = 0;
 (async () => {
   const browser = await chromium.launch({
     executablePath:
@@ -153,8 +154,10 @@ let conflict = false,
     if (u.pathname.includes("/rpc/")) return route.fulfill({ status: 200, headers, json: null });
     const table = u.pathname.split("/").pop();
     if (method === "GET") reads.push({ table, filters: Object.fromEntries(u.searchParams) });
-    if (failedNotes && table === "notes" && method === "GET")
+    if (failedNotes && table === "notes" && method === "GET") {
+      failedNoteReads++;
       return route.fulfill({ status: 503, headers, json: { message: "Simulated outage" } });
+    }
     const rows = records[table] || [];
     const matches = (r) =>
       [...u.searchParams.entries()].every(([k, v]) =>
@@ -214,6 +217,43 @@ let conflict = false,
       await page
         .screenshot({ path: path.join(out, "fail-" + results.length + ".png") })
         .catch(() => {});
+      // Capture geometry before dismissing failed dialogs and resetting font.
+      // This prevents unrelated later groups from inheriting a failed modal.
+      const visibleDialog = page.locator('[role="dialog"]:visible');
+      if (await visibleDialog.count()) {
+        const diag = await visibleDialog
+          .first()
+          .evaluate((el) =>
+            [el, ...el.querySelectorAll("*")].map((node) => {
+              const rect = node.getBoundingClientRect(),
+                style = getComputedStyle(node);
+              return {
+                tag: node.tagName,
+                className: typeof node.className === "string" ? node.className : "svg",
+                scrollWidth: node.scrollWidth,
+                clientWidth: node.clientWidth,
+                x: rect.x,
+                width: rect.width,
+                gridColumns: style.gridTemplateColumns,
+                minWidth: style.minWidth,
+                paddingLeft: style.paddingLeft,
+                paddingRight: style.paddingRight,
+                wrap: style.overflowWrap,
+                whiteSpace: style.whiteSpace,
+              };
+            }),
+          )
+          .catch(() => []);
+        fs.writeFileSync(
+          path.join(out, "dialog-diagnostic-" + results.length + ".json"),
+          JSON.stringify(diag, null, 2),
+        );
+        const cancel = visibleDialog.first().getByRole("button", { name: "Cancelar", exact: true });
+        const close = visibleDialog.first().getByRole("button", { name: "Cerrar", exact: true });
+        if (await cancel.count()) await cancel.click({ timeout: 2000 }).catch(() => {});
+        else if (await close.count()) await close.click({ timeout: 2000 }).catch(() => {});
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = "")).catch(() => {});
     }
     console.log(JSON.stringify(results.at(-1)));
   }
@@ -281,11 +321,26 @@ let conflict = false,
         buttonBox.x >= dialogBox.x - 1 &&
         buttonBox.x + buttonBox.width <= dialogBox.x + dialogBox.width + 1,
     );
+    const headingBox = await dialog()
+      .getByRole("heading", { name: "¿Eliminar este momento?" })
+      .boundingBox();
+    const closeBox = await dialog()
+      .getByRole("button", { name: "Cerrar", exact: true })
+      .boundingBox();
+    assert(
+      headingBox &&
+        closeBox &&
+        (headingBox.x + headingBox.width <= closeBox.x + 1 ||
+          headingBox.y + headingBox.height <= closeBox.y + 1),
+      "dialog heading must not overlap accessible close control",
+    );
     await page.screenshot({ path: path.join(out, "destructive-dialog-280-text200.png") });
     await btn("Cancelar").click();
     await page.evaluate(() => (document.documentElement.style.fontSize = ""));
   });
   await test("Diary: cancel then confirm stale deletion", async () => {
+    await page.goto(app + "/diario");
+    await page.getByText("Viaje corregido", { exact: true }).waitFor();
     await btn("Eliminar momento").click();
     await dialog()
       .getByText(/No se puede deshacer/)
@@ -407,7 +462,9 @@ let conflict = false,
     await timeline.getByText("Café mío", { exact: true }).waitFor();
     assert.equal(await timeline.getByText("Café de mi pareja", { exact: true }).count(), 0);
     await page.goto(app + "/diario");
-    await page.getByText("Su historia empieza aquí").waitFor();
+    const ownRemaining = records.milestones.find((r) => r.user_id === me);
+    if (ownRemaining) await page.getByText(ownRemaining.title, { exact: true }).waitFor();
+    else await page.getByText("Su historia empieza aquí").waitFor();
     assert(reads.some((x) => x.table === "milestones" && x.filters.user_id === `in.(${me})`));
     assert.equal(await page.getByText("Su viaje", { exact: true }).count(), 0);
     assert.equal(await page.getByText("OUTSIDER PRIVATE", { exact: true }).count(), 0);
@@ -417,9 +474,23 @@ let conflict = false,
   });
   await test("Notes: genuine load error rather than misleading empty", async () => {
     failedNotes = true;
-    await page.goto(app + "/notas");
-    await page.getByRole("alert").filter({ hasText: "No se pudieron cargar las notas" }).waitFor();
-    failedNotes = false;
+    const beforeFailed = failedNoteReads;
+    try {
+      await page.goto(app + "/notas");
+      // PostgREST 503 GET retry delays 1s+2s+4s, then React Query repeats
+      // once (15s+ total); allow the real configured retry budget.
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "No se pudieron cargar las notas" })
+        .waitFor({ timeout: 30000 });
+      assert(
+        failedNoteReads - beforeFailed >= 8,
+        "expected both SDK/query retry rounds before error",
+      );
+      assert.equal(await page.getByText("Café mío", { exact: true }).count(), 0);
+    } finally {
+      failedNotes = false;
+    }
     await btn("Reintentar").click();
     await page.getByText("Café mío", { exact: true }).waitFor();
   });
