@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd); suite="$root/qa/scheduled-note-delivery"
+d=$(mktemp -d /tmp/ne-note-delivery-pg.XXXXXX); chmod 700 "$d"; mkdir -m700 "$d/socket"
+pgbin=/usr/local/opt/postgresql@15/bin
+cleanup(){ "$pgbin/pg_ctl" -D "$d/data" -m fast -w stop >/dev/null 2>&1 || true; rm -rf "$d"; }
+trap cleanup EXIT
+"$pgbin/initdb" -D "$d/data" -U syntheticqa --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 > /dev/null
+"$pgbin/pg_ctl" -D "$d/data" -l "$d/pg.log" -o "-c listen_addresses='' -k $d/socket -p 18939 -c wal_level=logical" -w start > /dev/null
+p(){ "$pgbin/psql" -X -v ON_ERROR_STOP=1 -h "$d/socket" -p 18939 -U syntheticqa -d postgres "$@"; }
+p -f "$root/qa/security_fixture.sql" >/dev/null
+p -f "$root/supabase/migrations/20261228023000_secure_couple_invites_and_questions.sql" >/dev/null
+awk '/^-- RETOS/{exit} {print}' "$root/supabase/migrations/20260908155930_6aad0aff-ef2b-4e6a-bd0e-ddcaccd72c79.sql" > "$d/capsules.sql"
+p -f "$d/capsules.sql" >/dev/null
+p -f "$suite/fixture.sql" >/dev/null
+p -c "ALTER ROLE service_role BYPASSRLS; GRANT ALL ON public.notes,public.note_attachments,public.note_replies,public.note_reactions TO service_role" >/dev/null
+p -f "$root/supabase/migrations/20261228205000_scope_capsule_opening.sql" >/dev/null
+p -f "$root/supabase/migrations/20261228210000_scope_note_child_parent.sql" >/dev/null
+fingerprint(){ p -Atqc "SELECT md5(string_agg(v,'|' ORDER BY v)) FROM (SELECT row_to_json(x)::text v FROM notes x UNION ALL SELECT row_to_json(x)::text FROM note_replies x UNION ALL SELECT row_to_json(x)::text FROM note_reactions x UNION ALL SELECT row_to_json(x)::text FROM note_attachments x UNION ALL SELECT row_to_json(x)::text FROM time_capsules x UNION ALL SELECT row_to_json(x)::text FROM couple_members x)s"; }
+before=$(fingerprint)
+if [ "${1:-}" = "--red" ]; then
+ if p -f "$suite/cases.sql" > "$d/red.log" 2>&1; then echo "FAIL pre-feature checks unexpectedly pass"; exit 1; fi
+ if ! grep -q 'MISSING_FEATURE: scheduled_note_binding_v1' "$d/red.log"; then cat "$d/red.log"; echo "FAIL unexpected RED reason"; exit 1; fi
+ test "$(fingerprint)" = "$before"
+ echo "EXPECTED RED: missing scheduled_note_binding_v1; fixture initialized, original fingerprints intact"
+ exit 1
+fi
+migration="$root/supabase/migrations/20261228211000_private_scheduled_notes.sql"
+# D18 test ALL TABLES denial before ordinary installation. Transaction rejects, no partial data/schema.
+p -c 'CREATE PUBLICATION qa_all FOR ALL TABLES' >/dev/null
+if p -f "$migration" >"$d/all.log" 2>&1; then echo "FAIL all-tables publication accepted";exit 1;fi
+grep -q 'publication' "$d/all.log"
+test "$(p -Atqc "SELECT to_regnamespace('ne_note_private') IS NULL")" = t
+p -c 'DROP PUBLICATION qa_all' >/dev/null
+p -f "$migration" >/dev/null
+test "$(fingerprint)" = "$before"
+echo "PASS migration preserves legacy fingerprint $before"
+p -f "$suite/cases.sql"
+test "$(fingerprint)" = "$before"
+echo "PASS suite rolls back all fixture changes; legacy exact fingerprint $before"
