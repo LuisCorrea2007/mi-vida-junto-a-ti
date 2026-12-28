@@ -11,7 +11,7 @@ import { useCouple } from "@/hooks/use-couple";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useHearts } from "@/components/hearts";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { REACTIONS } from "@/lib/content";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -113,7 +113,7 @@ function CancionesPage() {
       });
       if (error) throw error;
       if (couple?.partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "cancion",
           title: "Te dediqué una canción",
@@ -172,7 +172,7 @@ function CancionesPage() {
         .insert({ song_id: song.id, user_id: user.id, reaction_type: type });
       if (error) throw error;
       if (couple?.partnerId && song.user_id !== user.id) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "cancion",
           title: "Reaccionó a tu canción",

@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCouple } from "@/hooks/use-couple";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useRealtime } from "@/hooks/use-realtime";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -82,7 +82,7 @@ function SorpresasPage() {
       });
       if (error) throw error;
       if (couple?.partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "sorpresa",
           title: "Tienes una sorpresa esperando",

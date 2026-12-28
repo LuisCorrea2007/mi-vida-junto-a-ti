@@ -9,7 +9,7 @@ import { useCouple } from "@/hooks/use-couple";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useHearts } from "@/components/hearts";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { CHALLENGE_IDEAS } from "@/lib/romance";
 import { pickOfTheDay } from "@/lib/content";
 import { Button } from "@/components/ui/button";
@@ -86,7 +86,7 @@ function RetosPage() {
       });
       if (error) throw error;
       if (couple?.partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "reto",
           title: "Nuevo reto para nosotros",
@@ -121,7 +121,7 @@ function RetosPage() {
         .insert({ challenge_id: challenge.id, user_id: user.id, day: today() });
       if (error) throw error;
       if (couple?.partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "reto",
           title: "¡Cumplí un reto!",

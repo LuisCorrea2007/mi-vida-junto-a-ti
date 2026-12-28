@@ -143,6 +143,7 @@ function RootComponent() {
 
   useEffect(() => {
     const cache = createAccountCache(queryClient, { get, set, del });
+    let authEpoch=0;
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       // Supabase gives the session in the callback. Do not recursively call Auth here.
       if (
@@ -151,12 +152,19 @@ function RootComponent() {
         event === "SIGNED_OUT" ||
         event === "USER_UPDATED"
       ) {
-        void cache.setOwner(session?.user.id ?? null);
+        const epoch=++authEpoch;
+        const owner=session?.user.id ?? null;
+        const restored=cache.setOwner(owner);
         router.invalidate();
-        if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+        // The cache restore is asynchronous. Revalidate after it finishes so a
+        // quick reload cannot make a previous saved snapshot look authoritative.
+        void restored.then(()=>{
+          if(epoch===authEpoch && owner && event!=="SIGNED_OUT")void queryClient.invalidateQueries();
+        });
       }
     });
     return () => {
+      authEpoch++;
       sub.subscription.unsubscribe();
       cache.dispose();
     };

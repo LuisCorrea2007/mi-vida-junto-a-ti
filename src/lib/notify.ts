@@ -1,5 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { sendPushToPartner } from "@/lib/push.functions";
+import { notifyAfterSave } from "@/lib/flow";
+import { toast } from "sonner";
 
 /** Llave pública para los avisos al celular (segura de mostrar). */
 export const PUSH_PUBLIC_KEY =
@@ -71,6 +73,15 @@ export async function notifyPartner(
   } catch {
     // El aviso en la campana ya quedó guardado; el envío al celular es opcional.
   }
+}
+
+/** Only use after the primary record has successfully been saved. A notification
+ * failure cannot turn a saved record into a failed mutation (and invite duplicates). */
+export async function notifySaved(input: NotifyInput): Promise<void> {
+  await notifyAfterSave(
+    () => notifyPartner(input),
+    () => toast.warning("Guardado, pero no se pudo enviar el aviso"),
+  );
 }
 
 function base64ToUint8(base64: string) {

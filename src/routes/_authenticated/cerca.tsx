@@ -18,7 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { isSharingLocation, useProfiles, type Profile } from "@/hooks/use-profiles";
 import { useSignedUrl } from "@/lib/media";
-import { notifyPartner } from "@/lib/notify";
+import { notifyPartner, notifySaved } from "@/lib/notify";
 import type { MapPerson } from "@/components/couple-map";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -562,7 +562,7 @@ function EphemeralChat({ userId }: { userId: string }) {
       });
       if (error) throw error;
       if (partner) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: partner.id,
           type: "chat",
           title: `${me?.name ?? "Tu pareja"} dice…`,

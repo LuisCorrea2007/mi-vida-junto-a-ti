@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useCouple } from "@/hooks/use-couple";
 import { useRealtime } from "@/hooks/use-realtime";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -68,7 +68,7 @@ function CartasPage() {
       if (!user) return;
       const { error } = await supabase.from("love_letters").insert({ user_id: user.id, title: title.trim(), content: content.trim(), mood });
       if (error) throw error;
-      if (couple?.partnerId) await notifyPartner({ toUserId: couple.partnerId, type: "carta", title: "Tienes una carta esperándote", message: title.trim(), link: "/cartas" });
+      if (couple?.partnerId) await notifySaved({ toUserId: couple.partnerId, type: "carta", title: "Tienes una carta esperándote", message: title.trim(), link: "/cartas" });
     },
     onSuccess: () => {
       setTitle(""); setContent(""); setTab("enviadas");

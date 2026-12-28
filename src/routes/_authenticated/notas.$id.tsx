@@ -31,7 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSignedUrl } from "@/lib/media";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 type Attachment = {
@@ -368,7 +368,7 @@ function NoteDetail() {
       if (error) throw error;
       const other = profiles?.find((p) => p.id !== user.id);
       if (other && note) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: other.id,
           type: "respuesta",
           title: "Respondieron tu nota",
