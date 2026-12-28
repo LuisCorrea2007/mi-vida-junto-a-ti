@@ -270,6 +270,7 @@ async function overflow(page, width) {
     assert.equal(s.shape, "round");
     assert.equal(s.film, "frosted");
     contrast(s);
+    assert((await page.locator(".visual-live-preview").boundingBox()).width >= 230, "desktop preview should breathe");
     await page.screenshot({ path: path.join(output, "desktop-custom.png"), fullPage: true });
   });
   await test("Navigating with unsaved preview discards changes", async () => {
@@ -307,6 +308,7 @@ async function overflow(page, width) {
     await button(page, "Cancelar").click();
   });
   await test("280 CSS px at DPR4, 200% text and landscape; keyboard", async () => {
+    await page.setViewportSize({ width: 280, height: 640 });
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 280,
       height: 640,
@@ -315,15 +317,16 @@ async function overflow(page, width) {
     });
     await overflow(page, 280);
     assert.equal((await info(page)).dpr, 4);
-    await page.locator(".visual-studio").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(output, "280-dpr4.png"), fullPage: true });
+    await page.locator(".visual-studio").evaluate(el=>el.scrollIntoView({block:"start"}));
+    await page.screenshot({ path: path.join(output, "280-dpr4.png") });
     await page.addStyleTag({ content: "html {font-size:200%!important}" });
     await overflow(page, 280);
     await button(page, "Recta").focus();
     await page.keyboard.press("Space");
     assert.equal((await info(page)).shape, "crisp");
     await button(page, "Cancelar").click();
-    await page.screenshot({ path: path.join(output, "280-text200.png"), fullPage: true });
+    await page.screenshot({ path: path.join(output, "280-text200.png") });
+    await page.setViewportSize({ width: 568, height: 320 });
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 568,
       height: 320,
@@ -332,6 +335,7 @@ async function overflow(page, width) {
     });
     await overflow(page, 568);
     await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.reload();
     await page.locator(".visual-studio").waitFor();
   });

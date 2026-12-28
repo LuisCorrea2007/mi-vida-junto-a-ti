@@ -424,3 +424,20 @@ html[data-ne-visual][data-glass-preference="solid"] :is(.chat-thread,.visual-liv
   .visual-studio [aria-pressed="true"] { outline:2px solid Highlight; }
   .visual-swatch-color { border:1px solid ButtonText; }
 }
+
+/* Visual QA: the studio must consume actual available width, not squeeze its
+   preview into one half of an already two-column settings grid. */
+.prisma-app .prisma-settings-layout > .visual-studio { grid-column:1/-1; container-type:inline-size; }
+@media(min-width:800px) {
+  .visual-studio-grid { grid-template-columns:minmax(0,1fr); }
+}
+@container (min-width:620px) {
+  .visual-studio-grid { grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); }
+  .visual-preview-content { padding:clamp(14px,2vw,24px); }
+  .visual-live-preview { position:sticky; top:90px; }
+}
+.visual-action-buttons > button { flex-basis:max(96px,8em); }
+html[data-ne-visual] .prisma-app .appearance-option[aria-pressed="true"] { border-color:var(--primary); }
+html[data-ne-visual] :is(.ne-field,.ne-select-trigger,.prisma-app select):not([aria-invalid="true"]) {
+  border-color:color-mix(in srgb,var(--primary) 65%,#586378);
+}
