@@ -1,0 +1,397 @@
+/* Synthetic accounts and loopback-only network. No real account or production data. */
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const app = process.env.QA_APP_URL || "http://127.0.0.1:18764";
+const backend = process.env.QA_BACKEND_URL || "http://127.0.0.1:18765";
+const output = process.env.QA_OUTPUT_DIR || "/tmp/qa-liquidglass";
+const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+const key = (i) => "ne-visual-appearance-v2:" + ids[i],
+  legacy = "ne-visual-appearance-v1";
+const users = ids.map((id, i) => ({
+  id,
+  email: "visual-qa-" + i + "@example.invalid",
+  aud: "authenticated",
+  role: "authenticated",
+  app_metadata: { provider: "email" },
+  user_metadata: { name: "Persona QA " + i },
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}));
+const sessions = users.map((user) => ({
+  user,
+  access_token:
+    [
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: user.id,
+        aud: "authenticated",
+        role: "authenticated",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      },
+    ]
+      .map((x) => Buffer.from(JSON.stringify(x)).toString("base64url"))
+      .join(".") + ".synthetic",
+  refresh_token: "synthetic-" + user.id,
+  token_type: "bearer",
+  expires_in: 3600,
+  expires_at: Math.floor(Date.now() / 1000) + 3600,
+}));
+const profiles = users.map((u) => ({
+  id: u.id,
+  name: u.user_metadata.name,
+  email: u.email,
+  avatar_url: null,
+  anniversary_date: "2024-02-14",
+  created_at: "2026-01-01T00:00:00Z",
+  location: null,
+  latitude: null,
+  longitude: null,
+  location_shares_until: null,
+  location_updated_at: null,
+}));
+let who = 0;
+const errors = [],
+  writes = [],
+  blocked = [],
+  results = [];
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const read = (page, i) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key(i));
+const info = (page) =>
+  page.evaluate(() => {
+    const html = document.documentElement,
+      style = getComputedStyle(html),
+      header = document.querySelector(".glass-header"),
+      surface = document.querySelector(".visual-studio") || document.querySelector(".surface");
+    return {
+      mode: html.dataset.glassPreference,
+      active: html.dataset.neVisual,
+      shape: html.dataset.neShape,
+      density: html.dataset.neDensity,
+      film: html.dataset.neFilm,
+      primary: style.getPropertyValue("--primary").trim(),
+      muted: style.getPropertyValue("--muted-foreground").trim(),
+      canvas: style.getPropertyValue("--ne-visual-canvas").trim(),
+      panel: style.getPropertyValue("--ne-visual-panel").trim(),
+      tint: style.getPropertyValue("--ne-visual-tint").trim(),
+      secondary: style.getPropertyValue("--secondary").trim(),
+      blur: header ? getComputedStyle(header).backdropFilter : null,
+      radius: surface ? getComputedStyle(surface).borderTopLeftRadius : null,
+      docWidth: html.scrollWidth,
+      width: innerWidth,
+      dpr: devicePixelRatio,
+    };
+  });
+async function test(name, fn) {
+  try {
+    await fn();
+    results.push({ name, pass: true });
+  } catch (error) {
+    results.push({ name, pass: false, error: String(error.stack || error).slice(0, 1400) });
+  }
+  console.log(JSON.stringify(results.at(-1)));
+}
+function ratio(a, b) {
+  const lum = (hex) =>
+    [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+      .reduce((v, c, i) => v + c * [0.2126, 0.7152, 0.0722][i], 0);
+  return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+}
+function contrast(s) {
+  for (const bg of ["#ffffff", s.canvas, s.panel, s.tint, s.secondary]) {
+    assert(ratio(s.primary, bg) >= 4.5, s.primary + " " + bg);
+    assert(ratio(s.muted, bg) >= 4.5, s.muted + " " + bg);
+  }
+}
+async function login(page, i) {
+  await page.goto(app + "/auth");
+  await page.locator("#li-email").fill(users[i].email);
+  await page.locator("#li-pass").fill("Synthetic1234!");
+  await page
+    .locator("form")
+    .filter({ has: page.locator("#li-email") })
+    .locator("button[type=submit]")
+    .click();
+  await page.waitForURL("**/panel");
+  await page.locator("main[data-screen=panel]").waitFor();
+  await page.waitForFunction(() => document.documentElement.dataset.neVisual === "1");
+}
+async function settings(page) {
+  await page.goto(app + "/ajustes");
+  await page.getByRole("group", { name: "Estilo visual" }).waitFor();
+}
+async function overflow(page, width) {
+  const actual = await page.evaluate(() => {
+    const studio = document.querySelector(".visual-studio");
+    return {
+      doc: document.documentElement.scrollWidth,
+      view: innerWidth,
+      overflow: [...studio.querySelectorAll("button,input")]
+        .filter((x) => {
+          const r = x.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.right > innerWidth + 2 || r.left < -2);
+        })
+        .map((x) => x.textContent.trim().slice(0, 45)),
+    };
+  });
+  assert.equal(actual.view, width);
+  assert(actual.doc <= width + 1, JSON.stringify(actual));
+  assert.deepEqual(actual.overflow, []);
+}
+(async () => {
+  fs.mkdirSync(output, { recursive: true });
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    headless: true,
+    args: ["--mute-audio", "--disable-background-networking", "--disable-features=MediaRouter"],
+  });
+  const ctx = await browser.newContext({
+    viewport: { width: 1366, height: 900 },
+    serviceWorkers: "block",
+    permissions: [],
+  });
+  await ctx.route("**/*", async (route) => {
+    const req = route.request(),
+      u = new URL(req.url());
+    if (u.origin === app) {
+      if (!["GET", "HEAD"].includes(req.method())) {
+        writes.push("app " + req.method() + " " + u.pathname);
+        return route.fulfill({ json: {} });
+      }
+      return route.continue();
+    }
+    if (u.origin !== backend) {
+      blocked.push(u.origin);
+      return route.abort();
+    }
+    const headers = {
+      "access-control-allow-origin": app,
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
+      "access-control-expose-headers": "content-range",
+      "content-range": "0-0/0",
+    };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (u.pathname === "/auth/v1/token") {
+      const data = req.postDataJSON();
+      if (data?.email)
+        who = Math.max(
+          0,
+          users.findIndex((u) => u.email === data.email),
+        );
+      return route.fulfill({ json: sessions[who], headers });
+    }
+    if (u.pathname === "/auth/v1/user") return route.fulfill({ json: users[who], headers });
+    if (u.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
+    if (u.pathname.includes("/rpc/")) return route.fulfill({ json: null, headers });
+    if (req.method() === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
+    if (req.method() !== "GET") {
+      writes.push(req.method() + " " + u.pathname);
+      return route.fulfill({ json: [], headers });
+    }
+    const tab = u.pathname.split("/").pop();
+    let data =
+      tab === "profiles"
+        ? profiles
+        : tab === "couple_members"
+          ? ids.map((id) => ({ couple_id: "couple-fake", user_id: id }))
+          : tab === "couples"
+            ? [{ id: "couple-fake", code: "synthetic", created_by: ids[0] }]
+            : [];
+    if (tab === "profiles" && u.searchParams.has("id"))
+      data = data.filter((p) => u.searchParams.get("id").includes(p.id));
+    return route.fulfill({
+      json: (req.headers().accept || "").includes("vnd.pgrst.object") ? (data[0] ?? null) : data,
+      headers,
+    });
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  const cdp = await ctx.newCDPSession(page);
+  const media = (name, value) =>
+    cdp.send("Emulation.setEmulatedMedia", { features: [{ name, value }] });
+  await test("V1 fallback; owner verified v2 only", async () => {
+    await page.goto(app + "/auth");
+    await page.evaluate((key) => localStorage.setItem(key, "solid"), legacy);
+    await login(page, 0);
+    await settings(page);
+    assert.equal((await info(page)).mode, "solid");
+    assert.equal(await read(page, 0), null);
+  });
+  await test("Draft live preview and cancel; no edit stored", async () => {
+    await page.getByRole("button", { name: /Liquid Glass/ }).click();
+    await button(page, "Cielo").click();
+    await button(page, "Curva").click();
+    await button(page, "Amplio").click();
+    await button(page, "Helado").click();
+    const s = await info(page);
+    assert.equal(s.mode, "glass");
+    assert.equal(s.shape, "round");
+    assert.equal(s.density, "airy");
+    assert.equal(s.film, "frosted");
+    contrast(s);
+    assert.equal(await read(page, 0), null);
+    await button(page, "Cancelar").click();
+    assert.equal((await info(page)).mode, "solid");
+    assert.equal((await info(page)).shape, "soft");
+    assert.equal(await read(page, 0), null);
+  });
+  await test("All four preset tokens meet AA; extreme custom seed safe", async () => {
+    for (const name of ["Aurora", "Cielo", "Brisa", "Pétalo"]) {
+      await button(page, name).click();
+      contrast(await info(page));
+    }
+    const color = page.locator('input[type="color"]');
+    for (const seed of ["#ffffff", "#000000", "#ffff00", "#ff00ff", "#00ff00"]) {
+      await color.fill(seed);
+      contrast(await info(page));
+    }
+    await color.fill("#e7a99b");
+    contrast(await info(page));
+    await page.getByRole("button", { name: /Liquid Glass/ }).click();
+    await button(page, "Curva").click();
+    await button(page, "Amplio").click();
+    await button(page, "Helado").click();
+    await button(page, "Aplicar").click();
+    const stored = await read(page, 0);
+    assert.equal(stored.custom, "#e7a99b");
+    assert.equal(stored.palette, "custom");
+    assert.equal(stored.shape, "round");
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), legacy), "solid");
+    await page.reload();
+    await page.locator(".visual-studio").waitFor();
+    const s = await info(page);
+    assert.equal(s.shape, "round");
+    assert.equal(s.film, "frosted");
+    contrast(s);
+    await page.screenshot({ path: path.join(output, "desktop-custom.png"), fullPage: true });
+  });
+  await test("Navigating with unsaved preview discards changes", async () => {
+    const before = await info(page);
+    await button(page, "Aurora").click();
+    await button(page, "Recta").click();
+    await page
+      .getByRole("navigation", { name: "Navegación principal" })
+      .getByRole("link", { name: "Inicio" })
+      .click();
+    await page.waitForURL("**/panel");
+    const after = await info(page);
+    assert.equal(after.primary, before.primary);
+    assert.equal(after.shape, before.shape);
+    await settings(page);
+  });
+  await test("Physical CSS shape, density and material; OS override", async () => {
+    await media("prefers-reduced-transparency", "no-preference");
+    const before = await info(page);
+    assert.notEqual(before.blur, "none");
+    await button(page, "Recta").click();
+    await button(page, "Compacto").click();
+    const compact = await info(page);
+    assert.equal(compact.radius, "12px");
+    assert.notEqual(compact.radius, before.radius);
+    await media("prefers-reduced-transparency", "reduce");
+    assert.equal((await info(page)).blur, "none");
+    await media("prefers-reduced-transparency", "no-preference");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const duration = await page
+      .locator(".area-nav-list")
+      .evaluate((e) => getComputedStyle(e, "::before").transitionDuration);
+    assert(duration.split(",").every((x) => parseFloat(x) === 0));
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await button(page, "Cancelar").click();
+  });
+  await test("280 CSS px at DPR4, 200% text and landscape; keyboard", async () => {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 280,
+      height: 640,
+      deviceScaleFactor: 4,
+      mobile: false,
+    });
+    await overflow(page, 280);
+    assert.equal((await info(page)).dpr, 4);
+    await page.locator(".visual-studio").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(output, "280-dpr4.png"), fullPage: true });
+    await page.addStyleTag({ content: "html {font-size:200%!important}" });
+    await overflow(page, 280);
+    await button(page, "Recta").focus();
+    await page.keyboard.press("Space");
+    assert.equal((await info(page)).shape, "crisp");
+    await button(page, "Cancelar").click();
+    await page.screenshot({ path: path.join(output, "280-text200.png"), fullPage: true });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 568,
+      height: 320,
+      deviceScaleFactor: 3,
+      mobile: false,
+    });
+    await overflow(page, 568);
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await page.reload();
+    await page.locator(".visual-studio").waitFor();
+  });
+  await test("Account B shares only legacy mode, not account A visual; logout clears runtime", async () => {
+    await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await page.waitForURL("**/auth");
+    assert.equal((await info(page)).active, undefined);
+    await login(page, 1);
+    await settings(page);
+    const s = await info(page);
+    assert.equal(s.mode, "solid");
+    assert.equal(s.shape, "soft");
+    assert.equal(s.density, "comfortable");
+    assert.equal(s.primary, "#58438d");
+    assert.equal(await read(page, 1), null);
+    await button(page, "Brisa").click();
+    await button(page, "Aplicar").click();
+    assert.equal((await read(page, 1)).palette, "mint");
+    assert.equal((await read(page, 0)).palette, "custom");
+    await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await page.waitForURL("**/auth");
+    await login(page, 0);
+    await settings(page);
+    assert.equal((await read(page, 0)).palette, "custom");
+    assert.equal((await info(page)).shape, "round");
+  });
+  await test("Reset only persists on apply, defaults after reload", async () => {
+    await button(page, "Restablecer").click();
+    assert.equal((await info(page)).shape, "soft");
+    assert.equal((await read(page, 0)).palette, "custom");
+    await button(page, "Aplicar").click();
+    await page.reload();
+    await page.locator(".visual-studio").waitFor();
+    const stored = await read(page, 0);
+    assert.deepEqual(stored, {
+      mode: "system",
+      palette: "aurora",
+      custom: "#58438d",
+      shape: "soft",
+      density: "comfortable",
+      film: "balanced",
+    });
+    contrast(await info(page));
+    await page.screenshot({ path: path.join(output, "desktop-default.png"), fullPage: true });
+  });
+  await browser.close();
+  fs.writeFileSync(
+    path.join(output, "liquidglass-results.json"),
+    JSON.stringify({ results, errors, writes, blocked: [...new Set(blocked)] }, null, 2),
+  );
+  console.log(
+    "SUMMARY",
+    results.filter((x) => x.pass).length,
+    results.filter((x) => !x.pass).length,
+    "pageerrors",
+    errors.length,
+    "backend writes",
+    writes.length,
+  );
+  if (results.some((x) => !x.pass) || errors.length || writes.length) process.exitCode = 1;
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
