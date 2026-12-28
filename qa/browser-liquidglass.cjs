@@ -873,6 +873,14 @@ async function overflow(page, width) {
         await page.keyboard.press("Enter");
         const menu = page.getByRole("menu");
         await menu.waitFor();
+        await menu.evaluate((el) =>
+          Promise.all(
+            el
+              .getAnimations({ subtree: true })
+              .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+              .map((a) => a.finished.catch(() => {})),
+          ),
+        );
         const mm = await menu.evaluate((el) => ({
           left: el.getBoundingClientRect().left,
           right: el.getBoundingClientRect().right,

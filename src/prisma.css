@@ -747,6 +747,7 @@ html[data-ne-visual] .prisma-app .calendar-board {
 html[data-ne-visual] .prisma-app .calendar-board .calendar-day {
   min-height:42px; max-height:62px; aspect-ratio:auto; font-variant-numeric:tabular-nums;
   border-radius:var(--ne-control-radii); font-weight:600;
+  transition-property:transform,opacity; /* selected light text and dark fill switch atomically */
 }
 html[data-ne-visual] .prisma-app .calendar-board .calendar-day[aria-pressed="true"] {
   background:var(--primary);color:#fff;box-shadow:0 3px 9px #25304a25;border-color:var(--primary);
