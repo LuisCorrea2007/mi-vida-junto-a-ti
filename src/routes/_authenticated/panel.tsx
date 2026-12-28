@@ -212,7 +212,7 @@ function Panel() {
   const me = profiles?.find((p) => p.id === user?.id);
 
   return (
-    <div className="space-y-6 lg:space-y-8">
+    <div className="prisma-dashboard space-y-6 lg:space-y-8">
       <section className="glass-panel-hero">
         <div className="glass-hero-copy">
           <p className="hub-eyebrow">{greeting(me?.name)}</p>
@@ -255,32 +255,33 @@ function Panel() {
         </div>
       </section>
 
-      <section aria-label="Accesos rápidos">
+      <section className="prisma-quick-panel" aria-label="Accesos rápidos">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-bold">Hoy, juntos</h2>
           <Link to="/nosotros" className="text-sm font-semibold text-primary">
             Ver más <ChevronRight className="inline size-4" />
           </Link>
         </div>
-        <div className="lumen-quick-grid mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+        <div className="lumen-quick-grid prisma-shortcuts mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
           {[
             { label: "Enviar mensaje", to: "/mensajes" as const, icon: MessageCircleHeart },
             { label: "Compartir cómo estoy", to: "/conexion" as const, icon: HandHeart },
             { label: "Guardar recuerdo", to: "/galeria" as const, icon: Camera },
             { label: "Crear una cita", to: "/calendario" as const, icon: CalendarHeart },
             { label: "Nuestra lista", to: "/tareas" as const, icon: ListChecks },
-            { label: "Explorar mundo", to: "/mundo" as const, icon: Dices },
+            { label: "Sala retro", to: "/mundo" as const, icon: Dices },
           ].map((a) => (
             <Link key={a.to} to={a.to} className="glass-shortcut">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
                 <a.icon className="size-5" />
               </span>
-              <span>{a.label}</span>
+              <span className="prisma-shortcut-label">{a.label}</span>
+              <ChevronRight className="prisma-shortcut-arrow size-4" aria-hidden="true" />
             </Link>
           ))}
         </div>
       </section>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="prisma-dashboard-grid grid gap-6 lg:grid-cols-2">
         <section className="surface p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-xl font-semibold">Próximas citas</h2>

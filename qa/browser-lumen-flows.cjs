@@ -402,10 +402,10 @@ records.set("trivia_questions", [
     await page.getByRole("button", { name: "Buscar en todo" }).click();
     await page.getByRole("button", { name: "Secciones", exact: true }).click();
     const field = page.getByRole("textbox", { name: "Buscar en Nuestro Espacio" });
-    await field.fill("mundo");
-    await page.getByRole("button", { name: /Nuestro Mundo/ }).click();
+    await field.fill("juegos retro");
+    await page.getByRole("button", { name: /Sala de juegos retro/ }).click();
     await page.waitForURL("**/mundo");
-    await page.getByText("Nuestro Mundo", { exact: true }).first().waitFor();
+    await page.getByText("Sala de juegos retro", { exact: true }).first().waitFor();
   });
   await test("Buscador de contenido: fallo parcial no esconde resultado", async () => {
     await goto("panel");

@@ -164,7 +164,7 @@ function SorpresasPage() {
   ).length;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-6">
+    <div className="prisma-surprises-layout mx-auto max-w-5xl space-y-6">
       <header className="feature-header flex flex-wrap items-center gap-3">
         <div className="grid size-11 place-items-center rounded-2xl bg-primary/15 text-primary">
           <PartyPopper className="size-5" />

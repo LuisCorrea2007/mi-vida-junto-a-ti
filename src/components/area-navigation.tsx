@@ -146,7 +146,7 @@ export function AreaHub({ area }: { area: Area }) {
   const { data: firstAvatar } = useSignedUrl(pair?.[0]?.avatar_url);
   const { data: secondAvatar } = useSignedUrl(pair?.[1]?.avatar_url);
   return (
-    <div className="space-y-6">
+    <div className="prisma-hub space-y-6">
       <section className="hub-hero" data-hub={area.to.slice(1)}>
         <div className="hub-hero-pattern" aria-hidden="true" />
         <div className="relative">
@@ -180,7 +180,7 @@ export function AreaHub({ area }: { area: Area }) {
           <Icon className="hub-hero-icon" aria-hidden="true" />
         )}
       </section>
-      <div className="lumen-hub-grid grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="lumen-hub-grid prisma-hub-grid grid gap-4 md:grid-cols-2 lg:grid-cols-3" data-area={area.to.slice(1)}>
         {area.groups.map((g, i) => {
           const G = icons[g.icon];
           const photo =
@@ -205,8 +205,10 @@ export function AreaHub({ area }: { area: Area }) {
                     <ArrowUpRight className="size-4" />
                   </span>
                 </div>
-                <h2 className="mt-4 font-semibold text-lg">{g.label}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{g.description}</p>
+                <div className="prisma-hub-card-copy">
+                  <h2 className="font-semibold text-lg">{g.label}</h2>
+                  <p className="text-sm text-muted-foreground">{g.description}</p>
+                </div>
               </Link>
               {g.items.length > 1 && (
                 <div className="mt-4 flex flex-wrap gap-2">

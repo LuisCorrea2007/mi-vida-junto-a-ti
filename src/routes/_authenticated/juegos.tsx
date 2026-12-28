@@ -60,7 +60,7 @@ function GamesHub() {
     }
   };
 
-  return <div className="mx-auto max-w-5xl space-y-6 pb-12">
+  return <div className="prisma-games-layout mx-auto max-w-6xl space-y-6 pb-12">
     <div className="feature-header surface warm-gradient p-6 sm:p-9">
       <p className="text-xs font-semibold uppercase tracking-[.25em] text-primary">Un ratito para los dos</p>
       <h1 className="mt-3 flex items-center gap-3 font-display text-3xl sm:text-5xl"><Gamepad2 className="size-9 text-primary"/>Centro de juegos</h1>

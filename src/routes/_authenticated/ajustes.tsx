@@ -158,7 +158,7 @@ function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="prisma-settings-layout mx-auto max-w-5xl space-y-6">
       <header className="feature-header">
         <h1 className="font-display text-3xl font-semibold">Ajustes</h1>
         <p className="text-sm text-muted-foreground">Su perfil y los detalles del espacio.</p>

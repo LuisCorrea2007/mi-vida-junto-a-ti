@@ -137,10 +137,10 @@ export const AREAS = [
     icon: "Dices",
     groups: [
       {
-        label: "Nuestro Mundo",
-        description: "Un rincón virtual solo suyo",
-        icon: "Home",
-        items: [{ to: "/mundo", label: "Nuestro Mundo" }],
+        label: "Sala de juegos retro",
+        description: "Una consola portátil en su navegador",
+        icon: "Dices",
+        items: [{ to: "/mundo", label: "Sala de juegos retro" }],
       },
       {
         label: "Jugar juntos",
