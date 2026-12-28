@@ -168,6 +168,11 @@ export function visualTokens(value: unknown) {
   const panel = mix(seed, "#ffffff", 0.965);
   const secondary = mix(seed, "#ffffff", 0.84);
   const bloom = mix(mix(seed, "#c2dffc", 0.63), "#ffffff", 0.56);
+  // Fine-grained coloured ambient depth, not another translucent content sheet.
+  // Keep each exposed backdrop legible even if the user chooses pure black.
+  const opticalShade = mix(seed, "#ffffff", 0.76);
+  const opticalCool = mix(mix(seed, "#b7d3f2", 0.65), "#ffffff", 0.54);
+  const opticalWarm = mix(mix(seed, "#efb8d0", 0.7), "#ffffff", 0.56);
   // Worst-case chrome over black at the minimum 84% film setting.
   const chromeFloor =
     "#" +
@@ -182,11 +187,13 @@ export function visualTokens(value: unknown) {
   // background and white foreground; darken with bounded steps to guarantee AA.
   let accent = seed;
   const surfaces = [canvas, tint, panel, secondary, bloom, chromeFloor, "#ffffff"];
+  const opticalSurfaces = [opticalShade, opticalCool, opticalWarm];
   for (
     let i = 0;
     i <= 20 &&
     (surfaces.some((surface) => contrastRatio(accent, surface) < 4.5) ||
-      contrastRatio(accent, chromeFloor) < 4.6);
+      contrastRatio(accent, chromeFloor) < 4.6 ||
+      opticalSurfaces.some((surface) => contrastRatio(accent, surface) < 4.6));
     i++
   ) {
     accent = mix(seed, "#000000", Math.min(1, (i + 1) / 20));
@@ -204,6 +211,9 @@ export function visualTokens(value: unknown) {
     accentLight: mix(accent, "#ffffff", 0.9),
     bloom,
     chromeFloor,
+    opticalShade,
+    opticalCool,
+    opticalWarm,
     rim: mix(seed, "#ffffff", 0.92),
   };
 }
@@ -225,6 +235,9 @@ const visualProperties = [
   "--ne-visual-bloom",
   "--ne-visual-rim",
   "--ne-visual-accent-light",
+  "--ne-optical-shade",
+  "--ne-optical-cool",
+  "--ne-optical-warm",
 ] as const;
 function getVisualRoot(root?: VisualRoot): VisualRoot | undefined {
   return root ?? (typeof document !== "undefined" ? document.documentElement : undefined);
@@ -250,6 +263,9 @@ export function applyVisual(value: unknown, target?: VisualRoot) {
     t.bloom,
     t.rim,
     t.accentLight,
+    t.opticalShade,
+    t.opticalCool,
+    t.opticalWarm,
   ];
   visualProperties.forEach((key, i) => root.style.setProperty(key, values[i]!));
 }

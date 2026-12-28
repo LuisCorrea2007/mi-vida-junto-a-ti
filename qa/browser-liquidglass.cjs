@@ -74,6 +74,9 @@ const info = (page) =>
       muted: style.getPropertyValue("--muted-foreground").trim(),
       canvas: style.getPropertyValue("--ne-visual-canvas").trim(),
       bloom: style.getPropertyValue("--ne-visual-bloom").trim(),
+      opticalShade: style.getPropertyValue("--ne-optical-shade").trim(),
+      opticalCool: style.getPropertyValue("--ne-optical-cool").trim(),
+      opticalWarm: style.getPropertyValue("--ne-optical-warm").trim(),
       panel: style.getPropertyValue("--ne-visual-panel").trim(),
       tint: style.getPropertyValue("--ne-visual-tint").trim(),
       secondary: style.getPropertyValue("--secondary").trim(),
@@ -102,7 +105,17 @@ function ratio(a, b) {
   return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 }
 function contrast(s) {
-  for (const bg of ["#ffffff", s.canvas, s.panel, s.tint, s.secondary, s.bloom]) {
+  for (const bg of [
+    "#ffffff",
+    s.canvas,
+    s.panel,
+    s.tint,
+    s.secondary,
+    s.bloom,
+    s.opticalShade,
+    s.opticalCool,
+    s.opticalWarm,
+  ]) {
     assert(ratio(s.primary, bg) >= 4.5, s.primary + " " + bg);
     assert(ratio(s.muted, bg) >= 4.5, s.muted + " " + bg);
   }
@@ -270,7 +283,10 @@ async function overflow(page, width) {
     assert.equal(s.shape, "round");
     assert.equal(s.film, "frosted");
     contrast(s);
-    assert((await page.locator(".visual-live-preview").boundingBox()).width >= 230, "desktop preview should breathe");
+    assert(
+      (await page.locator(".visual-live-preview").boundingBox()).width >= 230,
+      "desktop preview should breathe",
+    );
     await page.screenshot({ path: path.join(output, "desktop-custom.png"), fullPage: true });
   });
   await test("Navigating with unsaved preview discards changes", async () => {
@@ -307,6 +323,103 @@ async function overflow(page, width) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await button(page, "Cancelar").click();
   });
+  await test("Optical lens is floating, bounded and switchable with OS transparency", async () => {
+    for (const viewport of [
+      { width: 280, height: 640 },
+      { width: 390, height: 844 },
+      { width: 1366, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(app + "/panel");
+      await page.locator("main[data-screen=panel]").waitFor();
+      await media("prefers-reduced-transparency", "no-preference");
+      const lens = () =>
+        page.evaluate(() => {
+          const header = document.querySelector(".glass-header"),
+            nav = document.querySelector(".area-nav"),
+            h = header.getBoundingClientRect(),
+            n = nav.getBoundingClientRect();
+          const visibleBlur = [...document.querySelectorAll(".prisma-app *")]
+            .filter((e) => {
+              const r = e.getBoundingClientRect(),
+                s = getComputedStyle(e);
+              return (
+                r.width > 0 &&
+                r.height > 0 &&
+                r.top < innerHeight &&
+                r.bottom > 0 &&
+                s.visibility !== "hidden" &&
+                s.display !== "none" &&
+                s.backdropFilter !== "none"
+              );
+            })
+            .map((e) => e.className);
+          return {
+            h: { left: h.left, right: h.right, top: h.top },
+            n: { left: n.left, right: n.right },
+            width: innerWidth,
+            filter: getComputedStyle(header).backdropFilter,
+            edge: getComputedStyle(header, "::after").display,
+            edgePointer: getComputedStyle(header, "::after").pointerEvents,
+            shadow: getComputedStyle(header).boxShadow,
+            visibleBlur,
+            ambient: getComputedStyle(document.querySelector(".prisma-app"), "::before")
+              .backgroundImage,
+          };
+        });
+      const v = await lens();
+      assert(v.h.left >= 3 && v.h.right <= v.width - 3 && v.h.top >= 4, JSON.stringify(v));
+      assert(v.n.left > 0 && v.n.right < v.width, JSON.stringify(v));
+      assert.notEqual(v.filter, "none");
+      assert.notEqual(v.edge, "none");
+      assert.equal(v.edgePointer, "none");
+      assert(v.shadow.includes("inset"));
+      assert(v.ambient.includes("radial-gradient"));
+      assert(v.visibleBlur.length <= 3, JSON.stringify(v));
+      await page.evaluate(() =>
+        window.scrollTo(0, Math.min(230, document.documentElement.scrollHeight - innerHeight)),
+      );
+      await page.screenshot({ path: path.join(output, viewport.width + "-optical-scroll.png") });
+      const frames = await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const start = performance.now(),
+              d = [];
+            let prior = start;
+            function frame(now) {
+              d.push(now - prior);
+              prior = now;
+              if (now - start < 500) requestAnimationFrame(frame);
+              else resolve(d.slice(1));
+            }
+            requestAnimationFrame(frame);
+          }),
+      );
+      const sorted = frames.slice().sort((a, b) => a - b);
+      fs.writeFileSync(
+        path.join(output, viewport.width + "-optical-metrics.json"),
+        JSON.stringify(
+          {
+            viewport,
+            visibleBlur: v.visibleBlur,
+            frameCount: frames.length,
+            p95Ms: sorted[Math.floor(sorted.length * 0.95)],
+            evidence:
+              "Local headless Chrome synthetic page, static post-scroll sample; no universal FPS claim",
+          },
+          null,
+          2,
+        ),
+      );
+      assert(frames.length >= 5, "rAF sample incomplete");
+      await media("prefers-reduced-transparency", "reduce");
+      const reduced = await lens();
+      assert.equal(reduced.filter, "none");
+      assert.equal(reduced.edge, "none");
+      await media("prefers-reduced-transparency", "no-preference");
+    }
+    await settings(page);
+  });
   await test("280 CSS px at DPR4, 200% text and landscape; keyboard", async () => {
     await page.setViewportSize({ width: 280, height: 640 });
     await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -317,30 +430,72 @@ async function overflow(page, width) {
     });
     await overflow(page, 280);
     assert.equal((await info(page)).dpr, 4);
-    await page.locator(".visual-studio").evaluate(el=>el.scrollIntoView({block:"start"}));
+    await page.locator(".visual-studio").evaluate((el) => el.scrollIntoView({ block: "start" }));
     await page.screenshot({ path: path.join(output, "280-dpr4.png") });
     await page.addStyleTag({ content: "html {font-size:200%!important}" });
     await overflow(page, 280);
-    const profile = page.getByRole("button", {name:"Cambiar foto"});
+    const profile = page.getByRole("button", { name: "Cambiar foto" });
     assert(await profile.isVisible(), "profile photo button remains available");
-    const profileGeometry = await profile.evaluate(el=>{
-      const header=el.closest(".settings-profile-header"), avatar=header.firstElementChild, label=el.querySelector("span");
-      const button=el.getBoundingClientRect(), holder=header.getBoundingClientRect(), image=avatar.getBoundingClientRect();
-      const text=label.firstChild, words=label.textContent.trim().split(/\s+/); let start=0;
-      const wordRects=words.map(word=>{
-        const offset=text.textContent.indexOf(word,start);const range=document.createRange();
-        range.setStart(text,offset);range.setEnd(text,offset+word.length);start=offset+word.length;
-        return [...range.getClientRects()].map(r=>({x:r.x,right:r.right,y:r.y,bottom:r.bottom}));
+    const profileGeometry = await profile.evaluate((el) => {
+      const header = el.closest(".settings-profile-header"),
+        avatar = header.firstElementChild,
+        label = el.querySelector("span");
+      const button = el.getBoundingClientRect(),
+        holder = header.getBoundingClientRect(),
+        image = avatar.getBoundingClientRect();
+      const text = label.firstChild,
+        words = label.textContent.trim().split(/\s+/);
+      let start = 0;
+      const wordRects = words.map((word) => {
+        const offset = text.textContent.indexOf(word, start);
+        const range = document.createRange();
+        range.setStart(text, offset);
+        range.setEnd(text, offset + word.length);
+        start = offset + word.length;
+        return [...range.getClientRects()].map((r) => ({
+          x: r.x,
+          right: r.right,
+          y: r.y,
+          bottom: r.bottom,
+        }));
       });
-      return {holder:{x:holder.x,right:holder.right},button:{x:button.x,right:button.right,y:button.y,bottom:button.bottom,height:button.height},image:{x:image.x,right:image.right,y:image.y,bottom:image.bottom},wordRects,label:label.textContent.trim()};
+      return {
+        holder: { x: holder.x, right: holder.right },
+        button: {
+          x: button.x,
+          right: button.right,
+          y: button.y,
+          bottom: button.bottom,
+          height: button.height,
+        },
+        image: { x: image.x, right: image.right, y: image.y, bottom: image.bottom },
+        wordRects,
+        label: label.textContent.trim(),
+      };
     });
-    assert.equal(profileGeometry.label,"Cambiar foto");
-    const {holder,button:photoBox,image:avatarBox,wordRects}=profileGeometry;
-    assert(photoBox.x>=holder.x-1&&photoBox.right<=holder.right+1&&photoBox.height>=44,JSON.stringify(profileGeometry));
-    assert(photoBox.y>=avatarBox.bottom-1 || photoBox.x>=avatarBox.right-1, "avatar and action overlap");
-    assert(wordRects.every(rects=>rects.length===1 && rects[0].x>=photoBox.x-1 && rects[0].right<=photoBox.right+1 && rects[0].y>=photoBox.y-1 && rects[0].bottom<=photoBox.bottom+1),JSON.stringify(profileGeometry));
+    assert.equal(profileGeometry.label, "Cambiar foto");
+    const { holder, button: photoBox, image: avatarBox, wordRects } = profileGeometry;
+    assert(
+      photoBox.x >= holder.x - 1 && photoBox.right <= holder.right + 1 && photoBox.height >= 44,
+      JSON.stringify(profileGeometry),
+    );
+    assert(
+      photoBox.y >= avatarBox.bottom - 1 || photoBox.x >= avatarBox.right - 1,
+      "avatar and action overlap",
+    );
+    assert(
+      wordRects.every(
+        (rects) =>
+          rects.length === 1 &&
+          rects[0].x >= photoBox.x - 1 &&
+          rects[0].right <= photoBox.right + 1 &&
+          rects[0].y >= photoBox.y - 1 &&
+          rects[0].bottom <= photoBox.bottom + 1,
+      ),
+      JSON.stringify(profileGeometry),
+    );
     await profile.scrollIntoViewIfNeeded();
-    await page.screenshot({path:path.join(output,"280-text200-profile.png")});
+    await page.screenshot({ path: path.join(output, "280-text200-profile.png") });
     await button(page, "Recta").focus();
     await page.keyboard.press("Space");
     assert.equal((await info(page)).shape, "crisp");
@@ -359,18 +514,35 @@ async function overflow(page, width) {
     await page.reload();
     await page.locator(".visual-studio").waitFor();
   });
-  await test("Liquid Glass on dashboard and calendar at actual desktop and mobile layouts", async()=>{
-    for(const viewport of [{width:1366,height:900},{width:390,height:844}]){
+  await test("Liquid Glass on dashboard and calendar at actual desktop and mobile layouts", async () => {
+    for (const viewport of [
+      { width: 1366, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
       await page.setViewportSize(viewport);
-      for(const route of ["panel","calendario"]){
-        await page.goto(app+"/"+route);await page.locator('main[data-screen="'+route+'"]').waitFor();await page.waitForFunction(()=>document.documentElement.dataset.neVisual==="1");
-        const s=await info(page);assert.equal(s.shape,"round");assert.equal(s.mode,"glass");assert.notEqual(s.blur,"none");contrast(s);
-        assert(s.docWidth<=viewport.width+1,route+" "+JSON.stringify(s));
-        await page.locator("main").evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
-        await page.screenshot({path:path.join(output,viewport.width+"-"+route+".png")});
+      for (const route of ["panel", "calendario"]) {
+        await page.goto(app + "/" + route);
+        await page.locator('main[data-screen="' + route + '"]').waitFor();
+        await page.waitForFunction(() => document.documentElement.dataset.neVisual === "1");
+        const s = await info(page);
+        assert.equal(s.shape, "round");
+        assert.equal(s.mode, "glass");
+        assert.notEqual(s.blur, "none");
+        contrast(s);
+        assert(s.docWidth <= viewport.width + 1, route + " " + JSON.stringify(s));
+        await page.locator("main").evaluate((el) =>
+          Promise.all(
+            el
+              .getAnimations({ subtree: true })
+              .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+              .map((a) => a.finished.catch(() => {})),
+          ),
+        );
+        await page.screenshot({ path: path.join(output, viewport.width + "-" + route + ".png") });
       }
     }
-    await page.setViewportSize({width:1366,height:900});await settings(page);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await settings(page);
   });
   await test("Account B shares only legacy mode, not account A visual; logout clears runtime", async () => {
     await page.getByRole("button", { name: "Cerrar sesión" }).click();

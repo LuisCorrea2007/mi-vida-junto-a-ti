@@ -141,6 +141,24 @@ test("glass contrast retains a rounding margin on every 4096-grid seed", () => {
   expect(visualTokens(DEFAULT_VISUAL).accent).toBe("#58438d");
 });
 
+test("optical ambient surfaces visibly differ and retain semantic contrast across the palette grid", () => {
+  const t = visualTokens(DEFAULT_VISUAL);
+  expect(t.opticalShade).not.toBe(t.canvas);
+  expect(t.opticalCool).not.toBe(t.opticalWarm);
+  expect(contrastRatio(t.opticalShade, t.panel)).toBeGreaterThan(1.25);
+  for (let r = 0; r < 256; r += 17)
+    for (let g = 0; g < 256; g += 17)
+      for (let b = 0; b < 256; b += 17) {
+        const custom = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+        const v = visualTokens({ ...DEFAULT_VISUAL, palette: "custom", custom });
+        for (const surface of [v.opticalShade, v.opticalCool, v.opticalWarm]) {
+          expect(contrastRatio(v.ink, surface)).toBeGreaterThanOrEqual(4.6);
+          expect(contrastRatio(v.muted, surface)).toBeGreaterThanOrEqual(4.6);
+          expect(contrastRatio(v.accent, surface)).toBeGreaterThanOrEqual(4.6);
+        }
+      }
+});
+
 test("apply and clear write only known CSS tokens and reset account styling", () => {
   const styles = new Map<string, string>();
   const root = {
