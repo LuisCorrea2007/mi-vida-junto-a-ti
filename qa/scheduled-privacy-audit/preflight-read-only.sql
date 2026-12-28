@@ -35,7 +35,7 @@ WITH role_ids AS (
  (SELECT count(*) FROM pg_trigger WHERE tgrelid=o.oid AND NOT tgisinternal)=1
  AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid=o.oid AND tgname='time_capsules_updated' AND NOT tgisinternal AND tgenabled='O' AND tgtype=19 AND tgfoid=to_regprocedure('public.update_updated_at_column()'))
  AND to_regprocedure('public.ne_capsule_open_guard_v1()') IS NULL AS legacy_triggers_ok,
- has_table_privilege('service_role',o.oid,'UPDATE') AND has_table_privilege('authenticated',o.oid,'SELECT,INSERT,DELETE,UPDATE')
+ has_table_privilege('service_role',o.oid,'UPDATE') AND has_table_privilege('authenticated',o.oid,'SELECT') AND has_table_privilege('authenticated',o.oid,'INSERT') AND has_table_privilege('authenticated',o.oid,'DELETE') AND has_table_privilege('authenticated',o.oid,'UPDATE')
  AND NOT EXISTS(SELECT FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) acl WHERE a.attrelid=o.oid AND a.attnum>0 AND NOT a.attisdropped AND acl.privilege_type='UPDATE'
    AND CASE WHEN acl.grantee=0 THEN true ELSE pg_has_role('authenticated',acl.grantee,'USAGE') OR pg_has_role('anon',acl.grantee,'USAGE') END)
  AND NOT EXISTS(SELECT FROM aclexplode(coalesce(o.relacl,acldefault('r',o.relowner))) acl WHERE acl.privilege_type='UPDATE'
@@ -63,7 +63,7 @@ WITH role_ids AS (
  replace(o.relname,'note_','')||'_select',jsonb_build_object('cmd','r','qual','same_space(user_id)','check',NULL),
  replace(o.relname,'note_','')||'_insert',jsonb_build_object('cmd','a','qual',NULL,'check','(auth.uid()=user_id)'),
  replace(o.relname,'note_','')||'_delete',jsonb_build_object('cmd','d','qual','(auth.uid()=user_id)','check',NULL)) AS legacy_policies_ok,
- has_table_privilege('authenticated',o.oid,'SELECT,INSERT,DELETE') AS legacy_grants_ok,s.p AS normalized_policies
+ has_table_privilege('authenticated',o.oid,'SELECT') AND has_table_privilege('authenticated',o.oid,'INSERT') AND has_table_privilege('authenticated',o.oid,'DELETE') AS legacy_grants_ok,s.p AS normalized_policies
  FROM objects o JOIN policy_sets s USING(relname) WHERE o.relname IN ('note_attachments','note_replies','note_reactions')
 ), fingerprints AS (
  SELECT 'time_capsules' AS relname,count(*) AS row_count,md5(coalesce(string_agg(md5(row_to_json(t)::text),'|' ORDER BY id),'')) AS fingerprint FROM public.time_capsules t
