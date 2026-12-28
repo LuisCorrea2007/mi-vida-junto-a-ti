@@ -17,7 +17,8 @@ export function safePspPlayerUrl(
     if (
       (!local && !approved) ||
       player.origin === current.origin ||
-      player.pathname !== "/player.html" ||
+      // Pages canonicalizes HTML to /player; the lab server uses /player.html.
+      player.pathname !== (local ? "/player.html" : "/player") ||
       player.username ||
       player.password ||
       player.search ||

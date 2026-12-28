@@ -18,4 +18,4 @@ https://github.com/EmulatorJS/build/tree/b24e5b535034dc7c3428d76f236d4793881969b
 EmulatorJS frontend snapshot before June 14, 2025 core build:
 https://github.com/EmulatorJS/EmulatorJS/tree/0131c16ab5e7264e2dcb8bc8029b789d2095d89f
 
-IMPORTANT FOR DISTRIBUTOR: complete corresponding-source archives + local patch/build instructions must be available to recipients at no charge. This is an experimental local candidate; do not redistribute binaries before adding verifiable download links to the complete source bundles and confirming distribution terms. No commercial ROMs or proprietary BIOS included.
+COMPLETE CORRESPONDING SOURCE: source archives and local patch/build instructions are available to recipients at no charge at https://github.com/LuisCorrea2007/mi-vida-junto-a-ti/releases/download/retro-aurora-sources-v1/nds-corresponding-source-aurora-public.tar.gz (SHA-256: 2acf03cc859d5e4df1048810e2b26545b294320ca86ce01816de4581ec461f54). No commercial ROMs or proprietary BIOS included.

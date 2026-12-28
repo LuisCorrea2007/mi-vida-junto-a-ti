@@ -78,15 +78,16 @@ const families = [
   },
 ] as const;
 
-// Release gate: pin the exact independent HTTPS origin only after it's tested and
-// approved. The lab permits loopback-to-loopback on another port, never the app origin.
-const APPROVED_PSP_ORIGIN = "";
+// Independent static Pages deployment verified for exact assets and isolation headers.
+// The lab still permits a specific loopback origin, never the application origin.
+const APPROVED_PSP_ORIGIN = "https://nuestro-espacio-aurora-psp.pages.dev";
+const DEFAULT_PSP_PLAYER = `${APPROVED_PSP_ORIGIN}/player`;
 function PspPanel() {
   const destination =
     typeof window === "undefined"
       ? null
       : safePspPlayerUrl(
-          import.meta.env["VITE_RETRO_PSP_URL"],
+          import.meta.env["VITE_RETRO_PSP_URL"] ?? DEFAULT_PSP_PLAYER,
           window.location.origin,
           APPROVED_PSP_ORIGIN,
         );

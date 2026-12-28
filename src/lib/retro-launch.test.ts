@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { safePspPlayerUrl } from "./retro-launch";
 const live = "https://espacionuestro.app",
   approved = "https://isolated-retro-test.pages.dev",
-  path = "/player.html";
+  path = "/player", localPath = "/player.html";
 describe("PSP destination gate", () => {
   test("production fails closed before authorization", () =>
     expect(safePspPlayerUrl(approved + path, live, "")).toBeNull());
@@ -20,17 +20,18 @@ describe("PSP destination gate", () => {
       approved + path + "#token",
       approved + "/",
       approved + "/redirect",
+      approved + localPath,
       approved.replace("https://", "https://synthetic:bad@") + path,
       "javascript:alert(1)",
     ])
       expect(safePspPlayerUrl(u, live, approved)).toBeNull();
   });
   test("one exact loopback player only on local app", () => {
-    const localPlayer = "http://127.0.0.1:18551" + path;
+    const localPlayer = "http://127.0.0.1:18551" + localPath;
     expect(safePspPlayerUrl(localPlayer, "http://127.0.0.1:18797", "")).toBe(localPlayer);
     expect(safePspPlayerUrl(localPlayer, live, "")).toBeNull();
     expect(
-      safePspPlayerUrl("http://127.0.0.1:18552" + path, "http://127.0.0.1:18797", ""),
+      safePspPlayerUrl("http://127.0.0.1:18552" + localPath, "http://127.0.0.1:18797", ""),
     ).toBeNull();
   });
 });
