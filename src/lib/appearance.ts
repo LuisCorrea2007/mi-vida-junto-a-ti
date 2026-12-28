@@ -42,8 +42,10 @@ export type VisualPalette = "aurora" | "sky" | "mint" | "rose" | "custom";
 export type VisualShape = "crisp" | "soft" | "round";
 export type VisualDensity = "compact" | "comfortable" | "airy";
 export type VisualFilm = "clear" | "balanced" | "frosted";
+export type ColorSchemePreference = "light" | "dark" | "system";
 export type VisualPreferences = {
   mode: Appearance;
+  scheme: ColorSchemePreference;
   palette: VisualPalette;
   custom: string;
   shape: VisualShape;
@@ -52,6 +54,7 @@ export type VisualPreferences = {
 };
 export const DEFAULT_VISUAL: VisualPreferences = Object.freeze({
   mode: "system",
+  scheme: "light",
   palette: "aurora",
   custom: "#58438d",
   shape: "soft",
@@ -64,6 +67,7 @@ const shapes = ["crisp", "soft", "round"] as const;
 const densities = ["compact", "comfortable", "airy"] as const;
 const films = ["clear", "balanced", "frosted"] as const;
 const modes = ["system", "glass", "solid"] as const;
+const schemes = ["light", "dark", "system"] as const;
 const hexColor = /^#[0-9a-f]{6}$/i;
 const validOwner = (owner: unknown): owner is string =>
   typeof owner === "string" && /^[a-z0-9_-]{1,128}$/i.test(owner);
@@ -86,6 +90,7 @@ export function parseVisual(
   const p = value as Record<string, unknown>;
   return {
     mode: choice(p["mode"], modes, fallback.mode),
+    scheme: choice(p["scheme"], schemes, fallback.scheme),
     palette: choice(p["palette"], palettes, fallback.palette),
     custom:
       typeof p["custom"] === "string" && hexColor.test(p["custom"])
@@ -160,9 +165,96 @@ export function contrastRatio(a: string, b: string): number {
     y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
-export function visualTokens(value: unknown) {
+export function resolveColorScheme(
+  preference: ColorSchemePreference,
+  prefersDark: boolean,
+): "light" | "dark" {
+  return preference === "dark" || (preference === "system" && prefersDark) ? "dark" : "light";
+}
+export function prefersSystemDark(): boolean {
+  try {
+    return (
+      typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+/** Night uses elevated charcoal surfaces and a lightened semantic accent,
+ *  rather than inverting the light palette or user pictures. */
+function nocturnalTokens(seed: string) {
+  const canvas = mix(seed, "#101522", 0.93);
+  const panel = mix(seed, "#202635", 0.92);
+  const tint = mix(seed, "#202b40", 0.84);
+  const secondary = mix(seed, "#253044", 0.88);
+  const bloom = mix(mix(seed, "#46608a", 0.58), "#151d2f", 0.78);
+  const opticalShade = mix(seed, "#172035", 0.86);
+  const opticalCool = mix(mix(seed, "#456d9c", 0.7), "#142032", 0.75);
+  const opticalWarm = mix(mix(seed, "#975d86", 0.7), "#221b30", 0.78);
+  // Conservative highest-channel composite over white at 84% material opacity.
+  // Both canvas and elevated panel participate in the chrome gradient.
+  const max = rgb(canvas).map((c, i) => Math.max(c, rgb(panel)[i]!));
+  const chromeFloor =
+    "#" +
+    max
+      .map((c) =>
+        Math.ceil(c * 0.84 + 255 * 0.16)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  const ink = "#f0f3fa",
+    muted = "#d4dced",
+    actionInk = "#101522";
+  const destructive = "#ffd2d8",
+    destructiveInk = "#30131b",
+    controlBorder = "#b2bdd0";
+  const surfaces = [
+    canvas,
+    panel,
+    tint,
+    secondary,
+    bloom,
+    opticalShade,
+    opticalCool,
+    opticalWarm,
+    chromeFloor,
+  ];
+  let accent = mix(seed, "#ffffff", 0.25);
+  for (
+    let i = 5;
+    i <= 20 &&
+    (surfaces.some((s) => contrastRatio(accent, s) < 4.6) ||
+      contrastRatio(actionInk, accent) < 4.6);
+    i++
+  ) {
+    accent = mix(seed, "#ffffff", Math.min(1, (i + 1) / 20));
+  }
+  return {
+    accent,
+    ink,
+    muted,
+    canvas,
+    tint,
+    panel,
+    secondary,
+    bloom,
+    opticalShade,
+    opticalCool,
+    opticalWarm,
+    chromeFloor,
+    accentLight: mix(accent, panel, 0.8),
+    rim: mix(accent, panel, 0.66),
+    actionInk,
+    destructive,
+    destructiveInk,
+    controlBorder,
+  };
+}
+export function visualTokens(value: unknown, systemDark = false) {
   const p = parseVisual(value);
   const seed = p.palette === "custom" ? p.custom : VISUAL_PALETTE_SEEDS[p.palette];
+  if (resolveColorScheme(p.scheme, systemDark) === "dark") return nocturnalTokens(seed);
   const canvas = mix(seed, "#ffffff", 0.91);
   const tint = mix(seed, "#ffffff", 0.77);
   const panel = mix(seed, "#ffffff", 0.965);
@@ -215,6 +307,10 @@ export function visualTokens(value: unknown) {
     opticalCool,
     opticalWarm,
     rim: mix(seed, "#ffffff", 0.92),
+    actionInk: "#ffffff",
+    destructive: "#a43958",
+    destructiveInk: "#ffffff",
+    controlBorder: "#586378",
   };
 }
 type VisualRoot = {
@@ -238,17 +334,23 @@ const visualProperties = [
   "--ne-optical-shade",
   "--ne-optical-cool",
   "--ne-optical-warm",
+  "--ne-action-ink",
+  "--ne-visual-danger",
+  "--ne-visual-danger-ink",
+  "--ne-visual-control-border",
 ] as const;
 function getVisualRoot(root?: VisualRoot): VisualRoot | undefined {
   return root ?? (typeof document !== "undefined" ? document.documentElement : undefined);
 }
-export function applyVisual(value: unknown, target?: VisualRoot) {
+export function applyVisual(value: unknown, target?: VisualRoot, systemDark = prefersSystemDark()) {
   const root = getVisualRoot(target);
   if (!root) return;
   const p = parseVisual(value),
-    t = visualTokens(p);
+    t = visualTokens(p, systemDark);
   root.dataset["glassPreference"] = p.mode;
   root.dataset["neVisual"] = "1";
+  root.dataset["neScheme"] = resolveColorScheme(p.scheme, systemDark);
+  root.dataset["neSchemePreference"] = p.scheme;
   root.dataset["neShape"] = p.shape;
   root.dataset["neDensity"] = p.density;
   root.dataset["neFilm"] = p.film;
@@ -266,6 +368,10 @@ export function applyVisual(value: unknown, target?: VisualRoot) {
     t.opticalShade,
     t.opticalCool,
     t.opticalWarm,
+    t.actionInk,
+    t.destructive,
+    t.destructiveInk,
+    t.controlBorder,
   ];
   visualProperties.forEach((key, i) => root.style.setProperty(key, values[i]!));
 }
@@ -274,6 +380,8 @@ export function clearVisual(mode: Appearance = "system", target?: VisualRoot) {
   if (!root) return;
   root.dataset["glassPreference"] = parseAppearance(mode);
   delete root.dataset["neVisual"];
+  delete root.dataset["neScheme"];
+  delete root.dataset["neSchemePreference"];
   delete root.dataset["neShape"];
   delete root.dataset["neDensity"];
   delete root.dataset["neFilm"];

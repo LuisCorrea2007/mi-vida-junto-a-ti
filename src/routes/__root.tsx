@@ -21,6 +21,7 @@ import { recoveryFlow, markRecoveryPending, clearRecovery } from "@/lib/auth-rec
 import appCss from "../styles.css?url";
 import fontsCss from "../fonts.css?url";
 import prismaCss from "../prisma.css?url";
+import nocturnaCss from "../nocturna.css?url";
 import entryCss from "../entry.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -110,6 +111,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: prismaCss },
+      { rel: "stylesheet", href: nocturnaCss },
       { rel: "stylesheet", href: entryCss },
       { rel: "stylesheet", href: fontsCss },
       { rel: "icon", href: "/favicon.png?v=3", type: "image/png" },
