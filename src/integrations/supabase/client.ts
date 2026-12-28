@@ -23,7 +23,8 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     }
 
     headers.set('apikey', supabaseKey);
-    return fetch(input, { ...init, headers });
+    // Private authenticated API responses must never enter the HTTP disk cache.
+    return fetch(input, { ...init, headers, cache: "no-store" });
   };
 }
 

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Sin conexión · Nuestro Espacio</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: clamp(16px, 5vw, 48px);
+        font-family: system-ui, sans-serif;
+        background: #eff1fb;
+        color: #29263b;
+      }
+      .card {
+        max-width: 30rem;
+        padding: clamp(18px, 5vw, 40px);
+        border-radius: 26px;
+        background: #fff;
+        border: 1px solid #ddddeb;
+        box-shadow: 0 18px 55px #3c396b14;
+      }
+      h1 {
+        margin: 0.5rem 0;
+        font-size: clamp(1.65rem, 7vw, 2.25rem);
+        letter-spacing: -0.04em;
+      }
+      p {
+        line-height: 1.6;
+        color: #514f63;
+      }
+      a {
+        display: inline-block;
+        background: #57438b;
+        color: white;
+        text-decoration: none;
+        padding: 0.8rem 1.1rem;
+        border-radius: 1.5rem;
+        font-weight: 600;
+      }
+      a:focus-visible {
+        outline: 3px solid #27213b;
+        outline-offset: 3px;
+      }
+      .brand {
+        font-size: 1rem;
+        font-weight: 700;
+        color: #57438b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <p class="brand">Nuestro Espacio</p>
+      <h1>Sin conexión</h1>
+      <p>
+        No podemos verificar tu cuenta sin Internet. Por privacidad, no mostramos ni guardamos
+        automáticamente tus mensajes y recuerdos en este dispositivo.
+      </p>
+      <p>Cuando recuperes la conexión, vuelve a entrar. Tus datos del servidor no se borraron.</p>
+      <a href="/">Volver a intentar</a>
+    </main>
+  </body>
+</html>

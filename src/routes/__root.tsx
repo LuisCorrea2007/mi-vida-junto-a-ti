@@ -11,12 +11,14 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { applyAppearance, currentAppearance } from "@/lib/appearance";
 import { createAccountCache } from "@/lib/account-cache";
-import { get, set, del } from "idb-keyval";
+import { keys, del } from "idb-keyval";
+import { reconcilePushOwner } from "@/lib/notify";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { recoveryFlow, markRecoveryPending, clearRecovery } from "@/lib/auth-recovery";
 
 import appCss from "../styles.css?url";
+import fontsCss from "../fonts.css?url";
 import prismaCss from "../prisma.css?url";
 import entryCss from "../entry.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -108,12 +110,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: prismaCss },
       { rel: "stylesheet", href: entryCss },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&display=swap",
-      },
+      { rel: "stylesheet", href: fontsCss },
       { rel: "icon", href: "/favicon.png?v=3", type: "image/png" },
       { rel: "manifest", href: "/manifest.json?v=3" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=3" },
@@ -144,12 +141,20 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   const [online, setOnline] = useState(true);
+  const [reconnected, setReconnected] = useState(false);
   useEffect(() => {
     applyAppearance(currentAppearance());
+    // Old versions automatically remembered email/name; keep only explicit consent.
+    try {
+      if (localStorage.getItem("ne-saved-accounts-optin-v1") !== "1")
+        localStorage.removeItem("ne-saved-accounts");
+    } catch {
+      /* optional storage */
+    }
   }, []);
 
   useEffect(() => {
-    const cache = createAccountCache(queryClient, { get, set, del });
+    const cache = createAccountCache(queryClient, { keys, del });
     let authEpoch = 0;
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY" && session?.user.id) {
@@ -168,11 +173,11 @@ function RootComponent() {
       ) {
         const epoch = ++authEpoch;
         const owner = session?.user.id ?? null;
-        const restored = cache.setOwner(owner);
+        const cleaned = cache.setOwner(owner);
+        reconcilePushOwner(owner);
         if (!recoveryFlow.requested || event === "SIGNED_OUT") router.invalidate();
-        // The cache restore is asynchronous. Revalidate after it finishes so a
-        // quick reload cannot make a previous saved snapshot look authoritative.
-        void restored.then(() => {
+        // Local cleanup is asynchronous, but no private state is hydrated.
+        void cleaned.then(() => {
           if (epoch === authEpoch && owner && event !== "SIGNED_OUT")
             void queryClient.invalidateQueries();
         });
@@ -193,21 +198,40 @@ function RootComponent() {
 
   // Aviso discreto cuando se cae la conexión.
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const offline = () => {
+      setOnline(false);
+      setReconnected(false);
+      if (timer) clearTimeout(timer);
     };
-  }, []);
+    const reconnect = () => {
+      setOnline(true);
+      setReconnected(true);
+      void queryClient.invalidateQueries();
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setReconnected(false), 4000);
+    };
+    setOnline(navigator.onLine);
+    window.addEventListener("online", reconnect);
+    window.addEventListener("offline", offline);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", offline);
+    };
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      {!online && (
-        <div className="fixed inset-x-0 top-0 z-[60] bg-muted px-4 py-1.5 text-center text-xs text-muted-foreground">
-          Sin conexión — estás viendo lo último guardado
+      {(!online || reconnected) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="sticky top-0 z-[60] border-b bg-background px-4 py-2 text-center text-sm text-foreground"
+        >
+          {!online
+            ? "Sin conexión. Puedes ver lo que ya abriste en esta sesión; los cambios requieren Internet."
+            : "Conexión recuperada. Actualizando los datos…"}
         </div>
       )}
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}

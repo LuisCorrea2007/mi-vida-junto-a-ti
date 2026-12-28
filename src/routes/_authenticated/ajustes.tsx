@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CalendarHeart, Check, Copy, HeartHandshake, Loader2, LogOut, Smartphone, Upload } from "lucide-react";
+import {
+  BellRing,
+  CalendarHeart,
+  Check,
+  Copy,
+  HeartHandshake,
+  Loader2,
+  LogOut,
+  Smartphone,
+  Upload,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,13 +19,22 @@ import { useAuth } from "@/hooks/use-auth";
 import { useMyProfile, useProfiles } from "@/hooks/use-profiles";
 import { useCouple } from "@/hooks/use-couple";
 import { compressImage, uploadMedia, useSignedUrl, validateImage } from "@/lib/media";
-import { disablePush, enablePush, pushEnabled, pushSupported } from "@/lib/notify";
+import {
+  disablePush,
+  enablePush,
+  pushEnabled,
+  pushSupported,
+  readPushPreference,
+  updatePushPreference,
+  reconcilePushOwner,
+} from "@/lib/notify";
 import { AppearanceSettings } from "@/components/appearance-settings";
+import { PrivateBackupSettings } from "@/components/private-backup-settings";
+import { pushCategories, type PushPreference } from "@/lib/notification-privacy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-
 
 export const Route = createFileRoute("/_authenticated/ajustes")({
   head: () => ({
@@ -23,7 +42,10 @@ export const Route = createFileRoute("/_authenticated/ajustes")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { title: "Ajustes — Nuestro Espacio" },
-      { name: "description", content: "Perfil, foto y fecha de aniversario de su espacio compartido." },
+      {
+        name: "description",
+        content: "Perfil, foto y fecha de aniversario de su espacio compartido.",
+      },
       { property: "og:title", content: "Ajustes — Nuestro Espacio" },
       { property: "og:description", content: "Configuración del espacio de pareja." },
     ],
@@ -64,7 +86,8 @@ function SettingsPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Sin sesión");
       const code = joinCode.trim();
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code)) throw new Error("Ese código no es válido");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code))
+        throw new Error("Ese código no es válido");
       const { error } = await supabase.rpc("join_couple_space", { invite_code: code });
       if (error) throw new Error("No pudimos unirte: revisa el código o ya tiene dos personas");
     },
@@ -83,12 +106,19 @@ function SettingsPage() {
       const { data, error } = await supabase.rpc("issue_couple_invite");
       if (error || !data) throw new Error("No pudimos generar la invitación");
       setInvite(data);
-      try { await navigator.clipboard.writeText(data); setCopied(true); setTimeout(() => setCopied(false), 2000); }
-      catch { toast.info("Código generado, cópialo desde el campo."); }
-    } catch { toast.error("No pudimos generar la invitación"); }
-    finally { setIssuingInvite(false); }
+      try {
+        await navigator.clipboard.writeText(data);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } catch {
+        toast.info("Código generado, cópialo desde el campo.");
+      }
+    } catch {
+      toast.error("No pudimos generar la invitación");
+    } finally {
+      setIssuingInvite(false);
+    }
   }
-
 
   useEffect(() => {
     if (profile) {
@@ -177,7 +207,11 @@ function SettingsPage() {
             disabled={busy}
             onClick={() => fileRef.current?.click()}
           >
-            {busy ? <Loader2 className="mr-1 size-4 animate-spin" /> : <Upload className="mr-1 size-4" />}
+            {busy ? (
+              <Loader2 className="mr-1 size-4 animate-spin" />
+            ) : (
+              <Upload className="mr-1 size-4" />
+            )}
             Cambiar foto
           </Button>
           <input
@@ -278,9 +312,23 @@ function SettingsPage() {
           <div className="space-y-2">
             <Label>Código de invitación</Label>
             <div className="flex flex-col gap-2 min-[420px]:flex-row">
-              <Input readOnly value={invite} placeholder="Genera un código seguro" className="min-w-0 font-mono text-xs" />
-              <Button variant="outline" className="rounded-full" onClick={copyCode} disabled={issuingInvite} aria-label="Generar y copiar código de invitación">
-                {copied ? <Check className="size-4" /> : <Copy className="size-4" />}<span>{issuingInvite ? "Generando…" : copied ? "Copiado" : "Generar y copiar"}</span>
+              <Input
+                readOnly
+                value={invite}
+                placeholder="Genera un código seguro"
+                className="min-w-0 font-mono text-xs"
+              />
+              <Button
+                variant="outline"
+                className="rounded-full"
+                onClick={copyCode}
+                disabled={issuingInvite}
+                aria-label="Generar y copiar código de invitación"
+              >
+                {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                <span>
+                  {issuingInvite ? "Generando…" : copied ? "Copiado" : "Generar y copiar"}
+                </span>
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
@@ -290,7 +338,8 @@ function SettingsPage() {
         )}
       </section>
 
-      <PushSection userId={user?.id} />
+      <PushSection key={user?.id} userId={user?.id} />
+      {user && <PrivateBackupSettings key={user.id} owner={user.id} />}
       <InstallSection />
 
       <section className="settings-group surface p-6">
@@ -304,7 +353,7 @@ function SettingsPage() {
         </p>
       </section>
 
-      <SignOutSection email={user?.email ?? ""} />
+      <SignOutSection email={user?.email ?? ""} owner={user?.id} />
     </div>
   );
 }
@@ -324,16 +373,23 @@ function AnniversaryStats({ iso }: { iso: string }) {
       <CalendarHeart className="size-5 text-primary" />
       <p className="text-sm">
         <span className="font-semibold">{days.toLocaleString("es")} días juntos</span>
-        {years > 0 && <span className="text-muted-foreground"> ({years} {years === 1 ? "año" : "años"})</span>}
+        {years > 0 && (
+          <span className="text-muted-foreground">
+            {" "}
+            ({years} {years === 1 ? "año" : "años"})
+          </span>
+        )}
       </p>
       <p className="text-xs text-muted-foreground">
-        {until === 0 ? "¡Hoy es su aniversario!" : `Próximo aniversario en ${until} ${until === 1 ? "día" : "días"}`}
+        {until === 0
+          ? "¡Hoy es su aniversario!"
+          : `Próximo aniversario en ${until} ${until === 1 ? "día" : "días"}`}
       </p>
     </div>
   );
 }
 
-function SignOutSection({ email }: { email: string }) {
+function SignOutSection({ email, owner }: { email: string; owner?: string | undefined }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   return (
@@ -348,8 +404,15 @@ function SignOutSection({ email }: { email: string }) {
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          await supabase.auth.signOut();
-          navigate({ to: "/auth" });
+          reconcilePushOwner(null);
+          const { error } = await supabase.auth.signOut();
+          if (error) {
+            if (owner) reconcilePushOwner(owner);
+            toast.error("No pudimos cerrar la sesión. Reintenta.");
+            setBusy(false);
+            return;
+          }
+          navigate({ to: "/auth", replace: true });
         }}
       >
         <LogOut className="mr-1 size-4" /> {busy ? "Saliendo…" : "Cerrar sesión"}
@@ -359,15 +422,24 @@ function SignOutSection({ email }: { email: string }) {
 }
 
 function PushSection({ userId }: { userId: string | undefined }) {
-  const [supported, setSupported] = useState(false);
-  const [enabled, setEnabled] = useState(false);
-  const [busy, setBusy] = useState(false);
-
+  const [supported, setSupported] = useState(false),
+    [enabled, setEnabled] = useState(false),
+    [busy, setBusy] = useState(false);
+  const [pref, setPref] = useState<PushPreference | null>(null);
   useEffect(() => {
+    let active = true;
     setSupported(pushSupported());
-    pushEnabled().then(setEnabled);
-  }, []);
-
+    if (userId)
+      void Promise.all([pushEnabled(userId), readPushPreference(userId)]).then(([on, prefs]) => {
+        if (active) {
+          setEnabled(on);
+          setPref(prefs);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
   async function toggle() {
     if (!userId) return;
     setBusy(true);
@@ -375,12 +447,15 @@ function PushSection({ userId }: { userId: string | undefined }) {
       if (enabled) {
         await disablePush(userId);
         setEnabled(false);
+        setPref(null);
         toast.success("Avisos desactivados en este dispositivo");
       } else {
         const ok = await enablePush(userId);
         setEnabled(ok);
-        if (ok) toast.success("Listo: te avisaremos en este dispositivo");
-        else toast.error("No se dio permiso para los avisos");
+        if (ok) {
+          setPref(await readPushPreference(userId));
+          toast.success("Avisos privados activados");
+        } else toast.error("No se pudo activar el permiso");
       }
     } catch {
       toast.error("No pudimos cambiar los avisos");
@@ -388,23 +463,89 @@ function PushSection({ userId }: { userId: string | undefined }) {
       setBusy(false);
     }
   }
-
+  async function save(next: PushPreference) {
+    setBusy(true);
+    try {
+      await updatePushPreference(next);
+      setPref(next);
+    } catch {
+      toast.error("No se pudieron guardar las preferencias");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const labels = {
+    chat: "Mensajes",
+    recuerdos: "Recuerdos",
+    planes: "Planes",
+    otros: "Otros avisos",
+  };
   return (
-    <section className="surface space-y-3 p-6">
-      <h2 className="font-display text-xl font-semibold">Avisos en el celular</h2>
+    <section className="settings-group surface space-y-4 p-4 sm:p-6">
+      <div className="flex items-center gap-2">
+        <BellRing className="size-5 text-primary shrink-0" aria-hidden="true" />
+        <h2 className="font-display text-xl font-semibold">Avisos en el celular</h2>
+      </div>
       <p className="text-sm text-muted-foreground">
-        Recibe una notificación cuando tu pareja suba, comente o cambie algo, incluso con la app cerrada.
+        Activa los avisos solo en este dispositivo. Por defecto, la pantalla bloqueada no muestra
+        nombres, mensajes, fotos ni detalles privados. Los detalles siguen disponibles dentro de la
+        app.
       </p>
       {supported ? (
-        <Button variant={enabled ? "outline" : "default"} className="rounded-full" onClick={toggle} disabled={busy}>
-          <BellRing className="mr-1 size-4" />
-          {enabled ? "Desactivar en este dispositivo" : "Activar avisos"}
+        <Button
+          variant={enabled ? "outline" : "default"}
+          className="rounded-full h-auto min-h-11 whitespace-normal"
+          onClick={() => void toggle()}
+          disabled={busy}
+        >
+          {enabled ? "Desactivar en este dispositivo" : "Activar avisos privados"}
         </Button>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Este navegador no admite avisos. En iPhone, primero agrega la app a la pantalla de inicio y ábrela desde ahí.
+          Este navegador no admite avisos. En iPhone agrega la app a la pantalla de inicio y ábrela
+          desde ahí.
         </p>
       )}
+      {enabled && pref && (
+        <fieldset className="rounded-xl border p-3 space-y-2 min-w-0">
+          <legend className="px-1 text-sm font-medium">
+            Qué quieres recibir en este dispositivo
+          </legend>
+          {pushCategories.map((kind) => (
+            <label key={kind} className="flex min-h-11 items-center gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0"
+                checked={pref.categories.includes(kind)}
+                disabled={busy}
+                onChange={(e) =>
+                  void save({
+                    ...pref,
+                    categories: e.target.checked
+                      ? [...pref.categories, kind]
+                      : pref.categories.filter((v) => v !== kind),
+                  })
+                }
+              />
+              <span>{labels[kind]}</span>
+            </label>
+          ))}
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0"
+              checked={pref.showCategory}
+              disabled={busy}
+              onChange={(e) => void save({ ...pref, showCategory: e.target.checked })}
+            />
+            <span>Mostrar la categoría en el aviso (nunca el texto del contenido)</span>
+          </label>
+        </fieldset>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Si cambias de cuenta o cierras sesión, debes volver a activar los avisos. La campana de la
+        app sigue funcionando aunque estos estén apagados.
+      </p>
     </section>
   );
 }
@@ -435,8 +576,17 @@ function InstallSection() {
   return (
     <section className="surface space-y-3 p-6">
       <h2 className="font-display text-xl font-semibold">Instalar la app</h2>
+      <p className="text-xs text-muted-foreground">
+        La tipografía se sirve desde Nuestro Espacio, sin solicitar a Google Fonts al abrir la app.{" "}
+        <a href="/font-licenses.txt" className="underline">
+          Licencias de tipografías
+        </a>
+        .
+      </p>
       {installed ? (
-        <p className="text-sm text-muted-foreground">Ya tienes Nuestro Espacio en tu pantalla de inicio.</p>
+        <p className="text-sm text-muted-foreground">
+          Ya tienes Nuestro Espacio en tu pantalla de inicio.
+        </p>
       ) : prompt ? (
         <Button
           className="rounded-full"
@@ -449,12 +599,13 @@ function InstallSection() {
         </Button>
       ) : ios ? (
         <p className="text-sm text-muted-foreground">
-          En Safari toca el botón <strong>Compartir</strong> y luego <strong>Agregar a pantalla de inicio</strong>.
-          Verás el corazón rosa como ícono.
+          En Safari toca el botón <strong>Compartir</strong> y luego{" "}
+          <strong>Agregar a pantalla de inicio</strong>. Verás el corazón rosa como ícono.
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Abre el menú del navegador y elige <strong>Instalar app</strong> o <strong>Agregar a pantalla de inicio</strong>.
+          Abre el menú del navegador y elige <strong>Instalar app</strong> o{" "}
+          <strong>Agregar a pantalla de inicio</strong>.
         </p>
       )}
     </section>
