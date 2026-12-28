@@ -262,6 +262,29 @@ let conflict = false,
     assert.equal(records.milestones[0].title, "Viaje corregido");
     await dialog().getByRole("button", { name: "Cerrar", exact: true }).click();
   });
+  await test("Diary destructive confirmation fits 280px DPR4 at text 200%", async () => {
+    await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+    await btn("Eliminar momento").click();
+    await dialog()
+      .getByText(/No se puede deshacer/)
+      .waitFor();
+    const dims = await dialog().evaluate((el) => ({
+      scroll: el.scrollWidth,
+      width: el.clientWidth,
+    }));
+    assert(dims.scroll <= dims.width + 1, JSON.stringify(dims));
+    const buttonBox = await btn("Eliminar definitivamente").boundingBox(),
+      dialogBox = await dialog().boundingBox();
+    assert(
+      buttonBox &&
+        dialogBox &&
+        buttonBox.x >= dialogBox.x - 1 &&
+        buttonBox.x + buttonBox.width <= dialogBox.x + dialogBox.width + 1,
+    );
+    await page.screenshot({ path: path.join(out, "destructive-dialog-280-text200.png") });
+    await btn("Cancelar").click();
+    await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+  });
   await test("Diary: cancel then confirm stale deletion", async () => {
     await btn("Eliminar momento").click();
     await dialog()

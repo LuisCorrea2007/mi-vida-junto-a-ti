@@ -249,7 +249,7 @@ function DiaryPage() {
             </div>
             <DialogFooter>
               <Button
-                className="rounded-full"
+                className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal break-words rounded-full"
                 disabled={create.isPending || !form.title.trim() || !form.date}
                 onClick={() => create.mutate()}
               >
@@ -281,6 +281,7 @@ function DiaryPage() {
               </Button>
               <Button
                 variant="destructive"
+                className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal break-words"
                 disabled={remove.isPending}
                 onClick={() => deleting && remove.mutate(deleting)}
               >
