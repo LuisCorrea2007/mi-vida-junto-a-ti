@@ -130,3 +130,15 @@ refused atomically. Exact direct provenance 8/8, ACL-only repair,
 retained unrelated role grants and member fingerprint, original 29/29,
 create/issue/join/SELECT/DELETE unlink rollback, final 5/5 and five
 historical fingerprint pairs unchanged. No production modification.
+
+## Versioned release order
+The exact independently reviewed ACL candidate is additionally preserved byte-for-byte
+as `supabase/migrations/20261228210900_scope_member_update_acl.sql` (SHA256
+`1bbc007b2bb839657babc157b6cae34fb800981912e8e26d7f7b39cdcceef36f`).
+This precedes `20261228211000_private_scheduled_notes.sql` in a fresh
+ordered migration. The live deployment is explicitly guarded and manual:
+verify original six expected UPDATE reds and all eight provenance booleans,
+apply the ACL transaction once, recheck original 29/29 plus unchanged legacy
+fingerprints, apply the feature transaction once, then verify 5/5 postflight.
+Never replay an uncertain transaction or apply this historical repair to an
+already-tight schema; use fresh metadata verification instead.
