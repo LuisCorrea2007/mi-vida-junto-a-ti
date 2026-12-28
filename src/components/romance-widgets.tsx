@@ -10,7 +10,7 @@ import { useCouple } from "@/hooks/use-couple";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useHearts } from "@/components/hearts";
-import { notifyPartner } from "@/lib/notify";
+import { notifyPartner, notifySaved } from "@/lib/notify";
 import { MOODS, timeUntil } from "@/lib/romance";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,7 +63,7 @@ export function MoodBar() {
       });
       if (error) throw error;
       if (couple?.partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "animo",
           title: `Se siente ${mood.label.toLowerCase()}`,

@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useProfiles } from "@/hooks/use-profiles";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { NOTE_CATEGORIES, labelFor } from "@/lib/content";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,7 +89,7 @@ function NotesPage() {
       if (error) throw error;
       const other = profiles?.find((p) => p.id !== user.id);
       if (other) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: other.id,
           type: "nota",
           title: "Tienes una nota nueva",

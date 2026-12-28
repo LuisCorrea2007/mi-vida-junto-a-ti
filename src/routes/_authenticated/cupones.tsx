@@ -10,7 +10,7 @@ import { useCouple } from "@/hooks/use-couple";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useHearts } from "@/components/hearts";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -131,7 +131,7 @@ function CuponesPage() {
       });
       if (error) throw error;
       if (couple?.partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "cupon",
           title: "Tienes un cupón nuevo",
@@ -161,7 +161,7 @@ function CuponesPage() {
         .insert({ coupon_id: coupon.id, user_id: user.id });
       if (error) throw error;
       if (couple?.partnerId && coupon.user_id !== user.id) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: couple.partnerId,
           type: "cupon",
           title: "Canjeó tu cupón",

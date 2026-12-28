@@ -20,7 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useRealtime } from "@/hooks/use-realtime";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -190,7 +190,7 @@ function FunPage() {
       if (error) throw error;
       if (partnerId) {
         const label = FUN_CATEGORIES.find((c) => c.value === form.category)?.label ?? "algo";
-        await notifyPartner({
+        await notifySaved({
           toUserId: partnerId,
           type: "diversion_nuevo",
           title: `Nuevo ${label.toLowerCase()} para ti`,
@@ -249,7 +249,7 @@ function FunPage() {
       if (error) throw error;
       if (item.user_id !== user.id) {
         const r = REACTIONS.find((x) => x.type === type);
-        await notifyPartner({
+        await notifySaved({
           toUserId: item.user_id,
           type: "diversion_reaccion",
           title: `Reaccionaron a lo que escribiste ${r?.emoji ?? ""}`,
@@ -276,7 +276,7 @@ function FunPage() {
         if (error) throw error;
       }
       if (item.user_id !== user.id) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: item.user_id,
           type: "diversion_puntuacion",
           title: `Le pusieron ${score} de 5 ⭐ a lo que escribiste`,
@@ -300,7 +300,7 @@ function FunPage() {
         .insert({ fun_item_id: item.id, user_id: user.id, content: text.trim() });
       if (error) throw error;
       if (item.user_id !== user.id) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: item.user_id,
           type: "diversion_comentario",
           title: "Comentaron lo que escribiste",

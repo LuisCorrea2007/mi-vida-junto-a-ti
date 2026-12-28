@@ -23,7 +23,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useCouple } from "@/hooks/use-couple";
 import { useProfiles } from "@/hooks/use-profiles";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { useSignedUrl } from "@/lib/media";
 import { REACTIONS } from "@/lib/content";
 import { Button } from "@/components/ui/button";
@@ -316,7 +316,7 @@ function NewDedicationForm({
       if (error) throw error;
 
       if (partnerId) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: partnerId,
           type: "dedicatoria",
           title: `${myName} te dedicó algo`,
@@ -579,7 +579,7 @@ function DedicationDetail({
       });
       if (error) throw error;
       if (d.user_id !== user.id) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: d.user_id,
           type: "comentario_dedicatoria",
           title: "Comentaron tu dedicatoria",
@@ -611,7 +611,7 @@ function DedicationDetail({
         if (error) throw error;
         if (d.user_id !== user.id) {
           const r = REACTIONS.find((x) => x.type === type);
-          await notifyPartner({
+          await notifySaved({
             toUserId: d.user_id,
             type: "reaccion_dedicatoria",
             title: `Reaccionaron a tu dedicatoria ${r?.emoji ?? ""}`,

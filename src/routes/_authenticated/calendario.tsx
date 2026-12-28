@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { calendarDates, localDateKey, makeIcs, notifyAfterSave } from "@/lib/flow";
 
 export const Route = createFileRoute("/_authenticated/calendario")({
   head: () => ({
@@ -54,11 +55,46 @@ function monthMatrix(year: number, month: number) {
   const days = new Date(year, month + 1, 0).getDate();
   const cells: (string | null)[] = Array(offset).fill(null);
   for (let d = 1; d <= days; d++) {
-    cells.push(
-      `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
-    );
+    cells.push(`${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
   }
   return cells;
+}
+
+function Countdown({ targetDate, time }: { targetDate: string; time?: string | null }) {
+  const [remaining, setRemaining] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+
+  useEffect(() => {
+    const calculate = () => {
+      const target = new Date(`${targetDate}T${time || "23:59:00"}`);
+      const now = new Date();
+      const diff = target.getTime() - now.getTime();
+
+      if (diff <= 0) {
+        setRemaining({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+        return;
+      }
+
+      setRemaining({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
+        minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
+        seconds: Math.floor((diff % (1000 * 60)) / 1000),
+      });
+    };
+
+    calculate();
+    const interval = setInterval(calculate, 1000);
+    return () => clearInterval(interval);
+  }, [targetDate, time]);
+
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <Clock className="size-4 text-primary" />
+      <span className="font-medium">
+        {remaining.days}d {remaining.hours}h {remaining.minutes}m {remaining.seconds}s
+      </span>
+    </div>
+  );
 }
 
 function CalendarPage() {
@@ -74,18 +110,26 @@ function CalendarPage() {
   const [form, setForm] = useState({
     title: "",
     description: "",
-    date: today.toISOString().slice(0, 10),
+    date: localDateKey(today),
     time: "",
     location: "",
     category: "romantica",
   });
 
-  const { data: events, isLoading } = useQuery({
+  const {
+    data: events,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["events"],
+    refetchOnMount: "always",
     queryFn: async () => {
       const { data, error } = await supabase
         .from("events")
-        .select("id, title, description, date, time, location, category, user_id, countdown_enabled")
+        .select(
+          "id, title, description, date, time, location, category, user_id, countdown_enabled",
+        )
         .order("date");
       if (error) throw error;
       return data ?? [];
@@ -107,6 +151,7 @@ function CalendarPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Sin sesión");
       if (!form.title.trim()) throw new Error("Ponle un título al plan");
+      if (!form.date) throw new Error("Elige una fecha");
       const { error } = await supabase.from("events").insert({
         user_id: user.id,
         title: form.title.trim().slice(0, 140),
@@ -119,13 +164,17 @@ function CalendarPage() {
       if (error) throw error;
       const other = profiles?.find((p) => p.id !== user.id);
       if (other) {
-        await notifyPartner({
-          toUserId: other.id,
-          type: "cita",
-          title: "Nueva propuesta de cita",
-          message: form.title.trim().slice(0, 140),
-          link: "/calendario",
-        });
+        await notifyAfterSave(
+          () =>
+            notifyPartner({
+              toUserId: other.id,
+              type: "cita",
+              title: "Nueva propuesta de cita",
+              message: form.title.trim().slice(0, 140),
+              link: "/calendario",
+            }),
+          () => toast.warning("Plan guardado, pero no se pudo enviar el aviso"),
+        );
       }
     },
     onSuccess: () => {
@@ -141,15 +190,21 @@ function CalendarPage() {
     mutationFn: async ({ eventId, status }: { eventId: string; status: string }) => {
       if (!user) return;
       const mine = responses?.find((r) => r.event_id === eventId && r.user_id === user.id);
-      if (mine) {
-        await supabase.from("event_responses").update({ response_status: status }).eq("id", mine.id);
-      } else {
-        await supabase
-          .from("event_responses")
-          .insert({ event_id: eventId, user_id: user.id, response_status: status });
-      }
+      const result = mine
+        ? await supabase
+            .from("event_responses")
+            .update({ response_status: status })
+            .eq("id", mine.id)
+        : await supabase
+            .from("event_responses")
+            .insert({ event_id: eventId, user_id: user.id, response_status: status });
+      if (result.error) throw result.error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["event-responses"] }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["event-responses"] });
+      toast.success("Respuesta guardada");
+    },
+    onError: () => toast.error("No se pudo guardar tu respuesta"),
   });
 
   const remove = useMutation({
@@ -164,88 +219,37 @@ function CalendarPage() {
     onError: () => toast.error("Solo quien creó el plan puede eliminarlo"),
   });
 
-  // Cuenta regresiva para eventos próximos
-  function Countdown({ targetDate, time }: { targetDate: string; time?: string | null }) {
-    const [remaining, setRemaining] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-
-    useEffect(() => {
-      const calculate = () => {
-        const target = new Date(`${targetDate}T${time || "00:00:00"}`);
-        const now = new Date();
-        const diff = target.getTime() - now.getTime();
-
-        if (diff <= 0) {
-          setRemaining({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-          return;
-        }
-
-        setRemaining({
-          days: Math.floor(diff / (1000 * 60 * 60 * 24)),
-          hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
-          minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
-          seconds: Math.floor((diff % (1000 * 60)) / 1000),
-        });
-      };
-
-      calculate();
-      const interval = setInterval(calculate, 1000);
-      return () => clearInterval(interval);
-    }, [targetDate, time]);
-
-    return (
-      <div className="flex items-center gap-2 text-sm">
-        <Clock className="size-4 text-primary" />
-        <span className="font-medium">
-          {remaining.days}d {remaining.hours}h {remaining.minutes}m {remaining.seconds}s
-        </span>
-      </div>
-    );
-  }
-
-  // Exportar a Google Calendar
-  const exportToGoogleCalendar = (event: any) => {
-    const baseUrl = "https://calendar.google.com/calendar/render";
+  function exportToGoogleCalendar(event: Parameters<typeof makeIcs>[0]) {
+    const { start, end } = calendarDates(event.date, event.time);
     const params = new URLSearchParams({
       action: "TEMPLATE",
       text: event.title,
       details: event.description || "",
       location: event.location || "",
-      dates: `${event.date.replace(/-/g, "")}T${(event.time || "000000").replace(":", "")}00/${event.date.replace(/-/g, "")}T${(event.time || "235959").replace(":", "")}00`,
+      dates: start + "/" + end,
     });
-    window.open(`${baseUrl}?${params.toString()}`, "_blank");
-  };
-
-  // Agregar al calendario del dispositivo (iCal)
-  const addToDeviceCalendar = (event: any) => {
-    const icsContent = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//Nuestro Espacio//ES
-BEGIN:VEVENT
-UID:${event.id}@nuestroespacio
-DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").split(".")[0]}Z
-DTSTART:${event.date.replace(/-/g, "")}T${(event.time || "000000").replace(":", "")}00
-DTEND:${event.date.replace(/-/g, "")}T${(event.time || "235959").replace(":", "")}00
-SUMMARY:${event.title}
-DESCRIPTION:${event.description || ""}
-LOCATION:${event.location || ""}
-END:VEVENT
-END:VCALENDAR`;
-
-    const blob = new Blob([icsContent], { type: "text/calendar" });
+    window.open(
+      "https://calendar.google.com/calendar/render?" + params.toString(),
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
+  function addToDeviceCalendar(event: Parameters<typeof makeIcs>[0]) {
+    const blob = new Blob([makeIcs(event)], { type: "text/calendar;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${event.title}.ics`;
+    a.download = "nuestro-plan.ics";
     a.click();
-    URL.revokeObjectURL(url);
-  };
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   const cells = monthMatrix(cursor.y, cursor.m);
   const monthLabel = new Date(cursor.y, cursor.m, 1).toLocaleDateString("es", {
     month: "long",
     year: "numeric",
   });
-  const todayStr = today.toISOString().slice(0, 10);
+  const todayStr = localDateKey(today);
   const dayEvents = (d: string) => (events ?? []).filter((e) => e.date === d);
   const listed = (
     selected ? dayEvents(selected) : (events ?? []).filter((e) => e.date >= todayStr)
@@ -260,10 +264,20 @@ END:VCALENDAR`;
       <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">Nuestras citas</p>
-          <h1 className="font-display text-3xl font-semibold">Los días que esperamos con ilusión</h1>
-          <p className="text-sm text-muted-foreground">Propón un plan y deja que la cuenta regresiva haga latir el corazón más rápido.</p>
+          <h1 className="font-display text-3xl font-semibold">
+            Los días que esperamos con ilusión
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Propón un plan y deja que la cuenta regresiva haga latir el corazón más rápido.
+          </p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog
+          open={open}
+          onOpenChange={(value) => {
+            if (value && selected) setForm((prev) => ({ ...prev, date: selected }));
+            setOpen(value);
+          }}
+        >
           <DialogTrigger asChild>
             <Button className="rounded-full">
               <Plus className="mr-1 size-4" /> Proponer plan
@@ -342,7 +356,11 @@ END:VCALENDAR`;
               </div>
             </div>
             <DialogFooter>
-              <Button className="rounded-full" onClick={() => create.mutate()}>
+              <Button
+                className="rounded-full"
+                disabled={create.isPending || !form.title.trim() || !form.date}
+                onClick={() => create.mutate()}
+              >
                 Proponer
               </Button>
             </DialogFooter>
@@ -356,8 +374,13 @@ END:VCALENDAR`;
             <p className="text-xs uppercase tracking-[0.25em] text-gold">Nuestra próxima cita</p>
             <p className="mt-2 font-display text-2xl font-semibold">{nextDate.title}</p>
             <p className="text-sm text-muted-foreground">
-              {new Date(`${nextDate.date}T00:00:00`).toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}
-              {nextDate.time ? ` · ${nextDate.time.slice(0, 5)}` : ""}{nextDate.location ? ` · ${nextDate.location}` : ""}
+              {new Date(`${nextDate.date}T00:00:00`).toLocaleDateString("es", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              })}
+              {nextDate.time ? ` · ${nextDate.time.slice(0, 5)}` : ""}
+              {nextDate.location ? ` · ${nextDate.location}` : ""}
             </p>
           </div>
           <Countdown targetDate={nextDate.date} time={nextDate.time} />
@@ -376,7 +399,12 @@ END:VCALENDAR`;
             Anterior
           </Button>
           <div className="flex flex-col items-center">
-            <p className="font-display text-lg font-semibold calendar-month">{monthLabel}</p>
+            <p
+              key={monthLabel}
+              className="font-display text-lg font-semibold calendar-month flow-reveal"
+            >
+              {monthLabel}
+            </p>
             <button
               className="text-xs text-primary hover:underline"
               onClick={() => {
@@ -402,15 +430,19 @@ END:VCALENDAR`;
             <span key={d}>{d}</span>
           ))}
         </div>
-        <div className="mt-1 grid grid-cols-7 gap-1">
+        <div key={monthLabel} className="mt-1 grid grid-cols-7 gap-1 flow-reveal">
           {cells.map((d, i) =>
             d === null ? (
               <span key={`e${i}`} />
             ) : (
               <button
                 key={d}
-                aria-pressed={selected===d}
-                aria-label={new Date(`${d}T00:00:00`).toLocaleDateString("es",{day:"numeric",month:"long",year:"numeric"})}
+                aria-pressed={selected === d}
+                aria-label={new Date(`${d}T00:00:00`).toLocaleDateString("es", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
                 onClick={() => setSelected(selected === d ? null : d)}
                 className={cn(
                   "calendar-day flex aspect-square flex-col items-center justify-center rounded-lg text-sm transition-colors hover:bg-accent",
@@ -420,7 +452,12 @@ END:VCALENDAR`;
               >
                 {Number(d.slice(-2))}
                 {dayEvents(d).length > 0 && (
-                  <span className={cn("mt-0.5 size-1.5 rounded-full",selected===d?"bg-primary-foreground":"bg-primary")} />
+                  <span
+                    className={cn(
+                      "mt-0.5 size-1.5 rounded-full",
+                      selected === d ? "bg-primary-foreground" : "bg-primary",
+                    )}
+                  />
                 )}
               </button>
             ),
@@ -458,18 +495,38 @@ END:VCALENDAR`;
             </Select>
           </div>
         </div>
-        {isLoading ? (
+        {isError ? (
+          <div role="alert" className="surface p-5">
+            No se pudieron cargar los planes.{" "}
+            <Button variant="outline" onClick={() => refetch()}>
+              Reintentar
+            </Button>
+          </div>
+        ) : isLoading ? (
           <Skeleton className="h-24 rounded-2xl" />
         ) : listed.length === 0 ? (
           <div className="surface flex flex-col items-center gap-2 p-8 text-center sm:p-12">
             <CalendarHeart className="size-7 text-primary" />
-            <p className="text-sm text-muted-foreground">Nada agendado. Propongan algo rico.</p>
+            <p className="text-sm text-muted-foreground">No hay planes en esta selección.</p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setForm((prev) => ({ ...prev, date: selected || todayStr }));
+                setOpen(true);
+              }}
+            >
+              Proponer un plan
+            </Button>
           </div>
         ) : (
           listed.map((e) => {
             const mine = responses?.find((r) => r.event_id === e.id && r.user_id === user?.id);
             return (
-              <article key={e.id} id={e.id} className="surface animate-fade-up p-5 target:ring-2 target:ring-primary">
+              <article
+                key={e.id}
+                id={e.id}
+                className="surface animate-fade-up p-5 target:ring-2 target:ring-primary"
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{labelFor(EVENT_CATEGORIES, e.category)}</Badge>
                   <span className="text-xs text-muted-foreground">
@@ -497,11 +554,12 @@ END:VCALENDAR`;
                   <p className="mt-1 text-sm text-muted-foreground">{e.description}</p>
                 )}
                 {/* Cuenta regresiva para eventos futuros */}
-                {new Date(`${e.date}T${e.time || "00:00:00"}`) > new Date() && e.countdown_enabled !== false && (
-                  <div className="mt-2">
-                    <Countdown targetDate={e.date} time={e.time} />
-                  </div>
-                )}
+                {new Date(`${e.date}T${e.time || "00:00:00"}`) > new Date() &&
+                  e.countdown_enabled !== false && (
+                    <div className="mt-2">
+                      <Countdown targetDate={e.date} time={e.time} />
+                    </div>
+                  )}
                 {/* Botones de calendario */}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button
@@ -527,6 +585,8 @@ END:VCALENDAR`;
                       size="sm"
                       variant={mine?.response_status === "aceptada" ? "default" : "outline"}
                       className="rounded-full"
+                      disabled={respond.isPending}
+                      aria-pressed={mine?.response_status === "aceptada"}
                       onClick={() => respond.mutate({ eventId: e.id, status: "aceptada" })}
                     >
                       <Check className="mr-1 size-4" /> Acepto
@@ -535,6 +595,8 @@ END:VCALENDAR`;
                       size="sm"
                       variant={mine?.response_status === "rechazada" ? "default" : "outline"}
                       className="rounded-full"
+                      disabled={respond.isPending}
+                      aria-pressed={mine?.response_status === "rechazada"}
                       onClick={() => respond.mutate({ eventId: e.id, status: "rechazada" })}
                     >
                       <X className="mr-1 size-4" /> Ahora no

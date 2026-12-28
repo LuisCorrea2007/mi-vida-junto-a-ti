@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useProfiles, type Profile } from "@/hooks/use-profiles";
-import { notifyPartner } from "@/lib/notify";
+import { notifySaved } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -104,7 +104,7 @@ function VideosPage() {
       // Notificar a la pareja
       const other = profiles?.find((p: Profile) => p.id !== user.id);
       if (other) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: other.id,
           type: "video",
           title: "Nuevo video diario",
@@ -138,7 +138,7 @@ function VideosPage() {
       // Obtener dueño del video para notificar
       const video = videos?.find((v: VideoRow) => v.id === videoId);
       if (video && video.user_id !== user.id) {
-        await notifyPartner({
+        await notifySaved({
           toUserId: video.user_id,
           type: "comentario_video",
           title: "Comentaron tu video",

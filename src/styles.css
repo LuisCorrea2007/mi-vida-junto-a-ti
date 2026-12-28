@@ -2658,7 +2658,8 @@ html[data-glass-preference="solid"] :is(.chat-bubble-mine, .glass-action) {
 html[data-glass-preference="solid"] .chat-bubble-mine p:last-child {
   color: #fff;
 }
-html[data-glass-preference="solid"] .hub-hero-pattern, html[data-glass-preference="solid"] .glass-panel-hero::before {
+html[data-glass-preference="solid"] .hub-hero-pattern,
+html[data-glass-preference="solid"] .glass-panel-hero::before {
   display: none;
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -2698,5 +2699,137 @@ html[data-glass-preference="solid"] .hub-hero-pattern, html[data-glass-preferenc
   html:not([data-glass-preference="glass"]) .hub-hero-pattern,
   html:not([data-glass-preference="glass"]) .glass-panel-hero::before {
     display: none;
+  }
+}
+
+/* Aurora Flow: direct feedback, calm state changes, no animated blur. */
+:root {
+  --flow-feedback: 120ms;
+  --flow-enter: 220ms;
+  --flow-ease: cubic-bezier(0, 0, 0.4, 1);
+  --flow-exit-ease: cubic-bezier(0.5, 0, 1, 1);
+}
+@keyframes flow-appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes flow-photo-in {
+  from {
+    opacity: 0.4;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.flow-reveal,
+.flow-task-row,
+.flow-message {
+  animation: flow-appear var(--flow-enter) var(--flow-ease) both;
+}
+.flow-task-row:nth-child(n + 9),
+.flow-message:nth-child(n + 9) {
+  animation: none;
+}
+.flow-lightbox {
+  animation: flow-appear var(--flow-enter) var(--flow-ease) both;
+}
+.flow-photo {
+  animation: flow-photo-in var(--flow-enter) var(--flow-ease) both;
+}
+.flow-progress-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--card);
+}
+.flow-progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 10px;
+  appearance: none;
+  border: 0;
+  border-radius: 100px;
+  overflow: hidden;
+  background: #e7e4f5;
+}
+.flow-progress::-webkit-progress-bar {
+  background: #e7e4f5;
+  border-radius: 100px;
+}
+.flow-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #7864a7, #62518e);
+  border-radius: 100px;
+  transition: width 240ms var(--flow-ease);
+}
+.flow-progress::-moz-progress-bar {
+  background: #62518e;
+  border-radius: 100px;
+}
+.flow-status {
+  padding: 16px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.chat-date-divider {
+  width: max-content;
+  max-width: 100%;
+  margin: 6px auto 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 100px;
+  padding: 4px 12px;
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+}
+.screen-shell :is(button, [role="button"]):not(:disabled) {
+  transition-timing-function: var(--flow-ease);
+}
+.screen-shell :is(button[aria-pressed="true"], button[aria-expanded="true"]):not(:disabled) {
+  transition-duration: var(--flow-feedback);
+}
+.flow-task-row button[aria-pressed] {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  min-width: 40px;
+  transition: transform var(--flow-feedback) var(--flow-ease);
+}
+.flow-task-row button[aria-pressed]:active {
+  transform: scale(0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-reveal,
+  .flow-task-row,
+  .flow-message,
+  .flow-lightbox,
+  .flow-photo {
+    animation: none !important;
+    transform: none !important;
+  }
+  .flow-progress::-webkit-progress-value,
+  .flow-task-row button[aria-pressed] {
+    transition: none !important;
+  }
+}
+
+.chat-thread {
+  overflow-anchor: none;
+}
+.flow-tab-panel[data-state="active"] {
+  animation: flow-appear var(--flow-enter) var(--flow-ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-tab-panel[data-state="active"] {
+    animation: none !important;
   }
 }

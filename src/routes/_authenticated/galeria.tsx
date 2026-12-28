@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -44,6 +45,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { REACTIONS } from "@/lib/content";
+import { photoIndex, notifyAfterSave } from "@/lib/flow";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 export const Route = createFileRoute("/_authenticated/galeria")({
   validateSearch: (search: Record<string, unknown>): { foto?: string } =>
@@ -76,7 +79,8 @@ function Tile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
   return (
     <button
       onClick={onOpen}
-      aria-label={photo.caption ? `Abrir foto: ${photo.caption}` : "Abrir recuerdo compartido"} className="memory-tile group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
+      aria-label={photo.caption ? `Abrir foto: ${photo.caption}` : "Abrir recuerdo compartido"}
+      className="memory-tile group relative mb-3 block w-full overflow-hidden rounded-xl bg-muted"
     >
       {url ? (
         <img
@@ -88,7 +92,11 @@ function Tile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
       ) : (
         <Skeleton className="h-52 w-full" />
       )}
-      {url && photo.caption && <span aria-hidden="true" className="photo-caption">{photo.caption}</span>}
+      {url && photo.caption && (
+        <span aria-hidden="true" className="photo-caption">
+          {photo.caption}
+        </span>
+      )}
       {photo.is_favorite && (
         <Star className="absolute right-2 top-2 size-4 fill-primary text-primary drop-shadow" />
       )}
@@ -138,13 +146,17 @@ function PhotoPanel({ photo, userId }: { photo: Photo; userId: string }) {
       if (error) throw error;
       const other = profiles?.find((p) => p.id !== userId);
       if (other) {
-        await notifyPartner({
-          toUserId: other.id,
-          type: "comentario_foto",
-          title: "Comentaron una foto",
-          message: content.slice(0, 140),
-          link: `/galeria?foto=${photo.id}`,
-        });
+        await notifyAfterSave(
+          () =>
+            notifyPartner({
+              toUserId: other.id,
+              type: "comentario_foto",
+              title: "Comentaron una foto",
+              message: content.slice(0, 140),
+              link: `/galeria?foto=${photo.id}`,
+            }),
+          () => toast.warning("Guardado, pero no se pudo enviar el aviso"),
+        );
       }
     },
     onSuccess: () => {
@@ -158,25 +170,32 @@ function PhotoPanel({ photo, userId }: { photo: Photo; userId: string }) {
     mutationFn: async (type: string) => {
       const mine = reactions?.find((r) => r.user_id === userId && r.reaction_type === type);
       if (mine) {
-        await supabase.from("photo_reactions").delete().eq("id", mine.id);
+        const { error } = await supabase.from("photo_reactions").delete().eq("id", mine.id);
+        if (error) throw error;
         return;
       }
-      await supabase
+      const { error } = await supabase
         .from("photo_reactions")
         .insert({ photo_id: photo.id, user_id: userId, reaction_type: type });
+      if (error) throw error;
       const other = profiles?.find((p) => p.id !== userId);
       const emoji = REACTIONS.find((r) => r.type === type)?.emoji ?? "";
       if (other && photo.user_id === other.id) {
-        await notifyPartner({
-          toUserId: other.id,
-          type: "reaccion_foto",
-          title: `Reaccionaron ${emoji} a tu foto`,
-          message: photo.caption,
-          link: `/galeria?foto=${photo.id}`,
-        });
+        await notifyAfterSave(
+          () =>
+            notifyPartner({
+              toUserId: other.id,
+              type: "reaccion_foto",
+              title: `Reaccionaron ${emoji} a tu foto`,
+              message: photo.caption,
+              link: `/galeria?foto=${photo.id}`,
+            }),
+          () => toast.warning("Guardado, pero no se pudo enviar el aviso"),
+        );
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["photo-reactions", photo.id] }),
+    onError: () => toast.error("No se pudo guardar la reacción"),
   });
 
   return (
@@ -190,6 +209,8 @@ function PhotoPanel({ photo, userId }: { photo: Photo; userId: string }) {
               key={r.type}
               onClick={() => toggleReaction.mutate(r.type)}
               aria-label={r.label}
+              aria-pressed={!!mine}
+              disabled={toggleReaction.isPending}
               className={`rounded-full border px-3 py-1 text-sm transition-transform hover:scale-105 ${
                 mine ? "border-primary bg-primary/15" : "border-border"
               }`}
@@ -230,7 +251,7 @@ function PhotoPanel({ photo, userId }: { photo: Photo; userId: string }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              addComment.mutate();
+              if (text.trim() && !addComment.isPending) addComment.mutate();
             }
           }}
         />
@@ -239,7 +260,7 @@ function PhotoPanel({ photo, userId }: { photo: Photo; userId: string }) {
           className="shrink-0 rounded-full"
           aria-label="Enviar comentario"
           onClick={() => addComment.mutate()}
-          disabled={addComment.isPending}
+          disabled={addComment.isPending || !text.trim()}
         >
           <MessageCircle className="size-4" />
         </Button>
@@ -260,6 +281,7 @@ function Lightbox({
   onSaveCaption,
   onMoveAlbum,
   canDelete,
+  busy,
 }: {
   photos: Photo[];
   index: number;
@@ -268,10 +290,11 @@ function Lightbox({
   onClose: () => void;
   onMove: (delta: number) => void;
   onFavorite: () => void;
-  onDelete: () => void;
-  onSaveCaption: (text: string) => void;
+  onDelete: () => Promise<boolean>;
+  onSaveCaption: (text: string) => Promise<boolean>;
   onMoveAlbum: (albumId: string | null) => void;
   canDelete: boolean;
+  busy: boolean;
 }) {
   const photo = photos[index]!;
   const { data: url } = useSignedUrl(photo.file_path);
@@ -279,6 +302,7 @@ function Lightbox({
   const [editing, setEditing] = useState(false);
   const [caption, setCaption] = useState(photo.caption ?? "");
   const [slideshow, setSlideshow] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setCaption(photo.caption ?? "");
@@ -290,7 +314,6 @@ function Lightbox({
     const id = setInterval(() => onMove(1), 4000);
     return () => clearInterval(id);
   }, [slideshow, onMove]);
-
 
   async function download() {
     if (!url) return;
@@ -308,161 +331,258 @@ function Lightbox({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex h-[100dvh] min-w-0 flex-col overflow-hidden bg-background/95 backdrop-blur-sm md:flex-row"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-        if (e.key === "ArrowRight") onMove(1);
-        if (e.key === "ArrowLeft") onMove(-1);
+    <DialogPrimitive.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
-      tabIndex={-1}
-      ref={(el) => el?.focus()}
     >
-      <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute right-3 top-3 z-10 rounded-full bg-background/60"
-          onClick={onClose}
-          aria-label="Cerrar"
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-background/95" />
+        <DialogPrimitive.Content
+          className="flow-lightbox fixed inset-0 z-50 flex h-[100dvh] min-w-0 flex-col overflow-hidden bg-background/95 md:flex-row"
+          onKeyDown={(e) => {
+            if (confirmDelete || busy) return;
+            if (
+              e.target instanceof HTMLElement &&
+              (e.target.closest(
+                "input,textarea,[role=combobox],[role=listbox],[role=option],[role=dialog] [data-confirm-delete]",
+              ) ||
+                e.target.isContentEditable)
+            )
+              return;
+            if (e.key === "ArrowRight") {
+              e.preventDefault();
+              onMove(1);
+            }
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              onMove(-1);
+            }
+          }}
         >
-          <X />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-background/60"
-          onClick={() => onMove(-1)}
-          aria-label="Anterior"
-        >
-          <ChevronLeft />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-background/60"
-          onClick={() => onMove(1)}
-          aria-label="Siguiente"
-        >
-          <ChevronRight />
-        </Button>
-        {url ? (
-          <img
-            src={url}
-            alt={photo.caption ?? "Recuerdo"}
-            className="max-h-full max-w-full rounded-xl object-contain"
-          />
-        ) : (
-          <Skeleton className="h-64 w-64 rounded-xl" />
-        )}
-      </div>
+          <DialogPrimitive.Title className="sr-only">
+            Recuerdo {index + 1} de {photos.length}
+          </DialogPrimitive.Title>
+          <DialogPrimitive.Description className="sr-only">
+            Usa las flechas para cambiar de foto y Escape para cerrar.
+          </DialogPrimitive.Description>
+          <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute right-3 top-3 z-10 rounded-full bg-background/60"
+              onClick={onClose}
+              aria-label="Cerrar"
+            >
+              <X />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-background/60"
+              onClick={() => onMove(-1)}
+              aria-label="Anterior"
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-background/60"
+              onClick={() => onMove(1)}
+              aria-label="Siguiente"
+            >
+              <ChevronRight />
+            </Button>
+            {url ? (
+              <img
+                key={photo.id}
+                src={url}
+                alt={photo.caption ?? "Recuerdo"}
+                className="flow-photo max-h-full max-w-full rounded-xl object-contain"
+              />
+            ) : (
+              <Skeleton className="h-64 w-64 rounded-xl" />
+            )}
+          </div>
 
-      <aside className="surface mx-3 mb-3 flex max-h-[46dvh] min-w-0 flex-col gap-4 rounded-2xl p-4 md:my-4 md:ml-0 md:mr-4 md:max-h-none md:w-80">
-        {editing ? (
-          <div className="space-y-2">
-            <Input
-              value={caption}
-              maxLength={300}
-              placeholder="Escribe un recuerdo para esta foto…"
-              onChange={(e) => setCaption(e.target.value)}
-            />
-            <div className="flex gap-2">
+          <aside className="surface mx-3 mb-3 flex max-h-[46dvh] min-w-0 flex-col gap-4 overflow-y-auto rounded-2xl p-4 md:my-4 md:ml-0 md:mr-4 md:max-h-none md:w-80">
+            {editing ? (
+              <div className="space-y-2">
+                <Input
+                  value={caption}
+                  maxLength={300}
+                  placeholder="Escribe un recuerdo para esta foto…"
+                  onChange={(e) => setCaption(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    className="rounded-full"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (await onSaveCaption(caption.trim())) setEditing(false);
+                    }}
+                  >
+                    Guardar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => setEditing(false)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button
+                className="text-left text-sm disabled:cursor-default"
+                disabled={!canDelete || busy}
+                onClick={() => setEditing(true)}
+              >
+                {photo.caption || (
+                  <span className="text-muted-foreground">Añadir una descripción…</span>
+                )}
+              </button>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              {index + 1} de {photos.length} ·{" "}
+              {new Date(photo.created_at).toLocaleDateString("es", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </p>
+            <div className="flex flex-wrap gap-2">
               <Button
+                variant="secondary"
+                size="sm"
+                className="rounded-full"
+                aria-pressed={photo.is_favorite}
+                disabled={busy}
+                onClick={onFavorite}
+              >
+                <Star
+                  className={
+                    photo.is_favorite ? "mr-1 size-4 fill-primary text-primary" : "mr-1 size-4"
+                  }
+                />
+                Favorita
+              </Button>
+              <Button variant="secondary" size="sm" className="rounded-full" onClick={download}>
+                <Download className="mr-1 size-4" /> Descargar
+              </Button>
+              <Button
+                variant={slideshow ? "default" : "secondary"}
+                size="sm"
+                className="rounded-full"
+                onClick={() => setSlideshow((v) => !v)}
+              >
+                {slideshow ? <Pause className="mr-1 size-4" /> : <Play className="mr-1 size-4" />}
+                {slideshow ? "Pausar" : "Pase de fotos"}
+              </Button>
+              <Button
+                variant="secondary"
                 size="sm"
                 className="rounded-full"
                 onClick={() => {
-                  onSaveCaption(caption.trim());
-                  setEditing(false);
+                  const text = photo.caption ?? "Mira este recuerdo nuestro";
+                  const url = `${window.location.origin}/galeria?foto=${photo.id}`;
+                  if (navigator.share)
+                    void navigator.share({ title: "Nuestro Espacio", text, url });
+                  else {
+                    void navigator.clipboard.writeText(url);
+                    toast.success("Enlace copiado");
+                  }
                 }}
               >
-                Guardar
+                <Share2 className="mr-1 size-4" /> Compartir
               </Button>
-              <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setEditing(false)}>
-                Cancelar
+              <Button
+                variant="secondary"
+                size="sm"
+                className="rounded-full md:hidden"
+                onClick={() => setShowPanel((v) => !v)}
+              >
+                <Heart className="mr-1 size-4" /> {showPanel ? "Ocultar" : "Reacciones"}
               </Button>
+              {canDelete && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
+                  disabled={busy}
+                  onClick={() => {
+                    setSlideshow(false);
+                    setConfirmDelete(true);
+                  }}
+                >
+                  <Trash2 className="mr-1 size-4" /> Eliminar
+                </Button>
+              )}
             </div>
-          </div>
-        ) : (
-          <button className="text-left text-sm" onClick={() => setEditing(true)}>
-            {photo.caption || <span className="text-muted-foreground">Añadir una descripción…</span>}
-          </button>
-        )}
-        <p className="text-[11px] text-muted-foreground">
-          {index + 1} de {photos.length} ·{" "}
-          {new Date(photo.created_at).toLocaleDateString("es", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" className="rounded-full" onClick={onFavorite}>
-            <Star className={photo.is_favorite ? "mr-1 size-4 fill-primary text-primary" : "mr-1 size-4"} />
-            Favorita
-          </Button>
-          <Button variant="secondary" size="sm" className="rounded-full" onClick={download}>
-            <Download className="mr-1 size-4" /> Descargar
-          </Button>
-          <Button
-            variant={slideshow ? "default" : "secondary"}
-            size="sm"
-            className="rounded-full"
-            onClick={() => setSlideshow((v) => !v)}
-          >
-            {slideshow ? <Pause className="mr-1 size-4" /> : <Play className="mr-1 size-4" />}
-            {slideshow ? "Pausar" : "Pase de fotos"}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="rounded-full"
-            onClick={() => {
-              const text = photo.caption ?? "Mira este recuerdo nuestro";
-              const url = `${window.location.origin}/galeria?foto=${photo.id}`;
-              if (navigator.share) void navigator.share({ title: "Nuestro Espacio", text, url });
-              else {
-                void navigator.clipboard.writeText(url);
-                toast.success("Enlace copiado");
-              }
+            <Select
+              value={photo.album_id ?? "ninguno"}
+              disabled={!canDelete || busy}
+              onValueChange={(v) => onMoveAlbum(v === "ninguno" ? null : v)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Álbum" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ninguno">Sin álbum</SelectItem>
+                {albums.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className={`${showPanel ? "flex" : "hidden"} min-h-0 flex-1 md:flex`}>
+              <PhotoPanel key={photo.id} photo={photo} userId={userId} />
+            </div>
+          </aside>
+          <Dialog
+            open={confirmDelete}
+            onOpenChange={(value) => {
+              if (!busy) setConfirmDelete(value);
             }}
           >
-            <Share2 className="mr-1 size-4" /> Compartir
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="rounded-full md:hidden"
-            onClick={() => setShowPanel((v) => !v)}
-          >
-            <Heart className="mr-1 size-4" /> {showPanel ? "Ocultar" : "Reacciones"}
-          </Button>
-          {canDelete && (
-            <Button variant="secondary" size="sm" className="rounded-full" onClick={onDelete}>
-              <Trash2 className="mr-1 size-4" /> Eliminar
-            </Button>
-          )}
-        </div>
-        <Select
-          value={photo.album_id ?? "ninguno"}
-          onValueChange={(v) => onMoveAlbum(v === "ninguno" ? null : v)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Álbum" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ninguno">Sin álbum</SelectItem>
-            {albums.map((a) => (
-              <SelectItem key={a.id} value={a.id}>
-                {a.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className={`${showPanel ? "flex" : "hidden"} min-h-0 flex-1 md:flex`}>
-          <PhotoPanel key={photo.id} photo={photo} userId={userId} />
-        </div>
-      </aside>
-    </div>
+            <DialogContent data-confirm-delete="true">
+              <DialogHeader>
+                <DialogTitle>¿Eliminar este recuerdo?</DialogTitle>
+                <DialogDescription>
+                  La foto se eliminará de la galería compartida de ambos. Esta acción no se puede
+                  deshacer.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  autoFocus
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await onDelete()) setConfirmDelete(false);
+                  }}
+                >
+                  {busy ? "Eliminando…" : "Eliminar foto"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -474,7 +594,11 @@ function GalleryPage() {
   const [album, setAlbum] = useState("todos");
   const [onlyFav, setOnlyFav] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [lightbox, setLightbox] = useState<number | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
+  const openedDeepLink = useRef<string | null>(null);
+  const lastTile = useRef<HTMLElement | null>(null);
   const [albumOpen, setAlbumOpen] = useState(false);
   const [albumName, setAlbumName] = useState("");
   const [query, setQuery] = useState("");
@@ -490,8 +614,14 @@ function GalleryPage() {
     },
   });
 
-  const { data: photos, isLoading } = useQuery({
+  const {
+    data: photos,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["photos"],
+    refetchOnMount: "always",
     queryFn: async (): Promise<Photo[]> => {
       const { data, error } = await supabase
         .from("photos")
@@ -503,52 +633,97 @@ function GalleryPage() {
   });
 
   const term = query.trim().toLowerCase();
-  const visible = (photos ?? [])
-    .filter(
-      (p) =>
-        (album === "todos" || p.album_id === album) &&
-        (!onlyFav || p.is_favorite) &&
-        (!term || (p.caption ?? "").toLowerCase().includes(term)),
-    )
-    .sort((a, b) =>
-      order === "antiguas"
-        ? a.created_at.localeCompare(b.created_at)
-        : b.created_at.localeCompare(a.created_at),
-    );
+  const visible = useMemo(
+    () =>
+      (photos ?? [])
+        .filter(
+          (p) =>
+            (album === "todos" || p.album_id === album) &&
+            (!onlyFav || p.is_favorite) &&
+            (!term || (p.caption ?? "").toLowerCase().includes(term)),
+        )
+        .sort((a, b) =>
+          order === "antiguas"
+            ? a.created_at.localeCompare(b.created_at)
+            : b.created_at.localeCompare(a.created_at),
+        ),
+    [photos, album, onlyFav, term, order],
+  );
+  const selectedIndex = photoIndex(visible, lightbox);
+  const selectedPhoto = visible[selectedIndex];
+  const movePhoto = useCallback(
+    (delta: number) => {
+      setLightbox((id) => {
+        const i = photoIndex(visible, id);
+        return visible.length
+          ? (visible[(Math.max(i, 0) + delta + visible.length) % visible.length]?.id ?? null)
+          : null;
+      });
+    },
+    [visible],
+  );
+  const closePhoto = useCallback(() => {
+    setLightbox(null);
+    requestAnimationFrame(() => lastTile.current?.focus());
+  }, []);
 
   // Abre directamente la foto que viene en un aviso (/galeria?foto=…).
   useEffect(() => {
-    if (!foto || !photos) return;
+    if (!foto || !photos || openedDeepLink.current === foto) return;
     setAlbum("todos");
     setOnlyFav(false);
     setQuery("");
-    const i = photos.findIndex((p) => p.id === foto);
-    if (i >= 0) setLightbox(i);
+    if (photos.some((p) => p.id === foto)) {
+      openedDeepLink.current = foto;
+      setLightbox(foto);
+    }
   }, [foto, photos]);
 
   async function saveCaption(p: Photo, text: string) {
-    const { error } = await supabase.from("photos").update({ caption: text || null }).eq("id", p.id);
-    if (error) { toast.error("Solo quien subió la foto puede describirla"); return; }
-    qc.invalidateQueries({ queryKey: ["photos"] });
-    toast.success("Descripción guardada");
+    if (busy || p.user_id !== user?.id) return false;
+    setBusy(true);
+    try {
+      const { error } = await supabase
+        .from("photos")
+        .update({ caption: text || null })
+        .eq("id", p.id);
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["photos"] });
+      toast.success("Descripción guardada");
+      return true;
+    } catch {
+      toast.error("No se pudo guardar la descripción");
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function moveToAlbum(p: Photo, albumId: string | null) {
-    const { error } = await supabase.from("photos").update({ album_id: albumId }).eq("id", p.id);
-    if (error) { toast.error("Solo quien subió la foto puede moverla"); return; }
-    qc.invalidateQueries({ queryKey: ["photos"] });
-    toast.success("Foto movida");
+    if (busy || p.user_id !== user?.id) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from("photos").update({ album_id: albumId }).eq("id", p.id);
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["photos"] });
+      toast.success("Foto movida");
+    } catch {
+      toast.error("No se pudo mover la foto");
+    } finally {
+      setBusy(false);
+    }
   }
 
-
   async function handleFiles(files: FileList | null) {
-    if (!files?.length || !user) return;
+    if (!files?.length || !user || uploading) return;
     setUploading(true);
+    setUploadProgress({ done: 0, total: files.length });
     let ok = 0;
     for (const file of Array.from(files)) {
       const invalid = validateImage(file);
       if (invalid) {
         toast.error(`${file.name}: ${invalid}`);
+        setUploadProgress((v) => ({ ...v, done: v.done + 1 }));
         continue;
       }
       try {
@@ -568,9 +743,12 @@ function GalleryPage() {
         ok++;
       } catch {
         toast.error(`No pudimos subir ${file.name}`);
+      } finally {
+        setUploadProgress((v) => ({ ...v, done: v.done + 1 }));
       }
     }
     setUploading(false);
+    if (fileRef.current) fileRef.current.value = "";
     if (ok) {
       toast.success(`${ok} ${ok === 1 ? "foto subida" : "fotos subidas"}`);
       qc.invalidateQueries({ queryKey: ["photos"] });
@@ -595,17 +773,55 @@ function GalleryPage() {
   });
 
   async function toggleFavorite(p: Photo) {
-    await supabase.from("photos").update({ is_favorite: !p.is_favorite }).eq("id", p.id);
-    qc.invalidateQueries({ queryKey: ["photos"] });
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase
+        .from("photos")
+        .update({ is_favorite: !p.is_favorite })
+        .eq("id", p.id);
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["photos"] });
+      toast.success(p.is_favorite ? "Foto quitada de favoritas" : "Foto guardada en favoritas");
+    } catch {
+      toast.error("No se pudo cambiar favorita");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function removePhoto(p: Photo) {
-    const { error } = await supabase.from("photos").delete().eq("id", p.id);
-    if (error) { toast.error("Solo quien subió la foto puede eliminarla"); return; }
-    await supabase.storage.from("media").remove([p.file_path]);
-    setLightbox(null);
-    qc.invalidateQueries({ queryKey: ["photos"] });
-    toast.success("Foto eliminada");
+  async function removePhoto(p: Photo): Promise<boolean> {
+    if (busy || p.user_id !== user?.id) return false;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase
+        .from("photos")
+        .delete()
+        .eq("id", p.id)
+        .eq("user_id", user.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw new Error("No se pudo eliminar la foto");
+      // Record removal is authoritative; surface a storage cleanup failure separately.
+      let cleanupFailed = false;
+      try {
+        const cleanup = await supabase.storage.from("media").remove([p.file_path]);
+        cleanupFailed = !!cleanup.error;
+      } catch {
+        cleanupFailed = true;
+      }
+      closePhoto();
+      await qc.invalidateQueries({ queryKey: ["photos"] });
+      if (cleanupFailed)
+        toast.warning("Foto retirada de la galería; no se pudo limpiar el archivo.");
+      else toast.success("Foto eliminada");
+      return true;
+    } catch {
+      toast.error("No se pudo eliminar la foto");
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -637,6 +853,18 @@ function GalleryPage() {
         </div>
       </header>
 
+      {uploading && (
+        <div role="status" className="surface p-3 flow-reveal">
+          <p className="text-sm">
+            Procesando {uploadProgress.done} de {uploadProgress.total} fotos
+          </p>
+          <progress
+            className="flow-progress"
+            value={uploadProgress.done}
+            max={uploadProgress.total}
+          />
+        </div>
+      )}
       <div className="gallery-toolbar flex flex-wrap gap-3" aria-label="Filtros de recuerdos">
         <Select value={album} onValueChange={setAlbum}>
           <SelectTrigger className="w-full sm:w-52">
@@ -668,10 +896,21 @@ function GalleryPage() {
             value={query}
             placeholder="Buscar por descripción…"
             onChange={(e) => setQuery(e.target.value)}
-          />{query&&<button type="button" aria-label="Limpiar búsqueda de fotos" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-2 text-sm" onClick={()=>setQuery("")}>×</button>}
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda de fotos"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-2 text-sm"
+              onClick={() => setQuery("")}
+            >
+              ×
+            </button>
+          )}
         </div>
         <Button
-          aria-pressed={onlyFav} variant={onlyFav ? "default" : "outline"}
+          aria-pressed={onlyFav}
+          variant={onlyFav ? "default" : "outline"}
           className="rounded-full"
           onClick={() => setOnlyFav((v) => !v)}
         >
@@ -688,36 +927,72 @@ function GalleryPage() {
             <Skeleton key={i} className="mb-3 h-48 w-full rounded-xl" />
           ))}
         </div>
+      ) : isError ? (
+        <div role="alert" className="surface p-5">
+          No se pudo cargar la galería.{" "}
+          <Button variant="outline" onClick={() => refetch()}>
+            Reintentar
+          </Button>
+        </div>
       ) : visible.length === 0 ? (
         <div className="surface flex flex-col items-center gap-3 p-14 text-center">
           <Images className="size-8 text-primary" />
-          <p className="font-display text-xl">{query||onlyFav||album!=="todos" ? "No hay fotos con estos filtros" : "Sin fotos todavía"}</p>
-          <p className="text-sm text-muted-foreground">
-            {query||onlyFav||album!=="todos" ? "Prueba otro álbum, descripción o quita favoritos." : "Suban esa foto que siempre se mandan por chat."}
+          <p className="font-display text-xl">
+            {query || onlyFav || album !== "todos"
+              ? "No hay fotos con estos filtros"
+              : "Sin fotos todavía"}
           </p>
-          {query||onlyFav||album!=="todos" ? <Button variant="outline" onClick={()=>{setQuery("");setOnlyFav(false);setAlbum("todos")}}>Ver todas las fotos</Button> : <Button onClick={()=>fileRef.current?.click()} disabled={uploading}><Upload className="size-4"/> Subir primera foto</Button>}
+          <p className="text-sm text-muted-foreground">
+            {query || onlyFav || album !== "todos"
+              ? "Prueba otro álbum, descripción o quita favoritos."
+              : "Suban esa foto que siempre se mandan por chat."}
+          </p>
+          {query || onlyFav || album !== "todos" ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setQuery("");
+                setOnlyFav(false);
+                setAlbum("todos");
+              }}
+            >
+              Ver todas las fotos
+            </Button>
+          ) : (
+            <Button onClick={() => fileRef.current?.click()} disabled={uploading}>
+              <Upload className="size-4" /> Subir primera foto
+            </Button>
+          )}
         </div>
       ) : (
         <div className="columns-2 gap-3 sm:columns-3 lg:columns-4">
-          {visible.map((p, i) => (
-            <Tile key={p.id} photo={p} onOpen={() => setLightbox(i)} />
+          {visible.map((p) => (
+            <Tile
+              key={p.id}
+              photo={p}
+              onOpen={() => {
+                lastTile.current = document.activeElement as HTMLElement;
+                setLightbox(p.id);
+              }}
+            />
           ))}
         </div>
       )}
 
-      {lightbox !== null && visible[lightbox] && user && (
+      {selectedPhoto && user && (
         <Lightbox
           photos={visible}
-          index={lightbox}
+          index={selectedIndex}
           userId={user.id}
           albums={albums ?? []}
-          onSaveCaption={(t) => void saveCaption(visible[lightbox]!, t)}
-          onMoveAlbum={(a) => void moveToAlbum(visible[lightbox]!, a)}
-          onClose={() => setLightbox(null)}
-          onMove={(d) => setLightbox((i) => ((i ?? 0) + d + visible.length) % visible.length)}
-          onFavorite={() => toggleFavorite(visible[lightbox]!)}
-          onDelete={() => removePhoto(visible[lightbox]!)}
-          canDelete={visible[lightbox]!.user_id === user?.id}
+          onSaveCaption={(t) => saveCaption(selectedPhoto, t)}
+          onMoveAlbum={(a) => void moveToAlbum(selectedPhoto, a)}
+          onClose={closePhoto}
+          onMove={movePhoto}
+          onFavorite={() => toggleFavorite(selectedPhoto)}
+          onDelete={() => removePhoto(selectedPhoto)}
+          canDelete={selectedPhoto.user_id === user?.id}
+          busy={busy}
         />
       )}
 
@@ -736,7 +1011,11 @@ function GalleryPage() {
             />
           </div>
           <DialogFooter>
-            <Button className="rounded-full" onClick={() => createAlbum.mutate()}>
+            <Button
+              className="rounded-full"
+              disabled={createAlbum.isPending || !albumName.trim()}
+              onClick={() => createAlbum.mutate()}
+            >
               Crear
             </Button>
           </DialogFooter>

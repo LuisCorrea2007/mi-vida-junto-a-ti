@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, ListChecks, Plus, Search, Trash2 } from "lucide-react";
+import { CheckCircle2, Circle, ListChecks, Plus, Search, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -14,8 +14,15 @@ import { notifyPartner } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { notifyAfterSave } from "@/lib/flow";
 
 export const Route = createFileRoute("/_authenticated/tareas")({
   head: () => ({
@@ -61,6 +68,7 @@ function TareasPage() {
   useRealtime("couple_tasks");
 
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Task | null>(null);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<string>("casa");
   const [assigned, setAssigned] = useState<string>("");
@@ -68,12 +76,20 @@ function TareasPage() {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<"pendientes" | "mias" | "hechas">("pendientes");
 
-  const { data: tasks = [] } = useQuery({
+  const {
+    data: tasks = [],
+    isError,
+    isPending,
+    refetch,
+  } = useQuery({
     queryKey: ["couple_tasks"],
+    refetchOnMount: "always",
     queryFn: async (): Promise<Task[]> => {
       const { data, error } = await supabase
         .from("couple_tasks")
-        .select("id, user_id, title, category, assigned_to, due_date, is_done, done_by, done_at, created_at")
+        .select(
+          "id, user_id, title, category, assigned_to, due_date, is_done, done_by, done_at, created_at",
+        )
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data ?? []) as Task[];
@@ -81,12 +97,49 @@ function TareasPage() {
   });
 
   const nameOf = (id: string | null) =>
-    !id ? "Sin asignar" : id === user?.id ? "Tú" : (profiles?.find((p) => p.id === id)?.name ?? "Tu pareja");
+    !id
+      ? "Sin asignar"
+      : id === user?.id
+        ? "Tú"
+        : (profiles?.find((p) => p.id === id)?.name ?? "Tu pareja");
 
+  const resetForm = () => {
+    setEditing(null);
+    setTitle("");
+    setCategory("casa");
+    setAssigned("");
+    setDue("");
+  };
+  function editTask(task: Task) {
+    setEditing(task);
+    setTitle(task.title);
+    setCategory(task.category);
+    setAssigned(task.assigned_to || "");
+    setDue(task.due_date || "");
+    setOpen(true);
+  }
   const create = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error("Inicia sesión");
       if (!title.trim()) throw new Error("Escribe el pendiente");
+      if (editing) {
+        if (editing.user_id !== user.id)
+          throw new Error("Solo quien creó el pendiente puede editarlo");
+        const { data, error } = await supabase
+          .from("couple_tasks")
+          .update({
+            title: title.trim(),
+            category,
+            assigned_to: assigned || null,
+            due_date: due || null,
+          })
+          .eq("id", editing.id)
+          .eq("user_id", user.id)
+          .select("id")
+          .maybeSingle();
+        if (error || !data) throw new Error("No se pudo guardar el pendiente");
+        return "edited";
+      }
       const { error } = await supabase.from("couple_tasks").insert({
         user_id: user.id,
         title: title.trim(),
@@ -96,21 +149,24 @@ function TareasPage() {
       });
       if (error) throw error;
       if (couple?.partnerId && (assigned === couple.partnerId || !assigned)) {
-        await notifyPartner({
-          toUserId: couple.partnerId,
-          type: "tarea",
-          title: "Nuevo pendiente en la lista",
-          message: title.trim(),
-          link: "/tareas",
-        });
+        await notifyAfterSave(
+          () =>
+            notifyPartner({
+              toUserId: couple.partnerId!,
+              type: "tarea",
+              title: "Nuevo pendiente en la lista",
+              message: title.trim(),
+              link: "/tareas",
+            }),
+          () => toast.warning("Pendiente guardado, pero no se pudo enviar el aviso"),
+        );
       }
+      return "created";
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       setOpen(false);
-      setTitle("");
-      setDue("");
-      setAssigned("");
-      toast.success("Pendiente añadido");
+      resetForm();
+      toast.success(result === "edited" ? "Cambios guardados" : "Pendiente añadido");
       qc.invalidateQueries({ queryKey: ["couple_tasks"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -120,24 +176,37 @@ function TareasPage() {
     mutationFn: async (t: Task) => {
       if (!user) throw new Error("Inicia sesión");
       const done = !t.is_done;
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("couple_tasks")
-        .update({ is_done: done, done_by: done ? user.id : null, done_at: done ? new Date().toISOString() : null })
-        .eq("id", t.id);
-      if (error) throw error;
+        .update({
+          is_done: done,
+          done_by: done ? user.id : null,
+          done_at: done ? new Date().toISOString() : null,
+        })
+        .eq("id", t.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw new Error("No se pudo actualizar el pendiente");
       if (done && couple?.partnerId) {
-        await notifyPartner({
-          toUserId: couple.partnerId,
-          type: "tarea",
-          title: "Ya está hecho",
-          message: t.title,
-          link: "/tareas",
-        });
+        await notifyAfterSave(
+          () =>
+            notifyPartner({
+              toUserId: couple.partnerId!,
+              type: "tarea",
+              title: "Ya está hecho",
+              message: t.title,
+              link: "/tareas",
+            }),
+          () => toast.warning("Pendiente guardado, pero no se pudo enviar el aviso"),
+        );
       }
     },
-    onSuccess: (_d, t) => {
-      if (!t.is_done) burst(8);
-      qc.invalidateQueries({ queryKey: ["couple_tasks"] });
+    onSuccess: async (_d, t) => {
+      await qc.invalidateQueries({ queryKey: ["couple_tasks"] });
+      if (!t.is_done) {
+        burst(4);
+        toast.success("¡Pendiente completado!");
+      } else toast.success("Movido a pendientes");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -167,6 +236,7 @@ function TareasPage() {
 
   const pending = tasks.filter((t) => !t.is_done).length;
   const mine = tasks.filter((t) => !t.is_done && t.assigned_to === user?.id).length;
+  const completed = tasks.filter((t) => t.is_done).length;
   const doneWeek = tasks.filter(
     (t) => t.is_done && t.done_at && Date.now() - new Date(t.done_at).getTime() < 7 * 86400000,
   ).length;
@@ -179,7 +249,8 @@ function TareasPage() {
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Todo en orden</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Nuestra lista</h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
-          Compras, cosas de la casa, trámites y planes: repártanlos y márquenlos cuando estén hechos.
+          Compras, cosas de la casa, trámites y planes: repártanlos y márquenlos cuando estén
+          hechos.
         </p>
         <div className="task-metrics mt-5 grid grid-cols-3 gap-3 text-sm">
           <div className="rounded-2xl border border-border/60 bg-card/40 p-3">
@@ -195,7 +266,30 @@ function TareasPage() {
             <p className="text-xs text-muted-foreground">hechos esta semana</p>
           </div>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
+        {tasks.length > 0 && (
+          <div className="flow-progress-card mt-4 text-left">
+            <div className="flex justify-between gap-2 text-xs">
+              <span>Progreso compartido</span>
+              <strong>
+                {completed} de {tasks.length}
+              </strong>
+            </div>
+            <progress
+              className="flow-progress"
+              aria-label="Progreso compartido"
+              value={completed}
+              max={tasks.length}
+            />
+          </div>
+        )}
+        <Dialog
+          open={open}
+          onOpenChange={(value) => {
+            if (!value && create.isPending) return;
+            if (!value) resetForm();
+            setOpen(value);
+          }}
+        >
           <DialogTrigger asChild>
             <Button className="mt-6 rounded-full">
               <Plus className="mr-2 size-4" /> Añadir pendiente
@@ -203,7 +297,7 @@ function TareasPage() {
           </DialogTrigger>
           <DialogContent presentation="sheet" className="max-h-[85vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Nuevo pendiente</DialogTitle>
+              <DialogTitle>{editing ? "Editar pendiente" : "Nuevo pendiente"}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
@@ -216,6 +310,7 @@ function TareasPage() {
                   {CATEGORIES.map((c) => (
                     <button
                       key={c.value}
+                      aria-pressed={category === c.value}
                       onClick={() => setCategory(c.value)}
                       className={cn(
                         "rounded-full border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent",
@@ -255,7 +350,8 @@ function TareasPage() {
                       onClick={() => setAssigned(couple.partnerId!)}
                       className={cn(
                         "rounded-full border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent",
-                        assigned === couple.partnerId && "border-primary bg-primary/15 text-primary",
+                        assigned === couple.partnerId &&
+                          "border-primary bg-primary/15 text-primary",
                       )}
                     >
                       {nameOf(couple.partnerId)}
@@ -265,10 +361,19 @@ function TareasPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="t-due">Fecha límite (opcional)</Label>
-                <Input id="t-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+                <Input
+                  id="t-due"
+                  type="date"
+                  value={due}
+                  onChange={(e) => setDue(e.target.value)}
+                />
               </div>
-              <Button className="w-full rounded-full" disabled={create.isPending} onClick={() => create.mutate()}>
-                Añadir a la lista
+              <Button
+                className="w-full rounded-full"
+                disabled={create.isPending || !title.trim()}
+                onClick={() => create.mutate()}
+              >
+                {editing ? "Guardar cambios" : "Añadir a la lista"}
               </Button>
             </div>
           </DialogContent>
@@ -288,6 +393,7 @@ function TareasPage() {
               key={t.key}
               size="sm"
               variant={tab === t.key ? "default" : "outline"}
+              aria-pressed={tab === t.key}
               className="rounded-full"
               onClick={() => setTab(t.key)}
             >
@@ -297,48 +403,98 @@ function TareasPage() {
         </div>
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar pendiente..." />
+          <Input
+            className="pl-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Buscar pendiente"
+            placeholder="Buscar pendiente..."
+          />
         </div>
         <p className="text-xs text-muted-foreground">{visible.length} en la lista</p>
       </section>
 
-      {visible.length ? (
+      {isPending ? (
+        <p role="status" className="surface p-6">
+          Cargando pendientes…
+        </p>
+      ) : isError ? (
+        <div role="alert" className="surface p-5">
+          No se pudo cargar la lista.{" "}
+          <Button variant="outline" onClick={() => refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      ) : visible.length ? (
         <ul className="surface divide-y divide-border/60">
           {visible.map((t) => {
             const cat = CATEGORIES.find((c) => c.value === t.category);
-            const late = !t.is_done && t.due_date && new Date(`${t.due_date}T23:59:59`).getTime() < Date.now();
+            const late =
+              !t.is_done && t.due_date && new Date(`${t.due_date}T23:59:59`).getTime() < Date.now();
             return (
-              <li key={t.id} id={t.id} className="flex items-center gap-3 px-4 py-3 scroll-mt-24">
+              <li
+                key={t.id}
+                id={t.id}
+                className="flow-task-row flex items-center gap-3 px-4 py-3 scroll-mt-24"
+              >
                 <button
+                  disabled={toggle.isPending || remove.isPending}
+                  aria-pressed={t.is_done}
                   onClick={() => toggle.mutate(t)}
                   aria-label={t.is_done ? "Marcar pendiente" : "Marcar hecho"}
-                  className={cn("shrink-0 text-muted-foreground transition-colors hover:text-primary", t.is_done && "text-primary")}
+                  className={cn(
+                    "shrink-0 text-muted-foreground transition-colors hover:text-primary",
+                    t.is_done && "text-primary",
+                  )}
                 >
                   {t.is_done ? <CheckCircle2 className="size-5" /> : <Circle className="size-5" />}
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className={cn("truncate text-sm font-medium", t.is_done && "text-muted-foreground line-through")}>
+                  <p
+                    className={cn(
+                      "truncate text-sm font-medium",
+                      t.is_done && "text-muted-foreground line-through",
+                    )}
+                  >
                     <Glyph name={cat?.emoji} /> {t.title}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {nameOf(t.assigned_to)}
                     {t.due_date &&
-                      ` · ${late ? "venció" : "para"} el ${new Date(`${t.due_date}T00:00:00`).toLocaleDateString("es", {
+                      ` · ${late ? "venció" : "para"} el ${new Date(
+                        `${t.due_date}T00:00:00`,
+                      ).toLocaleDateString("es", {
                         day: "numeric",
                         month: "short",
                       })}`}
                     {t.is_done && t.done_by && ` · hecho por ${nameOf(t.done_by)}`}
                   </p>
                 </div>
-                {late && <span className="shrink-0 text-xs font-medium text-destructive">Atrasado</span>}
+                {late && (
+                  <span className="shrink-0 text-xs font-medium text-destructive">Atrasado</span>
+                )}
                 {t.user_id === user?.id && (
-                  <button
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
-                    aria-label="Borrar pendiente"
-                    onClick={() => remove.mutate(t.id)}
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
+                  <div className="flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Editar pendiente"
+                      disabled={toggle.isPending || remove.isPending}
+                      onClick={() => editTask(t)}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      aria-label="Borrar pendiente"
+                      disabled={remove.isPending || toggle.isPending}
+                      onClick={() => remove.mutate(t.id)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
                 )}
               </li>
             );
@@ -347,7 +503,13 @@ function TareasPage() {
       ) : (
         <p className="surface flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
           <ListChecks className="size-6 text-primary" />
-          {tab === "hechas" ? "Aún no han marcado nada como hecho." : "¡Todo al día! No hay pendientes."}
+          {search.trim()
+            ? "No hay pendientes que coincidan con tu búsqueda."
+            : tab === "hechas"
+              ? "Aún no han marcado nada como hecho."
+              : tab === "mias"
+                ? "No tienes pendientes asignados."
+                : "¡Todo al día! No hay pendientes."}
         </p>
       )}
     </div>
