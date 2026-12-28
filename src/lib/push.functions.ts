@@ -6,7 +6,7 @@ const PushInput = z.object({
   toUserId: z.string().uuid(),
   title: z.string().min(1).max(140),
   message: z.string().max(300).nullable().optional(),
-  link: z.string().max(300).nullable().optional(),
+  link: z.string().max(300).refine(v=>v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")).nullable().optional(),
 });
 
 /** Envía un aviso al celular de la pareja (solo si comparten espacio). */

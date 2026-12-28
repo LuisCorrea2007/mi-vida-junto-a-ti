@@ -57,10 +57,8 @@ const broken = packageDirs().filter(isBroken);
 if (broken.length) {
   console.log("[repair-deps] reinstalling incomplete packages:", broken.map((d) => d.slice(NM.length + 1)).join(", "));
   for (const d of broken) rmSync(d, { recursive: true, force: true });
-  try {
-    execSync("bun pm cache rm", { stdio: "inherit" });
-  } catch {}
-  execSync("bun install --force", { stdio: "inherit" });
+  // Do not clear the global Bun cache: other projects may be using it.
+  execSync("bun install --force --frozen-lockfile", { stdio: "inherit" });
   const still = packageDirs().filter(isBroken);
   if (still.length) {
     console.error("[repair-deps] still incomplete:", still.join(", "));

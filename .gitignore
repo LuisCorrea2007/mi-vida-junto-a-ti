@@ -77,3 +77,7 @@ target/
 *.tar.xz
 *.tar.zst
 ```
+# Compilación y estado de despliegue local
+.output/
+.wrangler/
+.DS_Store

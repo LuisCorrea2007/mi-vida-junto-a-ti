@@ -711,6 +711,7 @@ export type Database = {
           created_at: string
           created_by: string
           id: string
+          invite_expires_at: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -719,6 +720,7 @@ export type Database = {
           created_at?: string
           created_by: string
           id?: string
+          invite_expires_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -726,6 +728,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           id?: string
+          invite_expires_at?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -2592,6 +2595,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_couple_space: { Args: Record<PropertyKey, never>; Returns: string }
+      issue_couple_invite: { Args: Record<PropertyKey, never>; Returns: string }
+      join_couple_space: { Args: { invite_code: string }; Returns: string }
       my_couple_id: { Args: Record<PropertyKey, never>; Returns: string }
       naval_fire: { Args: { _cell: number; _game: string }; Returns: boolean }
       naval_place: {

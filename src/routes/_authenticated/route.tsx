@@ -23,8 +23,14 @@ function AuthGate() {
       }
       setStatus("ready");
     });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || (!session && event === "INITIAL_SESSION")) {
+        setStatus("checking");
+        navigate({ to: "/auth", replace: true });
+      }
+    });
     return () => {
-      active = false;
+      active = false; sub.subscription.unsubscribe();
     };
   }, [navigate]);
 

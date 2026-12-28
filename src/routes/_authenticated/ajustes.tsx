@@ -40,6 +40,8 @@ function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [joinCode, setJoinCode] = useState("");
   const [copied, setCopied] = useState(false);
+  const [invite, setInvite] = useState("");
+  const [issuingInvite, setIssuingInvite] = useState(false);
   const { data: couple } = useCouple(user?.id);
   const { data: profiles } = useProfiles();
   const partner = profiles?.find((p) => p.id === couple?.partnerId);
@@ -47,16 +49,8 @@ function SettingsPage() {
   const createSpace = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error("Sin sesión");
-      const { data, error } = await supabase
-        .from("couples")
-        .insert({ created_by: user.id, code: crypto.randomUUID() })
-        .select("id")
-        .single();
+      const { error } = await supabase.rpc("create_couple_space");
       if (error) throw error;
-      const { error: memberError } = await supabase
-        .from("couple_members")
-        .insert({ couple_id: data.id, user_id: user.id });
-      if (memberError) throw memberError;
     },
     onSuccess: () => {
       toast.success("Espacio creado. Comparte el código con tu pareja.");
@@ -69,10 +63,8 @@ function SettingsPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Sin sesión");
       const code = joinCode.trim();
-      if (!/^[0-9a-f-]{36}$/i.test(code)) throw new Error("Ese código no es válido");
-      const { error } = await supabase
-        .from("couple_members")
-        .insert({ couple_id: code, user_id: user.id });
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code)) throw new Error("Ese código no es válido");
+      const { error } = await supabase.rpc("join_couple_space", { invite_code: code });
       if (error) throw new Error("No pudimos unirte: revisa el código o ya tiene dos personas");
     },
     onSuccess: () => {
@@ -84,10 +76,16 @@ function SettingsPage() {
   });
 
   async function copyCode() {
-    if (!couple?.coupleId) return;
-    await navigator.clipboard.writeText(couple.coupleId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (!couple?.coupleId || issuingInvite) return;
+    setIssuingInvite(true);
+    try {
+      const { data, error } = await supabase.rpc("issue_couple_invite");
+      if (error || !data) throw new Error("No pudimos generar la invitación");
+      setInvite(data);
+      try { await navigator.clipboard.writeText(data); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+      catch { toast.info("Código generado, cópialo desde el campo."); }
+    } catch { toast.error("No pudimos generar la invitación"); }
+    finally { setIssuingInvite(false); }
   }
 
 
@@ -278,13 +276,13 @@ function SettingsPage() {
           <div className="space-y-2">
             <Label>Código de invitación</Label>
             <div className="flex flex-col gap-2 min-[420px]:flex-row">
-              <Input readOnly value={couple.coupleId} className="min-w-0 font-mono text-xs" />
-              <Button variant="outline" className="rounded-full" onClick={copyCode}>
-                {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+              <Input readOnly value={invite} placeholder="Genera un código seguro" className="min-w-0 font-mono text-xs" />
+              <Button variant="outline" className="rounded-full" onClick={copyCode} disabled={issuingInvite} aria-label="Generar y copiar código de invitación">
+                {copied ? <Check className="size-4" /> : <Copy className="size-4" />}<span>{issuingInvite ? "Generando…" : copied ? "Copiado" : "Generar y copiar"}</span>
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Envíale este código a tu pareja para que se una.
+              Código de un solo uso, válido 24 horas. Cada nuevo código invalida el anterior.
             </p>
           </div>
         )}

@@ -9,8 +9,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { persistQueryClient } from "@tanstack/react-query-persist-client";
-import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
+import { createAccountCache } from "@/lib/account-cache";
 import { get, set, del } from "idb-keyval";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -143,32 +142,17 @@ function RootComponent() {
   const [online, setOnline] = useState(true);
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      router.invalidate();
-      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+    const cache = createAccountCache(queryClient, { get, set, del });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // Supabase gives the session in the callback. Do not recursively call Auth here.
+      if (event === "INITIAL_SESSION" || event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
+        void cache.setOwner(session?.user.id ?? null);
+        router.invalidate();
+        if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+      }
     });
-    return () => sub.subscription.unsubscribe();
+    return () => { sub.subscription.unsubscribe(); cache.dispose(); };
   }, [router, queryClient]);
-
-  // Guarda los datos en el dispositivo: la app abre mostrando todo al instante
-  // y luego se actualiza sola en segundo plano.
-  useEffect(() => {
-    const persister = createAsyncStoragePersister({
-      storage: {
-        getItem: (key: string) => get(key),
-        setItem: (key: string, value: string) => set(key, value),
-        removeItem: (key: string) => del(key),
-      },
-    });
-    const [unsubscribe] = persistQueryClient({
-      queryClient,
-      persister,
-      maxAge: 1000 * 60 * 60 * 24 * 7,
-      buster: "v1",
-    });
-    return unsubscribe;
-  }, [queryClient]);
 
   // Guarda la interfaz para usarla sin internet (solo en la app publicada).
   useEffect(() => {

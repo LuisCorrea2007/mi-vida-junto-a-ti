@@ -89,7 +89,7 @@ export function pushSupported() {
 }
 
 async function pushRegistration() {
-  return navigator.serviceWorker.register("/push-sw.js", { scope: "/" });
+  return navigator.serviceWorker.register("/app-sw.js", { scope: "/" });
 }
 
 /** Activa los avisos al celular en este dispositivo. */

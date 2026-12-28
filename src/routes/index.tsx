@@ -1,5 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CalendarHeart, Heart, Images, NotebookPen, Stars } from "lucide-react";
+import { useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/")({
@@ -47,6 +49,17 @@ const FEATURES = [
 ];
 
 function Landing() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getSession().then(({data}) => {
+      if (active && data.session) void navigate({to:"/panel",replace:true});
+    });
+    const {data:sub} = supabase.auth.onAuthStateChange((event,session) => {
+      if(active && session && (event==="INITIAL_SESSION"||event==="SIGNED_IN")) void navigate({to:"/panel",replace:true});
+    });
+    return ()=>{active=false;sub.subscription.unsubscribe();};
+  },[navigate]);
   return (
     <div className="min-h-screen">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-6">
