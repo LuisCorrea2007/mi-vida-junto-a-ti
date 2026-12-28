@@ -1,0 +1,17 @@
+# Notification recipient scope — lab only
+
+## Structural finding and compatibility
+
+The authorized post-Cine structural catalog (no application rows inspected) reports `notifications_insert` permissive INSERT TO authenticated WITH CHECK true, and effective INSERT for authenticated. An unrelated authenticated identity knowing a recipient UUID could therefore insert an arbitrary inbox notification. The existing receiver SELECT/UPDATE/DELETE policies are owner-only. A client can also keep a separately cached old partner and accidentally send private content after a relationship changes.
+
+The only client database notification INSERT in versioned source is `src/lib/notify.ts` (`notifyPartner` / `notifySaved`). All inspected uses target current couple.partnerId/partnerId, the other current profile, the author of an RLS-shared note, video, dedication or fun item, or a private-message recipient. The legacy overload resolves a current couple's membership. Couple invites use create_couple_space, issue_couple_invite, join_couple_space and a shared code; no legitimate unrelated-recipient notification flow was found. Push delivery already checks same_space and suppresses self pushes. Self-inbox INSERT remains permitted for compatibility. The guarded policy changes only browser-authenticated INSERT scope to owner/current pair, matching push. No schema change, no row update/delete, no change to receiver policies, grants, service_role or other functions.
+
+## Guard and limitations
+
+Apply `supabase/migrations/20261228204000_scope_notifications_insert.sql` only in a separately authorized, verified deployment after confirming exact policy/helper metadata and rollback plan. It takes an exclusive table lock with 5s lock timeout and 30s statement timeout, refuses schema/policy/role/helper drift, and is safe to repeat. It does not alter the existing helper, grant access, remove historical notifications, or touch memberships. If policy or helper drift, abort and review; never bypass the guard or restore the unsafe true predicate just to repair a client error.
+
+RLS decisions use the statement's database snapshot: new writes after membership revocation commits fail, but an already authorized in-flight write can finish, and already received notifications remain recipient-owned. This is not instantaneous erasure or replay prevention; strict serialization would require a reviewed transactional notification RPC, not a guessed policy. This migration does not add sender attestation, permission to contact a stranger, anti-spam/rate limits, or protect arbitrary content from a currently authorized partner. UI notices should use verified recipient, generic content, and no private text in push. Any future legitimate non-pair messaging must use its separately authorized server path, not widen browser policy.
+
+## Reproduction
+
+`bash qa/notifications-scope/run.sh` uses an isolated PostgreSQL 15 cluster, private Unix socket, synthetic UUIDs/content only and the exact hardened couple migration. It first reproduces the legacy outsider insert (RED, transaction rolled back); guard rejects extra policy and keeps prior data, migration applies twice with unchanged row fingerprint, then GREEN denies outsider/anonymous, permits self/current partner, preserves recipient-only read/update/delete, rejects revoked pairs in both directions and quarantined overfull membership, and preserves modeled trusted service_role bypass. No production calls, browser sessions, real notification, or data exports.
