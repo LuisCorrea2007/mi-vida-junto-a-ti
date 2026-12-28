@@ -586,3 +586,19 @@ html[data-ne-visual][data-glass-preference="solid"] :is(.glass-header,.area-nav,
   html[data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
   html[data-ne-visual] .prisma-app .area-nav-list::before {background:Highlight!important;}
 }
+/* A supporting engine must understand BOTH optical compositing features.
+   Older WebViews may support the filter but reject the colour interpolation. */
+@supports not (color:color-mix(in srgb, white, black)) {
+  html[data-ne-visual] :is(.glass-header,.area-nav,.glass-dialog,.lumen-notifications,.lumen-search-dialog,.visual-preview-chrome,.visual-preview-dock) {
+    background:var(--prisma-solid)!important;
+    -webkit-backdrop-filter:none!important; backdrop-filter:none!important;
+    box-shadow:var(--prisma-shadow); border-color:#9ba3b4;
+  }
+  html[data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
+}
+/* overflow-x:hidden creates a vertical scroll container on body; clip keeps
+   the horizontal safety net without trapping the sticky lens on scroll. */
+@supports (overflow:clip) {
+  html[data-ne-visual], html[data-ne-visual] body { overflow-x:clip; }
+  html[data-ne-visual] { scroll-padding-block-start:calc(92px + env(safe-area-inset-top,0px)); }
+}

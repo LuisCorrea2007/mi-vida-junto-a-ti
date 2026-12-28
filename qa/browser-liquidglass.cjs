@@ -379,6 +379,12 @@ async function overflow(page, width) {
       await page.evaluate(() =>
         window.scrollTo(0, Math.min(230, document.documentElement.scrollHeight - innerHeight)),
       );
+      const scrolled = await lens();
+      assert(
+        scrolled.h.top >= 4 && scrolled.h.top < 30,
+        "sticky header vanished while scrolling " + JSON.stringify(scrolled),
+      );
+      assert(scrolled.visibleBlur.length <= 3, JSON.stringify(scrolled));
       await page.screenshot({ path: path.join(output, viewport.width + "-optical-scroll.png") });
       const frames = await page.evaluate(
         () =>
@@ -419,6 +425,52 @@ async function overflow(page, width) {
       await media("prefers-reduced-transparency", "no-preference");
     }
     await settings(page);
+  });
+  await test("Opaque compatibility branch when color-mix is unsupported, plus vivid live preview", async () => {
+    // CSSOM exposes the exact production @supports block. Apply those rules
+    // outside the feature-query for a deterministic older-engine simulation;
+    // this verifies declarations, not a claim of running Safari.
+    const css = await page.evaluate(() => {
+      for (const sheet of document.styleSheets)
+        try {
+          for (const r of sheet.cssRules)
+            if (
+              r instanceof CSSSupportsRule &&
+              r.conditionText.includes("color-mix") &&
+              r.conditionText.includes("not")
+            ) {
+              return [...r.cssRules].map((rule) => rule.cssText).join("\n");
+            }
+        } catch {}
+      return "";
+    });
+    assert(css && css.includes("visual-preview-dock"), "compatibility rules absent");
+    const fallback = await page.addStyleTag({ content: css });
+    const values = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          ".glass-header,.area-nav,.visual-preview-chrome,.visual-preview-dock",
+        ),
+      ].map((e) => ({
+        class: e.className,
+        background: getComputedStyle(e).backgroundColor,
+        blur: getComputedStyle(e).backdropFilter,
+        edge: getComputedStyle(e, "::after").display,
+      })),
+    );
+    assert.equal(values.length, 4);
+    for (const v of values) {
+      assert(/^rgb\(/.test(v.background), JSON.stringify(v));
+      assert.equal(v.blur, "none");
+    }
+    assert.equal(values.find((v) => v.class === "glass-header").edge, "none");
+    await fallback.evaluate((e) => e.remove());
+    assert.notEqual((await info(page)).blur, "none");
+    await button(page, "Cielo").click();
+    await button(page, "Claro").click();
+    await page.locator(".visual-studio").evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: path.join(output, "desktop-vivid-clear.png") });
+    await button(page, "Cancelar").click();
   });
   await test("280 CSS px at DPR4, 200% text and landscape; keyboard", async () => {
     await page.setViewportSize({ width: 280, height: 640 });
