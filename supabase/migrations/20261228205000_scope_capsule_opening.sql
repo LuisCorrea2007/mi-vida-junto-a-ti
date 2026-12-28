@@ -56,9 +56,9 @@ BEGIN
  THEN RAISE EXCEPTION 'unexpected capsule trigger/function'; END IF;
  IF hardened AND ((SELECT count(*) FROM pg_trigger WHERE tgrelid=target AND NOT tgisinternal)<>2
  OR NOT EXISTS(SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
- WHERE t.tgrelid=target AND t.tgname='ne_capsule_open_guard_v1' AND t.tgenabled='O' AND t.tgtype=19
+ WHERE t.tgrelid=target AND t.tgname='zz_ne_capsule_open_guard_v1' AND t.tgenabled='O' AND t.tgtype=19
  AND p.oid=to_regprocedure('public.ne_capsule_open_guard_v1()') AND NOT p.prosecdef
- AND p.proconfig=ARRAY['search_path=pg_catalog'] AND md5(p.prosrc)='b67aa141dc24282b5b38d16961189964'))
+ AND p.proconfig=ARRAY['search_path=pg_catalog'] AND md5(p.prosrc)='cb2b10dbbf5a07925ebde59f10a06743'))
  THEN RAISE EXCEPTION 'hardened capsule guard drift'; END IF;
  IF NOT has_table_privilege('service_role',target,'UPDATE') OR NOT has_table_privilege('authenticated',target,'SELECT')
  OR NOT has_table_privilege('authenticated',target,'INSERT') OR NOT has_table_privilege('authenticated',target,'DELETE')
@@ -91,7 +91,6 @@ BEGIN
  OR NEW.title IS DISTINCT FROM OLD.title OR NEW.content IS DISTINCT FROM OLD.content
  OR NEW.file_path IS DISTINCT FROM OLD.file_path OR NEW.file_type IS DISTINCT FROM OLD.file_type
  OR NEW.open_at IS DISTINCT FROM OLD.open_at OR NEW.created_at IS DISTINCT FROM OLD.created_at
- OR NEW.updated_at IS DISTINCT FROM OLD.updated_at
  THEN RAISE EXCEPTION 'capsule_fields_immutable' USING ERRCODE='42501'; END IF;
  IF OLD.opened_at IS NOT NULL OR NEW.opened_at IS NULL OR OLD.open_at>statement_timestamp()
  THEN RAISE EXCEPTION 'capsule_not_openable' USING ERRCODE='42501'; END IF;
@@ -99,11 +98,14 @@ BEGIN
  RETURN NEW;
 END;
 $body$;
--- Existing trigger time_capsules_updated runs after the guard by name, and
--- sets updated_at; the caller cannot update that column.
+-- PostgreSQL same-kind triggers run by name. This final guard runs AFTER
+-- time_capsules_updated, whose existing body is not pinned in the catalog
+-- evidence. Permit only updated_at as a generated column; reject all other
+-- immutable changes and set opened_at from server here. Exact trigger count
+-- and identities are checked above; no later trigger is permitted.
 REVOKE ALL ON FUNCTION public.ne_capsule_open_guard_v1() FROM PUBLIC,anon,authenticated;
-DROP TRIGGER IF EXISTS ne_capsule_open_guard_v1 ON public.time_capsules;
-CREATE TRIGGER ne_capsule_open_guard_v1 BEFORE UPDATE ON public.time_capsules
+DROP TRIGGER IF EXISTS zz_ne_capsule_open_guard_v1 ON public.time_capsules;
+CREATE TRIGGER zz_ne_capsule_open_guard_v1 BEFORE UPDATE ON public.time_capsules
  FOR EACH ROW EXECUTE FUNCTION public.ne_capsule_open_guard_v1();
 REVOKE UPDATE ON TABLE public.time_capsules FROM PUBLIC,anon,authenticated;
 GRANT UPDATE (opened_at) ON TABLE public.time_capsules TO authenticated;
@@ -125,7 +127,7 @@ BEGIN
  OR NOT EXISTS(SELECT FROM pg_policy WHERE polrelid=target AND polname='capsules_insert' AND polcmd='a'
  AND polroles=ARRAY[actor]::oid[] AND polqual IS NULL
  AND regexp_replace(lower(pg_get_expr(polwithcheck,target)),'\s','','g')='((user_id=auth.uid())and(open_at>statement_timestamp())and(opened_atisnull))')
- OR NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid=target AND tgname='ne_capsule_open_guard_v1' AND tgenabled='O' AND tgtype=19)
+ OR NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid=target AND tgname='zz_ne_capsule_open_guard_v1' AND tgenabled='O' AND tgtype=19)
  THEN RAISE EXCEPTION 'capsule policy/trigger postcondition failed'; END IF;
 END;
 $verify$;

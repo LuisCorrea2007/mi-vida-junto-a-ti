@@ -12,6 +12,10 @@ p -f "$root/supabase/migrations/20261228023000_secure_couple_invites_and_questio
 awk '/^-- RETOS/{exit} {print}' "$root/supabase/migrations/20260908155930_6aad0aff-ef2b-4e6a-bd0e-ddcaccd72c79.sql" > "$d/capsules.sql"
 p -f "$d/capsules.sql" >/dev/null
 p -f "$suite/fixture.sql" >/dev/null
+# Model the existing trusted Supabase server role explicitly, not just grants.
+# This is local fixture role metadata only.
+p -c "ALTER ROLE service_role BYPASSRLS; GRANT ALL ON public.notes,public.note_attachments,public.note_replies,public.note_reactions TO service_role" >/dev/null
+test "$(p -Atqc "SELECT rolbypassrls FROM pg_roles WHERE rolname='service_role'")" = t
 fingerprint(){ p -Atqc "SELECT md5(string_agg(v,'|' ORDER BY v)) FROM (SELECT row_to_json(x)::text v FROM notes x UNION ALL SELECT row_to_json(x)::text FROM note_replies x UNION ALL SELECT row_to_json(x)::text FROM note_reactions x UNION ALL SELECT row_to_json(x)::text FROM note_attachments x UNION ALL SELECT row_to_json(x)::text FROM time_capsules x UNION ALL SELECT row_to_json(x)::text FROM couple_members x)s"; }
 before=$(fingerprint)
 caps="$root/supabase/migrations/20261228205000_scope_capsule_opening.sql"
@@ -38,12 +42,28 @@ echo "PASS all GREEN synthetic mutations rolled back; original fixture fingerpri
 # capsule. One row can transition; remove only this synthetic probe afterward.
 race_id=ffffffff-ffff-4fff-8fff-000000000099
 p -c "INSERT INTO time_capsules(id,user_id,title,open_at) VALUES('$race_id','a1111111-1111-4111-8111-111111111111','QA_RACE',now()-interval '1 day')" >/dev/null
-a="SET ROLE authenticated; SET request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111'; BEGIN; UPDATE time_capsules SET opened_at='2099-01-01Z' WHERE id='$race_id' AND opened_at IS NULL RETURNING id; SELECT pg_sleep(0.5); COMMIT;"
-b="SET ROLE authenticated; SET request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222'; UPDATE time_capsules SET opened_at='1999-01-01Z' WHERE id='$race_id' AND opened_at IS NULL RETURNING id;"
+a="SET application_name='qa_capsule_race_a'; SET ROLE authenticated; SET request.jwt.claim.sub='a1111111-1111-4111-8111-111111111111'; BEGIN; UPDATE time_capsules SET opened_at='2099-01-01Z' WHERE id='$race_id' AND opened_at IS NULL RETURNING id; SELECT pg_sleep(3); COMMIT;"
+b="SET application_name='qa_capsule_race_b'; SET ROLE authenticated; SET request.jwt.claim.sub='a2222222-2222-4222-8222-222222222222'; UPDATE time_capsules SET opened_at='1999-01-01Z' WHERE id='$race_id' AND opened_at IS NULL RETURNING id;"
 p -Atqc "$a" > "$d/race-a.log" & race_pid=$!
-sleep 0.1
-p -Atqc "$b" > "$d/race-b.log"
+# A must be demonstrably sleeping AFTER obtaining the row lock. Do not infer
+# overlap from a fixed delay. B must then be observed blocked by A's PID.
+barrier=0
+for i in {1..60}; do
+  if test "$(p -Atqc "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name='qa_capsule_race_a' AND state='active' AND wait_event='PgSleep')")" = t; then barrier=1; break; fi
+  kill -0 "$race_pid" 2>/dev/null || break
+  sleep 0.03
+done
+test "$barrier" = 1 || { echo 'FAIL A did not reach PgSleep barrier'; exit 1; }
+p -Atqc "$b" > "$d/race-b.log" & race_b_pid=$!
+blocked=0
+for i in {1..60}; do
+  if test "$(p -Atqc "SELECT EXISTS (SELECT 1 FROM pg_stat_activity b JOIN pg_stat_activity a ON a.pid=ANY(pg_blocking_pids(b.pid)) WHERE b.application_name='qa_capsule_race_b' AND a.application_name='qa_capsule_race_a' AND b.wait_event_type='Lock')")" = t; then blocked=1; break; fi
+  kill -0 "$race_b_pid" 2>/dev/null || break
+  sleep 0.03
+done
+test "$blocked" = 1 || { echo 'FAIL B was not observed blocked by A'; exit 1; }
 wait "$race_pid"
+wait "$race_b_pid"
 test "$(cat "$d/race-a.log" "$d/race-b.log" | grep -cx "$race_id")" = 1
 test "$(p -Atqc "SELECT opened_at BETWEEN now()-interval '10 seconds' AND now() FROM time_capsules WHERE id='$race_id'")" = t
 p -c "DELETE FROM time_capsules WHERE id='$race_id'" >/dev/null

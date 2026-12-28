@@ -123,6 +123,22 @@ DO $$DECLARE n int; BEGIN
  RAISE NOTICE 'PASS legacy current-pair semantics intact; former authors not shared with new pair';
 END$$;
 RESET ROLE;
+-- Trusted server role is explicitly modeled BYPASSRLS in runner. Confirm the
+-- guard does not mutate its privileged import/update semantics. Rollback below.
+SET ROLE service_role;
+DO $$DECLARE n int; BEGIN
+ UPDATE time_capsules SET content='QA_TRUSTED_SERVER',opened_at='2000-01-01Z'
+  WHERE id='ffffffff-ffff-4fff-8fff-000000000001';
+ GET DIAGNOSTICS n=ROW_COUNT;
+ IF n<>1 THEN RAISE EXCEPTION 'trusted service update lost'; END IF;
+ IF NOT EXISTS(SELECT FROM time_capsules WHERE id='ffffffff-ffff-4fff-8fff-000000000001'
+ AND content='QA_TRUSTED_SERVER' AND opened_at='2000-01-01Z'::timestamptz)
+ THEN RAISE EXCEPTION 'trusted server data rewritten by browser guard'; END IF;
+ INSERT INTO note_replies VALUES ('cccccccc-cccc-4ccc-8ccc-000000000099','bbbbbbbb-bbbb-4bbb-8bbb-000000000001','a3333333-3333-4333-8333-333333333333','QA_TRUSTED_IMPORT');
+ IF NOT EXISTS(SELECT FROM note_replies WHERE content='QA_TRUSTED_IMPORT') THEN RAISE EXCEPTION 'trusted child import lost'; END IF;
+ RAISE NOTICE 'PASS modeled service_role BYPASSRLS trusted updates/imports preserved';
+END$$;
+RESET ROLE;
 SET ROLE anon;
 DO $$DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM time_capsules;IF n<>0 THEN RAISE EXCEPTION 'anon capsule read'; END IF;
