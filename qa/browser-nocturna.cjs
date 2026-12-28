@@ -417,6 +417,121 @@ async function overflow(page, width) {
     await night();
     await media("prefers-reduced-transparency", "no-preference");
   });
+  await test("Night opaque fallback on engines without optical support; forced colors wins with solid and reduced", async () => {
+    const getFallback = (kind) =>
+      page.evaluate((kind) => {
+        const relevant = [...document.styleSheets].flatMap((sheet) => {
+          try {
+            return [...sheet.cssRules];
+          } catch {
+            return [];
+          }
+        });
+        const rule = relevant.find(
+          (r) =>
+            r instanceof CSSSupportsRule &&
+            r.conditionText.includes("not") &&
+            r.conditionText.includes(kind) &&
+            r.cssText.includes("data-ne-scheme") &&
+            r.cssText.includes("visual-preview-dock"),
+        );
+        return rule ? [...rule.cssRules].map((r) => r.cssText).join("\n") : "";
+      }, kind);
+    const computed = () =>
+      page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = "Canvas";
+        probe.style.color = "CanvasText";
+        document.body.append(probe);
+        const canvas = getComputedStyle(probe).backgroundColor,
+          canvasText = getComputedStyle(probe).color;
+        probe.style.backgroundColor = "Highlight";
+        probe.style.color = "HighlightText";
+        const highlight = getComputedStyle(probe).backgroundColor,
+          highlightText = getComputedStyle(probe).color;
+        probe.remove();
+        const selectors = [
+          "body",
+          ".glass-header",
+          ".area-nav",
+          ".visual-preview-chrome",
+          ".visual-preview-dock",
+        ];
+        const values = selectors.map((selector) => {
+          const el = document.querySelector(selector),
+            s = getComputedStyle(el);
+          return {
+            selector,
+            bg: s.backgroundColor,
+            color: s.color,
+            blur: s.backdropFilter,
+            edge: getComputedStyle(el, "::after").display,
+          };
+        });
+        const apply = document.querySelector(".visual-actions .glass-action"),
+          a = getComputedStyle(apply);
+        return {
+          canvas,
+          canvasText,
+          highlight,
+          highlightText,
+          values,
+          apply: { bg: a.backgroundColor, color: a.color, disabled: apply.disabled },
+          forced: matchMedia("(forced-colors: active)").matches,
+          reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
+        };
+      });
+    for (const kind of ["backdrop-filter", "color-mix"]) {
+      const css = await getFallback(kind);
+      assert(
+        css.includes("visual-preview-dock") && css.includes("backdrop-filter"),
+        "dark compatibility rule absent " + kind,
+      );
+      // CSSOM rule simulation verifies production declarations in the current
+      // engine, not an actual older Safari/WebView compatibility guarantee.
+      const sim = await page.addStyleTag({ content: css });
+      try {
+        const fallback = await computed();
+        for (const v of fallback.values.slice(1)) {
+          assert(/^rgb\(/.test(v.bg), JSON.stringify(v));
+          assert.equal(v.blur, "none");
+        }
+        assert.equal(fallback.values.find((v) => v.selector === ".glass-header").edge, "none");
+        await page.getByRole("button", { name: /Sólido/ }).click();
+        assert.equal((await info(page)).mode, "solid");
+        await cdp.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-transparency", value: "reduce" },
+            { name: "prefers-color-scheme", value: "dark" },
+          ],
+        });
+        const system = await computed();
+        assert(system.forced && system.reduced, JSON.stringify(system));
+        for (const v of system.values) {
+          assert.equal(v.bg, system.canvas, JSON.stringify(v));
+          assert.equal(v.color, system.canvasText, JSON.stringify(v));
+          assert.equal(v.blur, "none");
+        }
+        assert.equal(system.apply.disabled, false);
+        assert.equal(system.apply.bg, system.highlight);
+        assert.equal(system.apply.color, system.highlightText);
+        await page.screenshot({ path: path.join(output, "night-forced-solid-" + kind + ".png") });
+      } finally {
+        await sim.evaluate((el) => el.remove());
+        await cdp.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "forced-colors", value: "none" },
+            { name: "prefers-reduced-transparency", value: "no-preference" },
+            { name: "prefers-color-scheme", value: "dark" },
+          ],
+        });
+        await button(page, "Cancelar").click();
+      }
+      await night();
+      assert.notEqual((await info(page)).blur, "none");
+    }
+  });
   await test("All four palettes and adversarial custom seeds stay night-contrast safe", async () => {
     for (const name of ["Aurora", "Cielo", "Brisa", "Pétalo"]) {
       await button(page, name).click();

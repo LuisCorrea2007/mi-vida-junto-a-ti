@@ -62,6 +62,20 @@ test("night and light material are independent and no hardcoded seed becomes an 
           expect(contrastRatio(v.destructive, surface)).toBeGreaterThanOrEqual(4.6);
           expect(contrastRatio(v.controlBorder, surface)).toBeGreaterThanOrEqual(3);
         }
+        // Per-channel maximum dominates every convex combination of opaque
+        // gradient endpoints and the measured conservative 84%-glass ceiling.
+        const worst =
+          "#" +
+          [1, 3, 5]
+            .map((i) =>
+              Math.max(...surfaces.map((s) => parseInt(s.slice(i, i + 2), 16)))
+                .toString(16)
+                .padStart(2, "0"),
+            )
+            .join("");
+        for (const fg of [v.ink, v.muted, v.accent, v.destructive])
+          expect(contrastRatio(fg, worst)).toBeGreaterThanOrEqual(4.6);
+        expect(contrastRatio(v.controlBorder, worst)).toBeGreaterThanOrEqual(3);
         expect(contrastRatio(v.actionInk, v.accent)).toBeGreaterThanOrEqual(4.6);
         expect(contrastRatio(v.destructiveInk, v.destructive)).toBeGreaterThanOrEqual(4.6);
       }
@@ -85,4 +99,21 @@ test("apply/clear removes all private appearance tokens including resolved night
   expect(root.dataset.neScheme).toBeUndefined();
   expect(root.dataset.neSchemePreference).toBeUndefined();
   expect(tokens.size).toBe(0);
+});
+
+test("dark glass fallback and forced-color precedence are explicit, not dependent on UA remapping", async () => {
+  const css = await Bun.file(new URL("../nocturna.css", import.meta.url)).text();
+  const fallback = css.indexOf("@supports not ((backdrop-filter:");
+  const forced = css.indexOf("@media(forced-colors:active)");
+  expect(fallback).toBeGreaterThan(0);
+  expect(forced).toBeGreaterThan(fallback);
+  const compatibility = css.slice(fallback, forced);
+  expect(compatibility).toContain(".glass-header,.area-nav");
+  expect(compatibility).toContain("background:var(--prisma-solid)!important");
+  expect(compatibility).toContain("-webkit-backdrop-filter:none!important");
+  const system = css.slice(forced, css.indexOf("@media print"));
+  expect(system).toContain("--prisma-solid:Canvas!important");
+  expect(system).toContain("--primary:Highlight!important");
+  expect(system).toContain("--primary-foreground:HighlightText!important");
+  expect(system).toContain('html[data-ne-scheme="dark"][data-ne-visual]');
 });

@@ -220,11 +220,20 @@ function nocturnalTokens(seed: string) {
     opticalWarm,
     chromeFloor,
   ];
+  const conservativeSurface = (candidate: string) =>
+    "#" +
+    [0, 1, 2]
+      .map((i) =>
+        Math.max(...[...surfaces, mix(candidate, panel, 0.8)].map((c) => rgb(c)[i]!))
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
   let accent = mix(seed, "#ffffff", 0.25);
   for (
     let i = 5;
     i <= 20 &&
-    (surfaces.some((s) => contrastRatio(accent, s) < 4.6) ||
+    (contrastRatio(accent, conservativeSurface(accent)) < 4.6 ||
       contrastRatio(actionInk, accent) < 4.6);
     i++
   ) {

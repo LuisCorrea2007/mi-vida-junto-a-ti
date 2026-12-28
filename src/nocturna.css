@@ -189,11 +189,40 @@ html[data-ne-scheme="dark"][data-glass-preference="solid"] .chat-bubble-mine p:l
   html[data-ne-scheme="dark"] :is(.glass-header,.area-nav,.glass-dialog,.lumen-notifications,.lumen-search-dialog,.visual-preview-chrome,.visual-preview-dock) {
     background:var(--prisma-solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;
   }
+  html[data-ne-scheme="dark"] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
+}
+/* Dark chrome has higher specificity than the light fallback, so match
+   that responsibility explicitly on older WebViews without either filter. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  html[data-ne-scheme="dark"] .prisma-app :is(.glass-header,.area-nav),
+  html[data-ne-scheme="dark"] :is(.glass-dialog,.lumen-notifications,.lumen-search-dialog,.visual-preview-chrome,.visual-preview-dock) {
+    background:var(--prisma-solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:var(--prisma-shadow);
+  }
+  html[data-ne-scheme="dark"] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
 }
 @media(forced-colors:active) {
-  html[data-ne-scheme="dark"],html[data-ne-scheme="dark"] body {color-scheme:light dark;}
-  html[data-ne-scheme="dark"] :is(body,.glass-app,.glass-header,.area-nav,.glass-dialog,.lumen-notifications,.lumen-search-dialog,.surface,.feature-header,.glass-panel-hero,.hub-hero,.glass-card,.hub-card,.chat-bubble,.chat-thread,.chat-composer,.ne-menu,.ne-field,.ne-select-trigger,.visual-live-preview,.visual-preview-chrome,.visual-preview-dock) {background:Canvas!important;color:CanvasText!important;border-color:CanvasText;box-shadow:none;}
-  html[data-ne-scheme="dark"] :is(.glass-action,.calendar-day[aria-pressed=true]) {background:Highlight!important;color:HighlightText!important;}
+  /* Override semantic variables as well as the surfaces. This keeps system
+     colors in charge even when solid/reduced material uses higher-specificity
+     !important rules or the browser lacks an optical feature. */
+  html[data-ne-scheme="dark"][data-ne-visual] {
+    color-scheme:light dark;
+    --background:Canvas!important;--card:Canvas!important;--popover:Canvas!important;--prisma-solid:Canvas!important;
+    --foreground:CanvasText!important;--muted-foreground:CanvasText!important;--primary:Highlight!important;--primary-foreground:HighlightText!important;
+    --secondary:Canvas!important;--secondary-foreground:CanvasText!important;--accent:Highlight!important;--accent-foreground:HighlightText!important;
+    --ne-visual-panel:Canvas!important;--ne-visual-canvas:Canvas!important;--ne-visual-tint:Canvas!important;--ne-visual-secondary:Canvas!important;
+    --ne-visual-ink:CanvasText!important;--ne-visual-muted:CanvasText!important;--ne-action-ink:HighlightText!important;
+    --border:CanvasText!important;--ne-control-border:CanvasText!important;--ne-chrome-fill:Canvas!important;
+    --ambient-gradient:none!important;--prisma-film:Canvas!important;
+  }
+  html[data-ne-scheme="dark"][data-ne-visual] :is(body,.glass-app,.glass-header,.area-nav,.glass-dialog,.lumen-notifications,.lumen-search-dialog,.surface,.feature-header,.glass-panel-hero,.hub-hero,.glass-card,.hub-card,.chat-bubble,.chat-thread,.chat-composer,.ne-menu,.ne-field,.ne-select-trigger,.visual-live-preview,.visual-preview-chrome,.visual-preview-dock),
+  html[data-ne-scheme="dark"][data-ne-visual] .lumen-app :is(.surface,.feature-header,.glass-card,.hub-card,.area-nav) {
+    background:Canvas!important;color:CanvasText!important;border-color:CanvasText;box-shadow:none;
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  }
+  html[data-ne-scheme="dark"][data-ne-visual] :is(.glass-action,.calendar-day[aria-pressed=true]),
+  html[data-ne-scheme="dark"][data-ne-visual] .prisma-app :is(.glass-action,.calendar-day[aria-pressed=true]) {background:Highlight!important;color:HighlightText!important;}
+  html[data-ne-scheme="dark"][data-ne-visual] .prisma-app::before {background:Canvas!important;}
+  html[data-ne-scheme="dark"][data-ne-visual] .prisma-app :is(.glass-header,.area-nav)::after {display:none;}
 }
 @media print {
   html[data-ne-scheme="dark"] {color-scheme:light;--foreground:#1b2434;--muted-foreground:#46536c;--background:white;--card:white;--prisma-solid:white;--primary:#58438d;}
