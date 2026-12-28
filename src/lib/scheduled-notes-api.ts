@@ -1,0 +1,51 @@
+import { supabase } from "@/integrations/supabase/client";
+import {
+  parseScheduledBinding, parseScheduledDetail, parseScheduledPage, parseScheduledReceipt,
+  parseScheduledTimeCandidates, validateTimeSelection,
+  type ScheduledBinding, type ScheduledBox, type ScheduledCategory, type ScheduledCivil,
+  type ScheduledNoteSummary, type ScheduledTimeOption,
+} from "./scheduled-notes";
+
+type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
+type RpcRequest = PromiseLike<RpcResult> & { abortSignal(signal: AbortSignal): PromiseLike<RpcResult> };
+type Rpc = (name: string, args?: Record<string, unknown>) => RpcRequest;
+async function call(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+  const request = (supabase.rpc as unknown as Rpc)(name, args);
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
+  if (error) {
+    if (error.code === "40001") throw Error("La nota cambió o ya está disponible. Actualiza y revisa.");
+    if (error.code === "42501") throw Error("Tu vínculo cambió o la nota ya no está disponible.");
+    if (error.code === "22023") throw Error("Comprueba el contenido y la fecha verificada.");
+    throw Error("No se pudo comprobar la operación. Vuelve a intentarlo.");
+  }
+  return data;
+}
+export const fetchScheduledBinding = async (signal?: AbortSignal) =>
+  parseScheduledBinding(await call("scheduled_note_binding_v1", {}, signal));
+export const fetchScheduledTimes = async (civil: ScheduledCivil, signal?: AbortSignal) =>
+  parseScheduledTimeCandidates(await call("scheduled_note_time_v1", { local_time: civil.local, zone_name: civil.zone }, signal), civil.local);
+export const fetchScheduledPage = async (box: ScheduledBox, cursor: Pick<ScheduledNoteSummary, "id" | "created_at"> | null, signal?: AbortSignal) =>
+  parseScheduledPage(await call("scheduled_note_list_v1", { box, after_at: cursor?.created_at ?? null, after_id: cursor?.id ?? null, page_limit: 30 }, signal), box);
+export const fetchScheduledDetail = async (id: string, box: ScheduledBox, signal?: AbortSignal) =>
+  parseScheduledDetail(await call("scheduled_note_get_v1", { note_id: id }, signal), box);
+
+export type ScheduledDraft = ScheduledCivil & {
+  title: string;
+  content: string;
+  category: ScheduledCategory;
+};
+type VerifiedTime = { civil: ScheduledCivil; options: ScheduledTimeOption[]; chosen: string };
+function argsFor(draft: ScheduledDraft, verified: VerifiedTime) {
+  const selected = validateTimeSelection(verified.options, verified.civil, draft, verified.chosen);
+  if (!draft.title.trim() || [...draft.title].length > 140 || [...draft.content].length > 8000) throw Error("Revisa el título y el contenido.");
+  return { local_time: draft.local, zone_name: draft.zone, instant: selected.instant, note_title: draft.title.trim(), note_content: draft.content, note_category: draft.category };
+}
+export async function createScheduledNote(requestId: string, binding: ScheduledBinding, draft: ScheduledDraft, verified: VerifiedTime) {
+  return parseScheduledReceipt(await call("scheduled_note_create_v1", { request_id: requestId, owner_member: binding.owner_member_id, recipient_member: binding.recipient_member_id, ...argsFor(draft,verified) }));
+}
+export async function editScheduledNote(id: string, revision: number, draft: ScheduledDraft, verified: VerifiedTime) {
+  return parseScheduledReceipt(await call("scheduled_note_edit_v1", { note_id: id, expected_revision: revision, ...argsFor(draft,verified) }));
+}
+export async function transitionScheduledNote(id: string, revision: number, action: "cancel" | "publish_now") {
+  return parseScheduledReceipt(await call("scheduled_note_transition_v1", { note_id: id, expected_revision: revision, action }));
+}
