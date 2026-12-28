@@ -321,6 +321,26 @@ async function overflow(page, width) {
     await page.screenshot({ path: path.join(output, "280-dpr4.png") });
     await page.addStyleTag({ content: "html {font-size:200%!important}" });
     await overflow(page, 280);
+    const profile = page.getByRole("button", {name:"Cambiar foto"});
+    assert(await profile.isVisible(), "profile photo button remains available");
+    const profileGeometry = await profile.evaluate(el=>{
+      const header=el.closest(".settings-profile-header"), avatar=header.querySelector("[data-slot=avatar]"), label=el.querySelector("span");
+      const button=el.getBoundingClientRect(), holder=header.getBoundingClientRect(), image=avatar.getBoundingClientRect();
+      const text=label.firstChild, words=label.textContent.trim().split(/\s+/); let start=0;
+      const wordRects=words.map(word=>{
+        const offset=text.textContent.indexOf(word,start);const range=document.createRange();
+        range.setStart(text,offset);range.setEnd(text,offset+word.length);start=offset+word.length;
+        return [...range.getClientRects()].map(r=>({x:r.x,right:r.right,y:r.y,bottom:r.bottom}));
+      });
+      return {holder:{x:holder.x,right:holder.right},button:{x:button.x,right:button.right,y:button.y,bottom:button.bottom,height:button.height},image:{x:image.x,right:image.right,y:image.y,bottom:image.bottom},wordRects,label:label.textContent.trim()};
+    });
+    assert.equal(profileGeometry.label,"Cambiar foto");
+    const {holder,button:photoBox,image:avatarBox,wordRects}=profileGeometry;
+    assert(photoBox.x>=holder.x-1&&photoBox.right<=holder.right+1&&photoBox.height>=44,JSON.stringify(profileGeometry));
+    assert(photoBox.y>=avatarBox.bottom-1 || photoBox.x>=avatarBox.right-1, "avatar and action overlap");
+    assert(wordRects.every(rects=>rects.length===1 && rects[0].x>=photoBox.x-1 && rects[0].right<=photoBox.right+1 && rects[0].y>=photoBox.y-1 && rects[0].bottom<=photoBox.bottom+1),JSON.stringify(profileGeometry));
+    await profile.scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,"280-text200-profile.png")});
     await button(page, "Recta").focus();
     await page.keyboard.press("Space");
     assert.equal((await info(page)).shape, "crisp");
@@ -338,6 +358,19 @@ async function overflow(page, width) {
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.reload();
     await page.locator(".visual-studio").waitFor();
+  });
+  await test("Liquid Glass on dashboard and calendar at actual desktop and mobile layouts", async()=>{
+    for(const viewport of [{width:1366,height:900},{width:390,height:844}]){
+      await page.setViewportSize(viewport);
+      for(const route of ["panel","calendario"]){
+        await page.goto(app+"/"+route);await page.locator('main[data-screen="'+route+'"]').waitFor();await page.waitForFunction(()=>document.documentElement.dataset.neVisual==="1");
+        const s=await info(page);assert.equal(s.shape,"round");assert.equal(s.mode,"glass");assert.notEqual(s.blur,"none");contrast(s);
+        assert(s.docWidth<=viewport.width+1,route+" "+JSON.stringify(s));
+        await page.locator("main").evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+        await page.screenshot({path:path.join(output,viewport.width+"-"+route+".png")});
+      }
+    }
+    await page.setViewportSize({width:1366,height:900});await settings(page);
   });
   await test("Account B shares only legacy mode, not account A visual; logout clears runtime", async () => {
     await page.getByRole("button", { name: "Cerrar sesión" }).click();

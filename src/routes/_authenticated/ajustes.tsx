@@ -196,23 +196,23 @@ function SettingsPage() {
 
       <AppearanceSettings />
       <section className="settings-group surface space-y-5 p-6">
-        <div className="flex items-center gap-4">
-          <Avatar className="size-16 border">
+        <div className="settings-profile-header flex flex-wrap items-center gap-4">
+          <Avatar className="size-16 shrink-0 border">
             <AvatarImage src={avatar ?? undefined} alt={profile?.name ?? "Perfil"} />
             <AvatarFallback>{(profile?.name ?? "?").slice(0, 2).toUpperCase()}</AvatarFallback>
           </Avatar>
           <Button
             variant="outline"
-            className="rounded-full"
+            className="settings-profile-photo rounded-full"
             disabled={busy}
             onClick={() => fileRef.current?.click()}
           >
             {busy ? (
-              <Loader2 className="mr-1 size-4 animate-spin" />
+              <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" />
             ) : (
-              <Upload className="mr-1 size-4" />
+              <Upload className="size-4 shrink-0" aria-hidden="true" />
             )}
-            Cambiar foto
+            <span>Cambiar foto</span>
           </Button>
           <input
             ref={fileRef}
