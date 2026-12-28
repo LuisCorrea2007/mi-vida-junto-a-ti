@@ -79,3 +79,23 @@ test("notes match accents, authors, categories and favorites with stable order",
   assert.deepEqual(ids({ ...base, author: "pareja", userId: undefined }), []);
   assert.deepEqual(ids({ ...base, author: "pareja", partnerId: "outsider" }), []);
 });
+
+test("obsolete memory cache detection removes only former partner scope for this account", async () => {
+  const { obsoleteMemoryScope } = await import("./memory-edit");
+  const keys = [
+    ["milestones", "diary", "me", "former"],
+    ["notes", { archived: false, userId: "me", partnerId: "former" }],
+    ["photos", "timeline", "me", "former", 30],
+    ["milestones", "timeline", "me", "former", 30, "2026-01-01"],
+  ];
+  for (const key of keys) assert.equal(obsoleteMemoryScope(key, "me", null), true);
+  for (const key of [
+    ["notes", { archived: false, userId: "me", partnerId: null }],
+    ["notes", { archived: false, userId: "other", partnerId: "former" }],
+    ["photos", "timeline", "me", "current", 30],
+    ["couple", "me"],
+    ["tasks", "me"],
+    ["note", "private-id"],
+  ])
+    assert.equal(obsoleteMemoryScope(key, "me", key[0] === "photos" ? "current" : null), false);
+});

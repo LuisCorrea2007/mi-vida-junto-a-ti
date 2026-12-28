@@ -92,3 +92,25 @@ export function filterNotes<T extends SearchNote>(notes: readonly T[], options: 
           (Date.parse(a.created_at) - Date.parse(b.created_at)) || a.id.localeCompare(b.id),
     );
 }
+
+/** Match only the explicit memory-list query scopes introduced by this vertical.
+ * Other account/detail caches are not guessed or removed by shape. */
+export function obsoleteMemoryScope(
+  key: readonly unknown[],
+  userId: string,
+  partnerId: string | null,
+): boolean {
+  if (key[0] === "notes" && typeof key[1] === "object" && key[1] !== null) {
+    const filter = key[1] as Record<string, unknown>;
+    return (
+      filter["userId"] === userId && "partnerId" in filter && filter["partnerId"] !== partnerId
+    );
+  }
+  if (
+    (key[0] === "milestones" && key[1] === "diary") ||
+    (key[1] === "timeline" &&
+      ["photos", "notes", "events", "videos_diarios", "milestones"].includes(String(key[0])))
+  )
+    return key[2] === userId && key.length >= 4 && key[3] !== partnerId;
+  return false;
+}
