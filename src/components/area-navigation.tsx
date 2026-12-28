@@ -44,6 +44,14 @@ export function AreaNav({ pathname }: { pathname: string }) {
   const active = routeArea(pathname);
   return (
     <nav aria-label="Navegación principal" className="area-nav">
+      <div className="lumen-nav-kicker" aria-hidden="true">
+        <span className="lumen-nav-logo">
+          <Heart className="size-4 fill-current" />
+        </span>
+        <span>
+          Su espacio<small>Un lugar para los dos</small>
+        </span>
+      </div>
       <ul
         className="area-nav-list"
         style={
@@ -65,6 +73,7 @@ export function AreaNav({ pathname }: { pathname: string }) {
               >
                 <Icon className="size-5" aria-hidden="true" />
                 <span>{a.label}</span>
+                <span className="lumen-nav-link-dot" aria-hidden="true" />
               </Link>
             </li>
           );
@@ -171,7 +180,7 @@ export function AreaHub({ area }: { area: Area }) {
           <Icon className="hub-hero-icon" aria-hidden="true" />
         )}
       </section>
-      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+      <div className="lumen-hub-grid grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {area.groups.map((g, i) => {
           const G = icons[g.icon];
           const photo =
@@ -181,16 +190,11 @@ export function AreaHub({ area }: { area: Area }) {
                 ? memoryCover
                 : null;
           return (
-            <article key={g.label} className="hub-card">
+            <article key={g.label} className="hub-card lumen-feature-tile">
               <Link to={g.items[0].to} className="hub-card-link group">
                 <div className={cn("hub-art", `hub-art-${i % 3}`)}>
                   {photo ? (
-                    <img
-                      src={photo}
-                      alt=""
-                      className="h-full w-full object-cover"
-                      loading="eager"
-                    />
+                    <img src={photo} alt="" className="h-full w-full object-cover" loading="lazy" />
                   ) : (
                     <>
                       <div className="hub-orbit" />

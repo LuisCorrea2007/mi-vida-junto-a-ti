@@ -1,3 +1,4 @@
+import { normalizeSearch } from "@/lib/lumen";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/capsulas")({
   head: () => ({
@@ -85,11 +92,14 @@ function CapsulasPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Inicia sesión");
       if (!title.trim() || !openAt) throw new Error("Falta el título o la fecha");
+      const unlock = new Date(openAt);
+      if (!Number.isFinite(unlock.getTime()) || unlock.getTime() <= Date.now())
+        throw Error("Elige una fecha futura");
       const { error } = await supabase.from("time_capsules").insert({
         user_id: user.id,
         title: title.trim(),
         content: content.trim() || null,
-        open_at: new Date(openAt).toISOString(),
+        open_at: unlock.toISOString(),
       });
       if (error) throw error;
       if (couple?.partnerId) {
@@ -116,11 +126,17 @@ function CapsulasPage() {
 
   const markOpened = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
+      const item = capsules.find((c) => c.id === id);
+      if (!item || new Date(item.open_at).getTime() > Date.now())
+        throw Error("Todavía no es el momento de abrir");
+      const { data, error } = await supabase
         .from("time_capsules")
         .update({ opened_at: new Date().toISOString() })
-        .eq("id", id);
-      if (error) throw error;
+        .eq("id", id)
+        .is("opened_at", null)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) throw Error("No se pudo abrir la cápsula");
     },
     onSuccess: () => {
       burst(18);
@@ -145,11 +161,13 @@ function CapsulasPage() {
     id === user?.id ? "Tú" : (profiles?.find((p) => p.id === id)?.name ?? "Tu pareja");
 
   const now = Date.now();
-  const q = search.trim().toLowerCase();
+  const q = normalizeSearch(search);
   const visible = q
     ? capsules.filter(
         (c) =>
-          c.title.toLowerCase().includes(q) || (c.content ?? "").toLowerCase().includes(q),
+          normalizeSearch(c.title).includes(q) ||
+          ((c.user_id === user?.id || new Date(c.open_at).getTime() <= now) &&
+            normalizeSearch(c.content ?? "").includes(q)),
       )
     : capsules;
   const sealed = visible.filter((c) => new Date(c.open_at).getTime() > now);
@@ -162,7 +180,9 @@ function CapsulasPage() {
 
       <section className="feature-header surface warm-gradient p-5 text-center sm:p-8">
         <p className="text-xs uppercase tracking-[0.25em] text-primary">Para el futuro</p>
-        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Cápsulas del tiempo</h1>
+        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">
+          Cápsulas del tiempo
+        </h1>
         <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
           Escribe algo hoy y déjalo sellado hasta la fecha que elijas. Nadie puede leerlo antes.
         </p>
@@ -226,7 +246,7 @@ function CapsulasPage() {
               </div>
               <Button
                 className="w-full rounded-full"
-                disabled={create.isPending}
+                disabled={create.isPending || !title.trim() || !openAt}
                 onClick={() => create.mutate()}
               >
                 Sellar cápsula
@@ -247,8 +267,8 @@ function CapsulasPage() {
           />
         </div>
         <p className="text-xs text-muted-foreground sm:text-right">
-          {capsules.length} {capsules.length === 1 ? "cápsula" : "cápsulas"} · {sealed.length} selladas ·{" "}
-          {pendientes} por abrir
+          {capsules.length} {capsules.length === 1 ? "cápsula" : "cápsulas"} · {sealed.length}{" "}
+          selladas · {pendientes} por abrir
         </p>
       </section>
 
@@ -257,7 +277,11 @@ function CapsulasPage() {
         {ready.length ? (
           <div className="grid gap-4 sm:grid-cols-2">
             {ready.map((c) => (
-              <article key={c.id} id={c.id} className="capsule-card surface scroll-mt-24 p-5 target:ring-2 target:ring-primary">
+              <article
+                key={c.id}
+                id={c.id}
+                className="capsule-card surface scroll-mt-24 p-5 target:ring-2 target:ring-primary"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="font-display text-lg font-semibold">{c.title}</p>
@@ -306,7 +330,11 @@ function CapsulasPage() {
         {sealed.length ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {sealed.map((c) => (
-              <article key={c.id} id={c.id} className="surface sealed scroll-mt-24 p-5 text-center target:ring-2 target:ring-primary">
+              <article
+                key={c.id}
+                id={c.id}
+                className="surface sealed scroll-mt-24 p-5 text-center target:ring-2 target:ring-primary"
+              >
                 <Lock className="mx-auto size-6 text-primary" />
                 <p className="mt-3 font-display text-lg font-semibold">
                   {c.user_id === user?.id ? c.title : "Cápsula sellada"}

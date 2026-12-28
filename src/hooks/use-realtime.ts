@@ -1,70 +1,114 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { unionRealtimeTables, relatedQueryKeys } from "@/lib/lumen";
 
-const RELATED_KEYS: Record<string, string[]> = {
-  notes: ["note", "stats"], photos: ["stats", "photo-comments"], events: ["stats"], wishes: ["stats"],
-  notifications: ["activity"], couple_members: ["couple", "profiles"],
-  private_messages: ["private-messages"], private_message_reactions: ["private-messages"],
-  time_capsules: ["time-capsules"], couple_tasks: ["tasks"], couple_goals: ["goals"],
-  goal_contributions: ["goals", "goal-contributions"], couple_checkins: ["checkins"], couple_agreements: ["agreements"],
-  love_letters: ["love-letters"],
-  dedicated_books: ["dedicated-books"],
-};
+type Channel = ReturnType<typeof supabase.channel>;
+type Consumer = { tables: readonly string[] };
+const managers = new WeakMap<QueryClient, ReturnType<typeof createCoordinator>>();
 
-/**
- * Mantiene los datos actualizados en vivo: cuando algo cambia en las tablas
- * indicadas (lo sube o lo edita cualquiera de los dos), se recargan los datos
- * de la pantalla sin tener que refrescar la página.
- */
+/** A single deduplicated Realtime channel per app QueryClient. The shell and
+ * mounted routes declare interests; identical interests neither duplicate DB
+ * events nor restart the subscription or periodic refresh. */
+function createCoordinator(qc: QueryClient) {
+  const consumers = new Set<Consumer>();
+  const pending = new Set<string>();
+  let channel: Channel | undefined,
+    signature = "",
+    generation = 0;
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let fallback: ReturnType<typeof setInterval> | undefined;
+  let refreshAll = false;
+  function flush() {
+    refreshTimer = undefined;
+    if (document.visibilityState !== "visible") return;
+    const all = refreshAll;
+    const keys = new Set(relatedQueryKeys([...pending]));
+    pending.clear();
+    refreshAll = false;
+    if (!all && !keys.size) return;
+    void qc.invalidateQueries({
+      predicate: (q) => all || keys.has(String(q.queryKey[0])),
+      refetchType: "active",
+    });
+  }
+  function refresh(table?: string) {
+    if (table) pending.add(table);
+    else refreshAll = true;
+    if (document.visibilityState === "visible" && !refreshTimer)
+      refreshTimer = setTimeout(flush, 180);
+  }
+  const resume = () => {
+    if (document.visibilityState === "visible") refresh();
+  };
+  const online = () => refresh();
+  function stopListeners() {
+    if (fallback !== undefined) clearInterval(fallback);
+    fallback = undefined;
+    window.removeEventListener("online", online);
+    document.removeEventListener("visibilitychange", resume);
+  }
+  function reconcile() {
+    resizeTimer = undefined;
+    const tables = unionRealtimeTables([...consumers].map((x) => x.tables));
+    const next = tables.join(",");
+    if (next === signature) return;
+    signature = next;
+    const epoch = ++generation;
+    if (channel) {
+      void supabase.removeChannel(channel);
+      channel = undefined;
+    }
+    if (!next) {
+      stopListeners();
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+      pending.clear();
+      refreshAll = false;
+      return;
+    }
+    if (fallback === undefined) {
+      window.addEventListener("online", online);
+      document.addEventListener("visibilitychange", resume);
+      fallback = setInterval(resume, 60_000);
+    }
+    const current = supabase.channel(`rt:shared:${crypto.randomUUID()}`);
+    for (const table of tables)
+      current.on("postgres_changes", { event: "*", schema: "public", table }, () => {
+        if (epoch === generation) refresh(table);
+      });
+    current.subscribe((status) => {
+      if (epoch === generation && status === "SUBSCRIBED") refresh();
+    });
+    channel = current;
+  }
+  function schedule() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(reconcile, 120);
+  }
+  return {
+    register(tables: readonly string[]) {
+      const consumer = { tables };
+      consumers.add(consumer);
+      schedule();
+      return () => {
+        consumers.delete(consumer);
+        schedule();
+      };
+    },
+  };
+}
 export function useRealtime(...tables: string[]) {
-  const queryClient = useQueryClient();
-  const key = tables.slice().sort().join(",");
-
+  const qc = useQueryClient();
+  const key = unionRealtimeTables([tables]).join(",");
   useEffect(() => {
     if (!key) return;
-    const list = key.split(",");
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const pending = new Set<string>();
-    let refreshAll = false;
-    const refresh = (table?: string) => {
-      if (table) {
-        pending.add(table);
-        pending.add(table.replaceAll("_", "-"));
-        for (const related of RELATED_KEYS[table] ?? []) pending.add(related);
-      } else refreshAll = true;
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        const all = refreshAll;
-        const keys = new Set(pending);
-        pending.clear(); refreshAll = false;
-        void queryClient.invalidateQueries({ predicate: (query) => all || keys.has(String(query.queryKey[0])) });
-      }, 250);
-    };
-    const resume = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    const channel = supabase.channel(`rt:${crypto.randomUUID()}`);
-    for (const table of list) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {
-        refresh(table);
-      });
+    let manager = managers.get(qc);
+    if (!manager) {
+      manager = createCoordinator(qc);
+      managers.set(qc, manager);
     }
-    channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") refresh();
-    });
-    const reconnect = () => refresh();
-    window.addEventListener("online", reconnect);
-    document.addEventListener("visibilitychange", resume);
-    const fallback = setInterval(resume, 60_000);
-    return () => {
-      supabase.removeChannel(channel);
-      if (timer) clearTimeout(timer);
-      clearInterval(fallback);
-      window.removeEventListener("online", reconnect);
-      document.removeEventListener("visibilitychange", resume);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, queryClient]);
+    return manager.register(key.split(","));
+  }, [key, qc]);
 }

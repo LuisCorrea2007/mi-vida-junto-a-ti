@@ -10,6 +10,8 @@ import {
   ArrowRight,
   Camera,
   ChevronRight,
+  Dices,
+  ListChecks,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -22,6 +24,8 @@ import { CHALLENGE_IDEAS, daysToAnniversary, greeting } from "@/lib/romance";
 import { useSignedUrl } from "@/lib/media";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { localDateKey } from "@/lib/flow";
+import { safeInternalHref } from "@/lib/lumen";
 
 export const Route = createFileRoute("/_authenticated/panel")({
   head: () => ({
@@ -43,11 +47,19 @@ export const Route = createFileRoute("/_authenticated/panel")({
 function useElapsed(since: string | null) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
+    const tick = () => {
+      if (document.visibilityState === "visible") setNow(Date.now());
+    };
+    const id = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
   if (!since) return null;
   const start = new Date(`${since}T00:00:00`).getTime();
+  if (!Number.isFinite(start)) return null;
   const diff = Math.max(0, now - start);
   return {
     dias: Math.floor(diff / 86_400_000),
@@ -57,10 +69,44 @@ function useElapsed(since: string | null) {
   };
 }
 
-function PhotoTile({ path, caption }: { path: string; caption: string | null }) {
+function ElapsedHero({ since }: { since: string }) {
+  const elapsed = useElapsed(since);
+  if (!elapsed) return <h1 className="font-display text-3xl font-semibold">Cada día cuenta</h1>;
+  return (
+    <>
+      <p className="lumen-together-label">Nuestra historia, día a día</p>
+      <h1 className="lumen-elapsed mt-2 text-4xl font-bold tracking-tight sm:text-6xl">
+        {elapsed.dias.toLocaleString("es")} <span>días juntos</span>
+      </h1>
+      <div
+        className="lumen-clock mt-3 flex gap-2 tabular-nums"
+        aria-label={`${elapsed.horas} horas, ${elapsed.minutos} minutos, ${elapsed.segundos} segundos`}
+      >
+        {(
+          [
+            [elapsed.horas, "horas"],
+            [elapsed.minutos, "min"],
+            [elapsed.segundos, "seg"],
+          ] as const
+        ).map(([v, label]) => (
+          <span key={label}>
+            <b>{String(v).padStart(2, "0")}</b>
+            <small>{label}</small>
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+function PhotoTile({ id, path, caption }: { id: string; path: string; caption: string | null }) {
   const { data: url } = useSignedUrl(path);
   return (
-    <div className="aspect-square overflow-hidden rounded-xl bg-muted">
+    <Link
+      to="/galeria"
+      search={{ foto: id }}
+      aria-label={caption ? "Abrir recuerdo: " + caption : "Abrir recuerdo compartido"}
+      className="lumen-photo-tile block aspect-square overflow-hidden rounded-xl bg-muted"
+    >
       {url ? (
         <img
           src={url}
@@ -71,7 +117,7 @@ function PhotoTile({ path, caption }: { path: string; caption: string | null }) 
       ) : (
         <Skeleton className="size-full" />
       )}
-    </div>
+    </Link>
   );
 }
 
@@ -79,13 +125,18 @@ function Panel() {
   const { user } = useAuth();
   const { data: profiles } = useProfiles();
   useRealtime("notes", "photos", "events", "wishes", "notifications");
-  const elapsed = useElapsed(anniversaryOf(profiles));
+  const since = anniversaryOf(profiles);
   const quote = pickOfTheDay(ROMANTIC_QUOTES);
   const question = pickOfTheDay(DAILY_QUESTIONS, 3);
   const challengeIdea = pickOfTheDay(CHALLENGE_IDEAS, 1);
   const anniversaryIn = daysToAnniversary(anniversaryOf(profiles));
 
-  const { data: notes } = useQuery({
+  const {
+    data: notes,
+    isPending: notesLoading,
+    isError: notesError,
+    refetch: retryNotes,
+  } = useQuery({
     queryKey: ["notes", "recent"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -99,7 +150,12 @@ function Panel() {
     },
   });
 
-  const { data: photos } = useQuery({
+  const {
+    data: photos,
+    isPending: photosLoading,
+    isError: photosError,
+    refetch: retryPhotos,
+  } = useQuery({
     queryKey: ["photos", "recent"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -112,10 +168,15 @@ function Panel() {
     },
   });
 
-  const { data: events } = useQuery({
+  const {
+    data: events,
+    isPending: eventsLoading,
+    isError: eventsError,
+    refetch: retryEvents,
+  } = useQuery({
     queryKey: ["events", "upcoming"],
     queryFn: async () => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDateKey(new Date());
       const { data, error } = await supabase
         .from("events")
         .select("id, title, date, time, location, category")
@@ -136,6 +197,8 @@ function Panel() {
         supabase.from("events").select("id", { count: "exact", head: true }),
         supabase.from("wishes").select("id", { count: "exact", head: true }),
       ]);
+      const error = [n, p, e, w].find((r) => r.error)?.error;
+      if (error) throw error;
       return {
         notas: n.count ?? 0,
         fotos: p.count ?? 0,
@@ -153,15 +216,8 @@ function Panel() {
       <section className="glass-panel-hero">
         <div className="glass-hero-copy">
           <p className="hub-eyebrow">{greeting(me?.name)}</p>
-          {elapsed ? (
-            <>
-              <h1 className="mt-3 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">
-                {elapsed.dias.toLocaleString("es")} días juntos
-              </h1>
-              <p className="mt-3 text-sm tabular-nums text-muted-foreground">
-                {elapsed.horas}h {elapsed.minutos}m {elapsed.segundos}s
-              </p>
-            </>
+          {since ? (
+            <ElapsedHero since={since} />
           ) : (
             <div className="mt-3">
               <h1 className="font-display text-3xl font-semibold">¿Desde cuándo son ustedes?</h1>
@@ -182,7 +238,7 @@ function Panel() {
           )}
           <p className="mt-6 max-w-xl hero-quote">“{quote}”</p>
         </div>
-        <div className={cover?"glass-hero-art has-photo":"glass-hero-art"} aria-hidden="true">
+        <div className={cover ? "glass-hero-art has-photo" : "glass-hero-art"} aria-hidden="true">
           <div className="glass-ring glass-ring-one" />
           <div className="glass-ring glass-ring-two" />
           <Heart className="glass-ring-heart" />
@@ -206,12 +262,14 @@ function Panel() {
             Ver más <ChevronRight className="inline size-4" />
           </Link>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="lumen-quick-grid mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
           {[
             { label: "Enviar mensaje", to: "/mensajes" as const, icon: MessageCircleHeart },
             { label: "Compartir cómo estoy", to: "/conexion" as const, icon: HandHeart },
             { label: "Guardar recuerdo", to: "/galeria" as const, icon: Camera },
             { label: "Crear una cita", to: "/calendario" as const, icon: CalendarHeart },
+            { label: "Nuestra lista", to: "/tareas" as const, icon: ListChecks },
+            { label: "Explorar mundo", to: "/mundo" as const, icon: Dices },
           ].map((a) => (
             <Link key={a.to} to={a.to} className="glass-shortcut">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
@@ -231,22 +289,39 @@ function Panel() {
             </Link>
           </div>
           <ul className="mt-4 space-y-3">
-            {events?.length ? (
+            {eventsLoading ? (
+              <li>
+                <Skeleton className="h-16" />
+              </li>
+            ) : eventsError ? (
+              <li className="text-sm text-muted-foreground">
+                No cargaron las citas.{" "}
+                <Button variant="outline" size="sm" onClick={() => retryEvents()}>
+                  Reintentar
+                </Button>
+              </li>
+            ) : events?.length ? (
               events.map((e) => (
-                <li key={e.id} className="flex items-start gap-3 rounded-xl bg-muted/50 p-3">
-                  <CalendarHeart className="mt-0.5 size-4 text-primary" />
-                  <div>
-                    <p className="text-sm font-medium">{e.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(`${e.date}T00:00:00`).toLocaleDateString("es", {
-                        weekday: "long",
-                        day: "numeric",
-                        month: "long",
-                      })}
-                      {e.time ? ` · ${e.time}` : ""}
-                      {e.location ? ` · ${e.location}` : ""}
-                    </p>
-                  </div>
+                <li key={e.id}>
+                  <Link
+                    to="/calendario"
+                    hash={e.id}
+                    className="flex items-start gap-3 rounded-xl bg-muted/50 p-3 hover:bg-accent"
+                  >
+                    <CalendarHeart className="mt-0.5 size-4 text-primary" />
+                    <div>
+                      <p className="text-sm font-medium">{e.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(`${e.date}T00:00:00`).toLocaleDateString("es", {
+                          weekday: "long",
+                          day: "numeric",
+                          month: "long",
+                        })}
+                        {e.time ? ` · ${e.time}` : ""}
+                        {e.location ? ` · ${e.location}` : ""}
+                      </p>
+                    </div>
+                  </Link>
                 </li>
               ))
             ) : (
@@ -265,7 +340,18 @@ function Panel() {
             </Link>
           </div>
           <ul className="mt-4 space-y-3">
-            {notes?.length ? (
+            {notesLoading ? (
+              <li>
+                <Skeleton className="h-16" />
+              </li>
+            ) : notesError ? (
+              <li className="text-sm text-muted-foreground">
+                No cargaron las notas.{" "}
+                <Button variant="outline" size="sm" onClick={() => retryNotes()}>
+                  Reintentar
+                </Button>
+              </li>
+            ) : notes?.length ? (
               notes.map((n) => (
                 <li key={n.id}>
                   <Link
@@ -302,10 +388,22 @@ function Panel() {
             Ver galería
           </Link>
         </div>
-        {photos?.length ? (
+        {photosLoading ? (
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <Skeleton className="aspect-square" />
+            <Skeleton className="aspect-square" />
+          </div>
+        ) : photosError ? (
+          <p className="py-6 text-sm">
+            No cargaron los recuerdos.{" "}
+            <Button variant="outline" size="sm" onClick={() => retryPhotos()}>
+              Reintentar
+            </Button>
+          </p>
+        ) : photos?.length ? (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {photos.map((p) => (
-              <PhotoTile key={p.id} path={p.file_path} caption={p.caption} />
+              <PhotoTile key={p.id} id={p.id} path={p.file_path} caption={p.caption} />
             ))}
           </div>
         ) : (
@@ -404,7 +502,10 @@ function ActivityWidget({ userId }: { userId: string }) {
             <li key={a.id}>
               <button
                 className="flex w-full min-w-0 flex-wrap items-start gap-3 py-3 text-left hover:opacity-80 sm:flex-nowrap"
-                onClick={() => a.link && navigate({ href: a.link })}
+                onClick={() => {
+                  const href = safeInternalHref(a.link, window.location.origin);
+                  if (href) navigate({ href });
+                }}
               >
                 <Activity className="mt-0.5 size-4 shrink-0 text-primary" />
                 <span className="min-w-0 flex-1">

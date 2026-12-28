@@ -29,6 +29,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
+import { safeInternalHref, unreadLabel } from "@/lib/lumen";
 
 function PushBanner({ userId }: { userId: string }) {
   const [show, setShow] = useState(false);
@@ -87,105 +88,204 @@ type NotificationRow = {
 
 /** Navega a la ruta interna de un aviso (con su ancla si la tiene). */
 export function goToLink(navigate: ReturnType<typeof useNavigate>, link: string) {
-  const url = new URL(link, window.location.origin);
-  if (url.origin !== window.location.origin) return;
-  navigate({ href: `${url.pathname}${url.search}${url.hash}` });
+  const href = safeInternalHref(link, window.location.origin);
+  if (href) navigate({ href });
 }
 
 function NotificationBell({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const { data = [] } = useQuery({
-    queryKey: ["notifications", userId],
+  const [limit, setLimit] = useState(30);
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const feed = useQuery({
+    queryKey: ["notifications", userId, limit, onlyUnread],
+    enabled: open,
     queryFn: async (): Promise<NotificationRow[]> => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("notifications")
-        .select("id, title, message, link, is_read, created_at")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(30);
+        .select("id,title,message,link,is_read,created_at")
+        .eq("user_id", userId);
+      if (onlyUnread) q = q.eq("is_read", false);
+      const { data, error } = await q.order("created_at", { ascending: false }).limit(limit);
       if (error) throw error;
       return data ?? [];
     },
   });
-
+  const countQuery = useQuery({
+    queryKey: ["notifications-count", userId],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("is_read", false);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+  const data = feed.data ?? [],
+    unread = countQuery.data ?? 0;
+  const badge = unreadLabel(unread);
+  async function refresh() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["notifications", userId] }),
+      qc.invalidateQueries({ queryKey: ["notifications-count", userId] }),
+    ]);
+  }
   async function openNotification(n: NotificationRow) {
-    if (!n.is_read) {
-      await supabase.from("notifications").update({ is_read: true }).eq("id", n.id);
-      qc.invalidateQueries({ queryKey: ["notifications", userId] });
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!n.is_read) {
+        const { data, error } = await supabase
+          .from("notifications")
+          .update({ is_read: true })
+          .eq("id", n.id)
+          .eq("user_id", userId)
+          .select("id")
+          .maybeSingle();
+        if (error || !data) throw Error("No se pudo marcar el aviso");
+        await refresh();
+      }
+      setOpen(false);
+      if (n.link) goToLink(navigate, n.link);
+    } catch {
+      toast.error("No se pudo actualizar el aviso. Inténtalo de nuevo.");
+    } finally {
+      setBusy(false);
     }
-    setOpen(false);
-    if (n.link) goToLink(navigate, n.link);
   }
-
-  useEffect(() => {
-    const channel = supabase
-      .channel("notifications-feed")
-      .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, () =>
-        qc.invalidateQueries({ queryKey: ["notifications", userId] }),
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [qc, userId]);
-
-  const unread = data.filter((n) => !n.is_read).length;
-
   async function markAll() {
-    await supabase.from("notifications").update({ is_read: true }).eq("user_id", userId);
-    qc.invalidateQueries({ queryKey: ["notifications", userId] });
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("user_id", userId)
+        .eq("is_read", false);
+      if (error) throw error;
+      await refresh();
+      toast.success("Avisos marcados como leídos");
+    } catch {
+      toast.error("No se pudieron marcar los avisos");
+    } finally {
+      setBusy(false);
+    }
   }
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        if (!v) {
+          setLimit(30);
+          setOnlyUnread(false);
+        }
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          className="relative rounded-full transition-transform hover:scale-110"
-          aria-label="Notificaciones"
+          className="relative rounded-full transition-transform hover:scale-105"
+          aria-label={badge.label}
         >
           <Bell className="size-5" />
-          {unread > 0 && (
-            <Badge className="absolute -right-0.5 -top-0.5 size-4 justify-center rounded-full p-0 text-[10px]">
-              {unread}
+          {!!unread && (
+            <Badge
+              className="absolute -right-1 -top-1 min-w-4 h-4 justify-center rounded-full px-1 text-[10px]"
+              aria-hidden="true"
+            >
+              {badge.badge}
             </Badge>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(20rem,calc(100vw-1rem))] p-0">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <p className="font-display text-sm font-semibold">Notificaciones</p>
+      <PopoverContent
+        align="end"
+        className="lumen-notifications w-[min(23rem,calc(100vw-1rem))] p-0"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+          <div>
+            <p className="font-display text-base font-semibold">Notificaciones</p>
+            <p className="text-xs text-muted-foreground">
+              {unread ? unread + " sin leer" : "Estás al día"}
+            </p>
+          </div>
           {unread > 0 && (
-            <button
-              onClick={markAll}
-              className="text-xs text-primary underline-offset-2 hover:underline"
-            >
+            <Button variant="ghost" size="sm" disabled={busy} onClick={markAll}>
               Marcar todas
-            </button>
+            </Button>
           )}
+          <div className="flex w-full gap-2">
+            <Button
+              variant={!onlyUnread ? "default" : "outline"}
+              size="sm"
+              aria-pressed={!onlyUnread}
+              onClick={() => {
+                setOnlyUnread(false);
+                setLimit(30);
+              }}
+            >
+              Todas
+            </Button>
+            <Button
+              variant={onlyUnread ? "default" : "outline"}
+              size="sm"
+              aria-pressed={onlyUnread}
+              onClick={() => {
+                setOnlyUnread(true);
+                setLimit(30);
+              }}
+            >
+              Sin leer
+            </Button>
+          </div>
         </div>
-        <ScrollArea className="max-h-80">
-          {data.length === 0 ? (
+        <ScrollArea className="max-h-[min(56dvh,28rem)]">
+          {feed.isPending ? (
+            <p role="status" className="p-6 text-sm text-muted-foreground">
+              Cargando avisos…
+            </p>
+          ) : feed.isError ? (
+            <div role="alert" className="p-4 text-sm">
+              No se pudieron cargar los avisos.{" "}
+              <Button variant="outline" size="sm" onClick={() => feed.refetch()}>
+                Reintentar
+              </Button>
+            </div>
+          ) : data.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              Todo tranquilo por aquí.
+              {onlyUnread ? "No tienes avisos sin leer." : "Todo tranquilo por aquí."}
             </p>
           ) : (
-            <ul className="divide-y">
+            <ul className="divide-y divide-border/60">
               {data.map((n) => (
                 <li key={n.id}>
                   <button
+                    disabled={busy}
                     onClick={() => openNotification(n)}
                     className={cn(
                       "block w-full px-4 py-3 text-left transition-colors hover:bg-accent/60",
                       !n.is_read && "bg-accent/40",
                     )}
                   >
-                    <p className="text-sm font-medium">{n.title}</p>
+                    <p className="flex items-center gap-2 text-sm font-medium">
+                      {!n.is_read && (
+                        <span
+                          className="size-2 shrink-0 rounded-full bg-primary"
+                          aria-label="Sin leer"
+                        />
+                      )}
+                      {n.title}
+                    </p>
                     {n.message && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{n.message}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
+                        {n.message}
+                      </p>
                     )}
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {new Date(n.created_at).toLocaleString("es", {
@@ -200,6 +300,18 @@ function NotificationBell({ userId }: { userId: string }) {
                 </li>
               ))}
             </ul>
+          )}
+          {data.length === limit && limit < 150 && (
+            <div className="p-3 text-center">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={feed.isFetching}
+                onClick={() => setLimit((v) => Math.min(150, v + 30))}
+              >
+                Cargar más avisos
+              </Button>
+            </div>
           )}
         </ScrollArea>
       </PopoverContent>
@@ -270,7 +382,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     const scrollWhenReady = () => {
       const target = document.getElementById(targetId);
       if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+          block: "center",
+        });
         return;
       }
       attempts += 1;
@@ -289,9 +406,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen glass-app">
+    <div className="min-h-screen glass-app lumen-app">
       <header className="glass-header">
-        <div className="mx-auto flex min-h-16 max-w-6xl min-w-0 items-center gap-2 px-4 py-2 sm:px-6">
+        <div className="lumen-header-inner mx-auto flex min-h-16 max-w-6xl min-w-0 items-center gap-2 px-4 py-2 sm:px-6">
           <Link
             to="/panel"
             className="flex min-w-0 items-center gap-2"
@@ -307,6 +424,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </span>
           </Link>
+          <div className="lumen-breadcrumb hidden lg:flex" aria-hidden="true">
+            {" "}
+            <span>Tu espacio</span>
+            <span> / </span>
+            <strong>{design?.chapter ?? "Inicio"}</strong>
+          </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
             {mounted && user && <ThinkingOfYou userId={user.id} name={profile?.name} />}
             {mounted && user && <GlobalSearch />}
@@ -365,7 +488,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main
         data-screen={design?.key ?? "unknown"}
         data-archetype={design?.archetype ?? "default"}
-        className="screen-shell mx-auto min-w-0 max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8 lg:px-8"
+        data-chapter={design?.chapter ?? ""}
+        className="screen-shell lumen-main mx-auto min-w-0 max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8 lg:px-8"
       >
         <FamilyTabs pathname={pathname} />
         <div key={pathname} className="screen-content">

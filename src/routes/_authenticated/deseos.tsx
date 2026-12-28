@@ -1,3 +1,4 @@
+import { normalizeSearch } from "@/lib/lumen";
 import { celebrate } from "@/lib/celebrate";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -66,7 +67,12 @@ function WishesPage() {
     deadline: "",
   });
 
-  const { data: wishes, isLoading } = useQuery({
+  const {
+    data: wishes,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["wishes"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -103,12 +109,15 @@ function WishesPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Sin sesión");
       if (!form.title.trim()) throw new Error("Escribe el deseo");
+      const budget = form.budget.trim() ? Number(form.budget) : null;
+      if (budget !== null && (!Number.isFinite(budget) || budget < 0))
+        throw Error("Escribe un presupuesto válido");
       const { error } = await supabase.from("wishes").insert({
         user_id: user.id,
         title: form.title.trim().slice(0, 140),
         description: form.description.slice(0, 2000) || null,
         category: form.category,
-        budget: form.budget ? Number(form.budget) : null,
+        budget,
         deadline: form.deadline || null,
       });
       if (error) throw error;
@@ -127,12 +136,17 @@ function WishesPage() {
       if (!user) return;
       const mine = votes?.find((v) => v.wish_id === wishId && v.user_id === user.id);
       if (mine) {
-        await supabase.from("wish_votes").delete().eq("id", mine.id);
+        const { error } = await supabase.from("wish_votes").delete().eq("id", mine.id);
+        if (error) throw error;
       } else {
-        await supabase.from("wish_votes").insert({ wish_id: wishId, user_id: user.id });
+        const { error } = await supabase
+          .from("wish_votes")
+          .insert({ wish_id: wishId, user_id: user.id });
+        if (error) throw error;
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["wish-votes"] }),
+    onError: () => toast.error("No se pudo guardar el voto"),
   });
 
   const complete = useMutation({
@@ -140,7 +154,11 @@ function WishesPage() {
       const { error } = await supabase.from("wishes").update({ is_completed: done }).eq("id", id);
       if (error) throw error;
     },
-    onSuccess: (_d, v) => { if (v.done) celebrate(); void qc.invalidateQueries({ queryKey: ["wishes"] }); },
+    onSuccess: (_d, v) => {
+      if (v.done) celebrate();
+      void qc.invalidateQueries({ queryKey: ["wishes"] });
+    },
+    onError: () => toast.error("No se pudo cambiar el estado del deseo"),
   });
 
   const remove = useMutation({
@@ -171,9 +189,11 @@ function WishesPage() {
   const list = wishes ?? [];
   const visible = list
     .filter((w) => {
-      const q = search.trim().toLowerCase();
+      const q = normalizeSearch(search);
       const matchQ =
-        !q || w.title.toLowerCase().includes(q) || (w.description ?? "").toLowerCase().includes(q);
+        !q ||
+        normalizeSearch(w.title).includes(q) ||
+        normalizeSearch(w.description ?? "").includes(q);
       const matchC = filter === "todas" || w.category === filter;
       return w.is_completed === showDone && matchQ && matchC;
     })
@@ -191,7 +211,9 @@ function WishesPage() {
       <header className="feature-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl font-semibold">Deseos</h1>
-          <p className="text-sm text-muted-foreground">Todo lo que quieren hacer juntos, priorizado.</p>
+          <p className="text-sm text-muted-foreground">
+            Todo lo que quieren hacer juntos, priorizado.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -272,7 +294,11 @@ function WishesPage() {
                 </div>
               </div>
               <DialogFooter>
-                <Button className="rounded-full" onClick={() => create.mutate()}>
+                <Button
+                  className="rounded-full"
+                  disabled={create.isPending || !form.title.trim()}
+                  onClick={() => create.mutate()}
+                >
                   Añadir
                 </Button>
               </DialogFooter>
@@ -320,8 +346,14 @@ function WishesPage() {
         {totalBudget > 0 ? ` · presupuesto aproximado ${totalBudget}` : ""} · {doneCount} cumplidos
       </p>
 
-
-      {isLoading ? (
+      {isError ? (
+        <div role="alert" className="surface p-5">
+          No se pudieron cargar los deseos.{" "}
+          <Button variant="outline" onClick={() => refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      ) : isLoading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-28 rounded-2xl" />
@@ -331,7 +363,9 @@ function WishesPage() {
         <div className="surface flex flex-col items-center gap-3 p-14 text-center">
           <Stars className="size-8 text-primary" />
           <p className="font-display text-xl">La lista está vacía</p>
-          <p className="text-sm text-muted-foreground">Empiecen por ese lugar que siempre mencionan.</p>
+          <p className="text-sm text-muted-foreground">
+            Empiecen por ese lugar que siempre mencionan.
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -340,9 +374,14 @@ function WishesPage() {
             const voted = votes?.some((v) => v.wish_id === w.id && v.user_id === user?.id);
             const wc = comments?.filter((c) => c.wish_id === w.id) ?? [];
             return (
-              <article key={w.id} id={w.id} className="wish-card surface p-5 target:ring-2 target:ring-primary">
+              <article
+                key={w.id}
+                id={w.id}
+                className="wish-card surface p-5 target:ring-2 target:ring-primary"
+              >
                 <div className="flex items-start gap-4">
                   <button
+                    disabled={toggleVote.isPending}
                     onClick={() => toggleVote.mutate(w.id)}
                     className={cn(
                       "flex w-14 shrink-0 flex-col items-center rounded-xl border py-2 transition-colors",
@@ -385,6 +424,7 @@ function WishesPage() {
                         size="sm"
                         variant="outline"
                         className="rounded-full"
+                        disabled={complete.isPending}
                         onClick={() => complete.mutate({ id: w.id, done: !w.is_completed })}
                       >
                         <Check className="mr-1 size-4" />
@@ -403,6 +443,7 @@ function WishesPage() {
                           size="sm"
                           variant="ghost"
                           className="rounded-full"
+                          disabled={remove.isPending}
                           onClick={() => remove.mutate(w.id)}
                           aria-label="Eliminar deseo"
                         >
