@@ -614,7 +614,13 @@ function SearchPanel({owner,close}:{owner:string;close:()=>void}) {
     return () => window.clearTimeout(id);
   }, [q]);
 
-  const scope=scopePrivateSearch(owner,{...membership,isInvalidated:invalidated},online);
+  const scope=scopePrivateSearch(owner,{
+    isSuccess:membership.isSuccess,
+    isFetchedAfterMount:membership.isFetchedAfterMount,
+    fetchStatus:membership.fetchStatus,
+    data:membership.data,
+    isInvalidated:invalidated,
+  },online);
   const search=privateSearchPolicy(scope,mode,q,debouncedQ);
   const {data,isFetching,isError,refetch}=useQuery({
     queryKey:search.key,

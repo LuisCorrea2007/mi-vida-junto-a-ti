@@ -6,7 +6,7 @@ type Membership = {
   isFetchedAfterMount: boolean;
   isInvalidated: boolean;
   fetchStatus: string;
-  data?: { coupleId: string | null; partnerId: string | null };
+  data?: { coupleId: string | null; partnerId: string | null } | undefined;
 };
 type Scope = { owner: string; coupleId: string | null; partnerId: string | null };
 type Mode = "todo" | "secciones" | "favoritos";
