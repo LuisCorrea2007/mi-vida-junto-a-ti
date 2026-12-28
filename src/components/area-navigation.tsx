@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand-mark";
 import type { CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSignedUrl } from "@/lib/media";
@@ -45,9 +46,7 @@ export function AreaNav({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="Navegación principal" className="area-nav">
       <div className="lumen-nav-kicker" aria-hidden="true">
-        <span className="lumen-nav-logo">
-          <Heart className="size-4 fill-current" />
-        </span>
+        <BrandMark size={34} className="rounded-xl" />
         <span>
           Su espacio<small>Un lugar para los dos</small>
         </span>
@@ -180,7 +179,10 @@ export function AreaHub({ area }: { area: Area }) {
           <Icon className="hub-hero-icon" aria-hidden="true" />
         )}
       </section>
-      <div className="lumen-hub-grid prisma-hub-grid grid gap-4 md:grid-cols-2 lg:grid-cols-3" data-area={area.to.slice(1)}>
+      <div
+        className="lumen-hub-grid prisma-hub-grid grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+        data-area={area.to.slice(1)}
+      >
         {area.groups.map((g, i) => {
           const G = icons[g.icon];
           const photo =

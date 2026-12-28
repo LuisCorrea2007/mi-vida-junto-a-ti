@@ -14,9 +14,11 @@ import { createAccountCache } from "@/lib/account-cache";
 import { get, set, del } from "idb-keyval";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { recoveryFlow, markRecoveryPending, clearRecovery } from "@/lib/auth-recovery";
 
 import appCss from "../styles.css?url";
 import prismaCss from "../prisma.css?url";
+import entryCss from "../entry.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -105,15 +107,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: prismaCss },
+      { rel: "stylesheet", href: entryCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&display=swap",
       },
-      { rel: "icon", href: "/favicon.png", type: "image/png" },
-      { rel: "manifest", href: "/manifest.json" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      { rel: "icon", href: "/favicon.png?v=3", type: "image/png" },
+      { rel: "manifest", href: "/manifest.json?v=3" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=3" },
     ],
   }),
   shellComponent: RootShell,
@@ -141,27 +144,37 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   const [online, setOnline] = useState(true);
-  useEffect(()=>{applyAppearance(currentAppearance());},[]);
+  useEffect(() => {
+    applyAppearance(currentAppearance());
+  }, []);
 
   useEffect(() => {
     const cache = createAccountCache(queryClient, { get, set, del });
-    let authEpoch=0;
+    let authEpoch = 0;
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session?.user.id) {
+        markRecoveryPending(session.user.id);
+        if (window.location.pathname !== "/auth")
+          void router.navigate({ to: "/auth", replace: true });
+      }
+      if (event === "SIGNED_OUT") clearRecovery();
       // Supabase gives the session in the callback. Do not recursively call Auth here.
       if (
         event === "INITIAL_SESSION" ||
         event === "SIGNED_IN" ||
         event === "SIGNED_OUT" ||
-        event === "USER_UPDATED"
+        event === "USER_UPDATED" ||
+        event === "PASSWORD_RECOVERY"
       ) {
-        const epoch=++authEpoch;
-        const owner=session?.user.id ?? null;
-        const restored=cache.setOwner(owner);
-        router.invalidate();
+        const epoch = ++authEpoch;
+        const owner = session?.user.id ?? null;
+        const restored = cache.setOwner(owner);
+        if (!recoveryFlow.requested || event === "SIGNED_OUT") router.invalidate();
         // The cache restore is asynchronous. Revalidate after it finishes so a
         // quick reload cannot make a previous saved snapshot look authoritative.
-        void restored.then(()=>{
-          if(epoch===authEpoch && owner && event!=="SIGNED_OUT")void queryClient.invalidateQueries();
+        void restored.then(() => {
+          if (epoch === authEpoch && owner && event !== "SIGNED_OUT")
+            void queryClient.invalidateQueries();
         });
       }
     });

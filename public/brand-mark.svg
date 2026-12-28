@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Nuestro Espacio">
+  <defs>
+    <linearGradient id="tile" x1="36" y1="28" x2="477" y2="493" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9586d6"/><stop offset=".53" stop-color="#64529e"/><stop offset="1" stop-color="#3d316f"/>
+    </linearGradient>
+    <linearGradient id="left" x1="125" y1="134" x2="296" y2="385" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff8ff"/><stop offset=".62" stop-color="#efd9ff"/><stop offset="1" stop-color="#f5b8d0"/>
+    </linearGradient>
+    <linearGradient id="right" x1="381" y1="137" x2="211" y2="385" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#dffcf1"/><stop offset=".52" stop-color="#bee0ff"/><stop offset="1" stop-color="#fff0f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" fill="url(#tile)"/>
+  <rect x="8" y="8" width="496" height="496" rx="113" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="3"/>
+  <path d="M256 172 C207 113 128 134 121 206 C113 281 197 317 256 365 C294 334 332 301 348 268" fill="none" stroke="#36265d" stroke-opacity=".24" stroke-width="50" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 8)"/>
+  <path d="M256 172 C207 113 128 134 121 206 C113 281 197 317 256 365 C294 334 332 301 348 268" fill="none" stroke="url(#left)" stroke-width="39" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M256 172 C305 113 384 134 391 206 C397 266 344 299 306 325 C263 355 232 307 256 269 L286 222" fill="none" stroke="url(#right)" stroke-width="39" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="172" r="8" fill="#fff9ff" opacity=".7"/>
+</svg>

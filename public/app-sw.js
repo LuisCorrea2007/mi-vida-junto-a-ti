@@ -1,6 +1,6 @@
 // Shared service worker: static application shell + private push notifications.
 // Never store private navigations or API responses in the shared HTTP cache.
-const CACHE = "nuestro-espacio-v2";
+const CACHE = "nuestro-espacio-v3";
 self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", (event) => {
   event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("nuestro-espacio")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
@@ -21,7 +21,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   // Only versioned bundler assets and known public icons (no arbitrary JSON or same-origin API).
-  if(url.pathname.startsWith("/assets/")||/^\/(icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png|favicon\.png|manifest\.json)$/.test(url.pathname)){
+  if(url.pathname.startsWith("/assets/")||/^\/(icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png|favicon\.png|brand-mark\.svg|manifest\.json)$/.test(url.pathname)){
     event.respondWith(caches.match(req).then(cached=>cached||fetch(req).then(async res=>{
       if(res.ok){const cache=await caches.open(CACHE);await cache.put(req,res.clone());}
       return res;
@@ -41,7 +41,7 @@ self.addEventListener("push",(event)=>{
   try{if(event.data)data={...data,...event.data.json()};}catch{}
   const link=safeLink(data.link);
   event.waitUntil(self.registration.showNotification(String(data.title).slice(0,140),{
-    body:String(data.body).slice(0,300),icon:"/icon-192.png",badge:"/icon-192.png",tag:link,data:{link}
+    body:String(data.body).slice(0,300),icon:"/icon-192.png?v=3",badge:"/icon-192.png?v=3",tag:link,data:{link}
   }));
 });
 self.addEventListener("notificationclick",event=>{
