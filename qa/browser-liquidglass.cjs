@@ -494,34 +494,40 @@ async function overflow(page, width) {
       "forced colors must override compatibility fallback",
     );
     await page.emulateMedia({ forcedColors: "active" });
-    const forcedValues = await page.evaluate(() => {
-      const sample = document.createElement("span");
-      sample.style.backgroundColor = "Canvas";
-      document.body.append(sample);
-      const canvas = getComputedStyle(sample).backgroundColor;
-      sample.remove();
-      const selectors = [
-        ".glass-header",
-        ".area-nav",
-        ".visual-preview-chrome",
-        ".visual-preview-dock",
-      ];
-      return {
-        canvas,
-        values: selectors.map((selector) => {
-          const el = document.querySelector(selector);
-          return {
-            selector,
-            background: getComputedStyle(el).backgroundColor,
-            blur: getComputedStyle(el).backdropFilter,
-          };
-        }),
-      };
-    });
-    for (const v of forcedValues.values) {
-      assert.equal(v.background, forcedValues.canvas, JSON.stringify(v));
-      assert.equal(v.blur, "none");
+    const getForcedValues = () =>
+      page.evaluate(() => {
+        const sample = document.createElement("span");
+        sample.style.backgroundColor = "Canvas";
+        document.body.append(sample);
+        const canvas = getComputedStyle(sample).backgroundColor;
+        sample.remove();
+        const selectors = [
+          ".glass-header",
+          ".area-nav",
+          ".visual-preview-chrome",
+          ".visual-preview-dock",
+        ];
+        return {
+          canvas,
+          values: selectors.map((selector) => {
+            const el = document.querySelector(selector);
+            return {
+              selector,
+              background: getComputedStyle(el).backgroundColor,
+              blur: getComputedStyle(el).backdropFilter,
+            };
+          }),
+        };
+      });
+    for (const mode of ["glass", "solid"]) {
+      if (mode === "solid") await page.getByRole("button", { name: /Sólido/ }).click();
+      const forcedValues = await getForcedValues();
+      for (const v of forcedValues.values) {
+        assert.equal(v.background, forcedValues.canvas, JSON.stringify({ mode, ...v }));
+        assert.equal(v.blur, "none");
+      }
     }
+    await button(page, "Cancelar").click();
     await page.screenshot({ path: path.join(output, "desktop-forced-colors.png") });
     await page.emulateMedia({ forcedColors: "none" });
     await button(page, "Cielo").click();
