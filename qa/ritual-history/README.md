@@ -81,3 +81,36 @@ sintéticas, no sesión personal:
 ```sh
 QA_APP_URL=http://127.0.0.1:18937 PLAYWRIGHT_MODULE=/ruta/autorizada/playwright node qa/ritual-history/browser.cjs
 ```
+
+### Revalidación de ausencia de vínculo (revisión P2)
+
+La comprobación inicial sin una fila de membresía no basta para proteger
+una espera por el ritual. Tras obtener el bloqueo exclusivo del ritual,
+el RPC vuelve a comprobar que no exista ninguna membresía usando una
+instantánea READ COMMITTED fresca. Ese segundo SELECT es el punto de
+linealización del único caso sin fila que bloquear: solo se modifica el
+propio registro; una vinculación concurrente que confirme posteriormente
+se ordena después de ese punto. No se modifica el flujo de invitaciones
+ni se afirma una exclusión mutua global de altas de pareja. El RPC rechaza
+aislamiento no READ COMMITTED, sin depender de instantáneas antiguas.
+
+Prueba de regresión determinista: A retiene la fila del ritual, B aparece
+bloqueado realmente por el PID de A en `pg_blocking_pids`, C ejecuta
+`create_couple_space()` y confirma la membresía, luego A recibe COMMIT.
+B debe rechazar la intención antigua, sin crear una marca. Con
+`RITUAL_RED_BASELINE=1 bash qa/ritual-history/run.sh` se reproduce la
+versión anterior exacta 582674e2 y la prueba debe fallar en esa carrera;
+sin la variable debe pasar. Ambos comandos son exclusivamente de laboratorio.
+
+El preflight exige UNIQUE inmediato y validado de user_id, trigger de
+capacidad BEFORE INSERT activo y cuerpo fuente esperado, RLS de parejas
+y membresía, permisos efectivos sin inserciones directas ni bypass.
+Comprueba también el grant legado UPDATE de miembros indirectamente por
+la ausencia de política UPDATE/ALL (no lo revoca ni altera); el catálogo
+estructural post-Cine ya evidencia UNIQUE, trigger, RLS y ACL explícita,
+no demuestra cuerpos ni permisos efectivos bajo herencia. La migración
+vuelve a comprobar en el servidor y aborta si hay divergencia. Casos
+negativos sintéticos deshabilitan el trigger, retiran UNIQUE, y otorgan
+INSERT en columna por separado, verificando rechazo y preservación de
+todas las marcas. El resumen de UI no muestra conteos cacheados sin
+lectura exitosa posterior al montaje o cuando la consulta está pausada.
