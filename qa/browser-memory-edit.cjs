@@ -362,14 +362,31 @@ let conflict = false,
       });
     }
   });
-  await test("Former partner data hidden after membership refresh", async () => {
-    await page.goto(app + "/diario");
-    await page.getByText("Su viaje", { exact: true }).waitFor();
+  await test("Recuerdos timeline: all five queries are pair scoped", async () => {
+    await page.goto(app + "/recuerdos");
+    const timeline = page.getByRole("region", { name: "Línea de tiempo" });
+    await timeline.getByText("Su viaje", { exact: true }).waitFor();
+    assert.equal(await timeline.getByText("OUTSIDER PRIVATE", { exact: true }).count(), 0);
+    for (const table of ["milestones", "notes", "photos", "events", "videos_diarios"]) {
+      assert(
+        reads.some((x) => x.table === table && x.filters.user_id === `in.(${me},${partner})`),
+        `Missing scope: ${table}`,
+      );
+    }
+  });
+  await test("Former partner hidden on active timeline after membership refresh, then diary/notes", async () => {
+    const timeline = page.getByRole("region", { name: "Línea de tiempo" });
+    await timeline.getByText("Su viaje", { exact: true }).waitFor();
     records.couple_members = records.couple_members.filter((r) => r.user_id === me);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
-    await page.getByText("Su viaje", { exact: true }).waitFor({ state: "hidden" });
+    await timeline.getByText("Su viaje", { exact: true }).waitFor({ state: "hidden" });
+    // Wait for the scoped membership refresh to settle before inspecting other routes.
+    await timeline.getByText("Café mío", { exact: true }).waitFor();
+    assert.equal(await timeline.getByText("Café de mi pareja", { exact: true }).count(), 0);
+    await page.goto(app + "/diario");
     await page.getByText("Su historia empieza aquí").waitFor();
     assert(reads.some((x) => x.table === "milestones" && x.filters.user_id === `in.(${me})`));
+    assert.equal(await page.getByText("Su viaje", { exact: true }).count(), 0);
     assert.equal(await page.getByText("OUTSIDER PRIVATE", { exact: true }).count(), 0);
     await page.goto(app + "/notas");
     await page.getByText("Café mío", { exact: true }).waitFor();
