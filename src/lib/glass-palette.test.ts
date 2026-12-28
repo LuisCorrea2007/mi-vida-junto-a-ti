@@ -16,15 +16,15 @@ const ratio = (a: string, b: string) => {
     y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
-test("Aurora uses cohesive cool ink, lavender CTA and pale mist tokens", () => {
-  expect(token("background")).toBe("#f3f4fb");
-  expect(token("foreground")).toBe("#2e3047");
-  expect(token("primary")).toBe("#62518e");
-  expect(token("muted-foreground")).toBe("#545b73");
-  expect(token("ring")).toBe("#62518e");
+test("Prisma uses cool ink, violet CTA and luminous mist tokens", () => {
+  expect(token("background")).toBe("#eff2fb");
+  expect(token("foreground")).toBe("#25304a");
+  expect(token("primary")).toBe("#58438d");
+  expect(token("muted-foreground")).toBe("#46536c");
+  expect(token("ring")).toBe("#58438d");
 });
 test("text and action colors exceed WCAG AA against palette and conservative pale surfaces", () => {
-  for (const background of ["#ffffff", "#f3f4fb", "#e7e4f5", "#e1eef7", "#f7e3ed", "#fbe8de", "#d1e4fb", "#e4d6f9", "#f8d9e8", "#fbe4d4"]) {
+  for (const background of ["#ffffff", "#eff2fb", "#e7e4f5", "#e1eef7", "#f7e3ed", "#fbe8de", "#d1e4fb", "#e4d6f9", "#f8d9e8", "#fbe4d4", "#bcdcff", "#d7c5f9", "#bae7df", "#f7c8dc", "#ffd8bf"]) {
     expect(ratio(token("foreground")!, background)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(token("muted-foreground")!, background)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(token("primary")!, background)).toBeGreaterThanOrEqual(4.5);

@@ -1,0 +1,8 @@
+mGBA WebAssembly runtime, @wasm-gaming/mgba-wasm 0.3.1 (MPL-2.0).
+Unmodified distributed runtime files from exact package https://registry.npmjs.org/@wasm-gaming/mgba-wasm/-/mgba-wasm-0.3.1.tgz
+Corresponding source and build scripts: https://github.com/wasm-gaming/mGBA-wasm/tree/v0.3.1
+mGBA by endrift et al.: https://github.com/mgba-emu/mgba (MPL-2.0)
+Bundled engine-specs.js runtime: https://github.com/wasm-gaming/engine-specs (MIT).
+No games, BIOS dumps, game artwork or music are distributed. No affiliation with Nintendo or The Pokémon Company.
+Exact mGBA upstream commit: https://github.com/mgba-emu/mgba/tree/c034660f007c543233f1cadeb0ca13c71afd8f41
+Exact bundled engine-specs 0.6.2 source: https://github.com/wasm-gaming/engine-specs/tree/v0.6.2

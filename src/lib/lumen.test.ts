@@ -10,7 +10,8 @@ import {
 test("accent, case and spaces do not hide navigation results", () => {
   expect(normalizeSearch("  CÁPSULAS   DEL  TIEMPO ")).toBe("capsulas del tiempo");
   expect(searchSections("capsulas").map((r) => r.to)).toContain("/capsulas");
-  expect(searchSections("mundo").map((r) => r.to)).toContain("/mundo");
+  expect(searchSections("juegos retro").map((r) => r.to)).toContain("/mundo");
+  expect(searchSections("mundo").map((r) => r.to)).not.toContain("/mundo");
   expect(searchSections("calendario").map((r) => r.to)).toContain("/calendario");
   expect(searchSections("").length).toBe(40);
   expect(new Set(searchSections("").map((r) => r.to)).size).toBe(40);

@@ -77,18 +77,18 @@
   --arcade-grass: #72bd8e;
   --radius: 1rem;
   color-scheme: light;
-  --background: #f3f4fb;
-  --foreground: #2e3047;
+  --background: #eff2fb;
+  --foreground: #25304a;
   --card: #ffffff;
-  --card-foreground: #2e3047;
+  --card-foreground: #25304a;
   --popover: #fafaff;
-  --popover-foreground: #2e3047;
-  --primary: #62518e;
+  --popover-foreground: #25304a;
+  --primary: #58438d;
   --primary-foreground: #ffffff;
   --secondary: #e7e4f5;
   --secondary-foreground: #4b416d;
   --muted: #ececf6;
-  --muted-foreground: #545b73;
+  --muted-foreground: #46536c;
   --accent: #ede4f6;
   --accent-foreground: #4e416d;
   --gold: #f4d4c7;
@@ -97,20 +97,20 @@
   --destructive-foreground: #ffffff;
   --border: #d9d9e9;
   --input: #c2c5da;
-  --ring: #62518e;
+  --ring: #58438d;
   --chart-1: #62518e;
   --chart-2: #4a7891;
   --chart-3: #bf8098;
   --chart-4: #b7786a;
   --chart-5: #588c86;
   --sidebar: #ededf8;
-  --sidebar-foreground: #2e3047;
-  --sidebar-primary: #62518e;
+  --sidebar-foreground: #25304a;
+  --sidebar-primary: #58438d;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e7e4f5;
   --sidebar-accent-foreground: #4b416d;
   --sidebar-border: #d9d9e9;
-  --sidebar-ring: #62518e;
+  --sidebar-ring: #58438d;
   --shadow-soft: 0 2px 8px oklch(0.35 0.03 38 / 0.055), 0 10px 28px oklch(0.35 0.03 38 / 0.045);
   --shadow-lift: 0 12px 28px oklch(0.35 0.03 38 / 0.11), 0 0 0 1px oklch(0.45 0.095 5 / 0.08);
   --shadow-glow: 0 8px 22px oklch(0.45 0.095 5 / 0.16);
@@ -588,113 +588,6 @@ button {
       color-mix(in oklab, var(--background) 65%, transparent) 70%,
       color-mix(in oklab, var(--background) 25%, transparent)
     );
-  }
-}
-
-/* Nuestro Mundo · original pink spring pixel-art presentation */
-.spring-world-hero {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  border: 1px solid #eccdd0;
-  border-radius: 24px;
-  background:
-    radial-gradient(ellipse at 92% 0%, #ecc7e9 0%, transparent 38%),
-    radial-gradient(ellipse at 5% 95%, #f3c6cf 0%, transparent 46%),
-    linear-gradient(120deg, #fff9ed, #f8edeb 62%, #f6e8ef);
-  box-shadow: 0 12px 34px -19px #a57584a8;
-}
-.spring-world-hero::after {
-  content: "✿";
-  position: absolute;
-  z-index: -1;
-  top: -88px;
-  right: 6%;
-  transform: rotate(-13deg);
-  font-size: 270px;
-  line-height: 1;
-  color: #e8bfdc;
-  opacity: 0.6;
-  pointer-events: none;
-}
-.spring-world-heading {
-  color: #735464;
-  text-shadow: 0 2px 0 #fff7e8;
-}
-.spring-world-frame {
-  position: relative;
-  border: 5px solid #ba937d;
-  border-radius: 18px;
-  padding: 8px;
-  background: #755866;
-  box-shadow:
-    inset 0 0 0 2px #edc4a4,
-    0 13px 28px -13px #694957b3,
-    0 2px 1px #edd1af;
-}
-.spring-world-frame::after {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid #e4bea0;
-  border-radius: 9px;
-  pointer-events: none;
-}
-.spring-world-canvas {
-  outline: none;
-  box-shadow: inset 0 0 20px #383d3280;
-}
-.spring-world-hud {
-  position: absolute;
-  top: 18px;
-  left: 20px;
-  z-index: 1;
-  max-width: min(58%, 270px);
-  border: 3px solid #9f786a;
-  border-radius: 8px;
-  padding: 9px 12px;
-  background: #f9edd7ed;
-  box-shadow:
-    inset 0 0 0 2px #fff7e7,
-    3px 4px 0 #785e5996;
-  color: #775463;
-  pointer-events: none;
-  backdrop-filter: blur(2px);
-}
-.spring-world-status {
-  border: 1px solid #ecd3d3;
-  background: #fff9ef;
-  color: #7b6170;
-}
-.spring-world-instructions {
-  color: #fcebd9;
-}
-.spring-world-decor button[aria-pressed="true"] {
-  background: #f7e4ea;
-  border-color: #c1869d;
-  color: #704d61;
-  box-shadow: inset 0 0 0 1px #ecc4cc;
-}
-@media (max-width: 639px) {
-  .spring-world-hud {
-    top: 14px;
-    left: 15px;
-    padding: 5px 8px;
-    font-size: 11px;
-  }
-  .spring-world-frame {
-    padding: 5px;
-    border-width: 3px;
-  }
-  .spring-world-hero::after {
-    font-size: 180px;
-    top: -30px;
-    right: -30px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spring-world-decor button {
-    transition: none !important;
   }
 }
 
@@ -1449,12 +1342,6 @@ button:not(:disabled) {
 .screen-shell[data-screen="dados"] .feature-header h1 {
   color: inherit;
 }
-.screen-shell[data-screen="mundo"] .feature-header {
-  background:
-    radial-gradient(ellipse at 95% 0%, #f0dae7, transparent 45%),
-    linear-gradient(120deg, #f5f4fa, #f6e8e9);
-  overflow: hidden;
-}
 .screen-shell[data-archetype="privacy"] .feature-header {
   padding: 0;
 }
@@ -2069,11 +1956,6 @@ button:not(:disabled) {
     scale: 0.9;
     transform-origin: right center;
   }
-  .screen-shell[data-screen="mundo"] .feature-header::after {
-    right: -15px;
-    top: -70px;
-    font-size: 210px;
-  }
 }
 @media (min-width: 768px) {
   .hub-memory-cover {
@@ -2406,10 +2288,6 @@ body::before {
   color: var(--foreground);
   border: 0;
   box-shadow: none;
-}
-.screen-shell[data-screen="mundo"] .feature-header {
-  background: linear-gradient(125deg, #ffffffe0, #f4def2cc, #e7e1f8bb);
-  border-color: #fff;
 }
 .chat-thread {
   background: linear-gradient(145deg, #ffffff8c, #e5e2f4a8);
@@ -2836,11 +2714,11 @@ html[data-glass-preference="solid"] .glass-panel-hero::before {
 
 /* LUMEN — carta viva, controles cómodos y navegación adaptativa. */
 :root {
-  --lumen-ink: #2e3047;
-  --lumen-muted: #545b73;
+  --lumen-ink: #25304a;
+  --lumen-muted: #46536c;
   --lumen-field: #ffffffd9;
   --lumen-line: #aaa5c7;
-  --lumen-focus: #62518e;
+  --lumen-focus: #58438d;
   --lumen-soft: #e6e1f4;
   --lumen-mint: #ddece8;
   --lumen-blush: #f3dde6;
@@ -2965,9 +2843,6 @@ html[data-glass-preference="solid"] .glass-panel-hero::before {
   background: #fff;
   border-color: #b6aed477;
   box-shadow: 0 3px 10px #62518e18;
-}
-.lumen-app .spring-world-frame {
-  max-width: 100%;
 }
 @media (min-width: 1100px) {
   .lumen-app {
@@ -3389,9 +3264,6 @@ html[data-glass-preference="solid"] .glass-panel-hero::before {
   }
   .lumen-app .hub-card {
     padding: 12px;
-  }
-  .lumen-app .spring-world-frame {
-    border-radius: 20px;
   }
 }
 html[data-glass-preference="glass"] .lumen-app .area-nav {

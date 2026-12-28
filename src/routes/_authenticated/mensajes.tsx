@@ -208,7 +208,7 @@ function MensajesPage() {
   };
 
   return (
-    <div className="chat-page mx-auto flex max-w-3xl flex-col gap-3">
+    <div className="chat-page prisma-chat-layout mx-auto flex max-w-5xl flex-col gap-3">
       <header className="feature-header flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="font-display text-3xl font-semibold">Mensajes</h1>

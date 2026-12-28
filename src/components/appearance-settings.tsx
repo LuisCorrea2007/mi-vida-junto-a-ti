@@ -12,8 +12,8 @@ const modes = [
   },
   {
     id: "glass",
-    label: "Aurora Glass",
-    detail: "Cristal translúcido y colores suaves.",
+    label: "Prisma Glass",
+    detail: "Cristal luminoso, degradados y reflejos suaves.",
     icon: Layers,
   },
   {

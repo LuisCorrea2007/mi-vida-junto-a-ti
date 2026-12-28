@@ -125,7 +125,7 @@ function EstadisticasPage() {
   const maxMood = moodStats[0]?.n ?? 1;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="prisma-insights-layout mx-auto max-w-6xl space-y-6">
       <header className="feature-header flex items-center gap-3">
         <div className="grid size-11 place-items-center rounded-2xl bg-primary/15 text-primary">
           <BarChart3 className="size-5" />

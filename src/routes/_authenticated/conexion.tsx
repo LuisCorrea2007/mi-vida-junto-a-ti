@@ -974,7 +974,7 @@ function ConexionPage() {
   );
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="prisma-connection-layout mx-auto max-w-5xl">
       <header className="feature-header mb-6 text-center">
         <h1 className="font-display text-3xl font-semibold">Conexión</h1>
         <p className="text-sm text-muted-foreground">Cuidarnos todos los días, en pequeñas cosas</p>

@@ -1,0 +1,6 @@
+import {test,expect} from 'bun:test';
+import {validateRomFile,validateRomBytes,romNamespace,controlFromKey,ROM_MAX_BYTES} from './retro-gba';
+test('allows only bounded GBA files',()=>{expect(validateRomFile({name:'test.GBA',size:192})).toBeNull();expect(validateRomFile({name:'test.zip',size:192})).not.toBeNull();expect(validateRomFile({name:'test.gba',size:1})).not.toBeNull();expect(validateRomFile({name:'test.gba',size:ROM_MAX_BYTES+1})).not.toBeNull();});
+test('checks GBA fixed byte without demanding proprietary logo',()=>{const buffer=new ArrayBuffer(192);expect(validateRomBytes(buffer)).toBeFalse();new Uint8Array(buffer)[0xb2]=0x96;expect(validateRomBytes(buffer)).toBeTrue();});
+test('namespaces separate different users and ROM content',async()=>{const a=new Uint8Array([1,2,3]).buffer,b=new Uint8Array([3,2,1]).buffer;const first=await romNamespace('a',a);expect(first).toBe(await romNamespace('a',a));expect(first).not.toBe(await romNamespace('b',a));expect(first).not.toBe(await romNamespace('a',b));expect(first).toMatch(/^ne-retro-[a-f0-9]{64}-[a-f0-9]{64}$/);});
+test('only explicit keyboard bindings map',()=>{expect(controlFromKey('ArrowUp')).toBe('up');expect(controlFromKey('KeyX')).toBe('a');expect(controlFromKey('Space')).toBeUndefined();});
