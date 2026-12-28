@@ -169,14 +169,24 @@ export function visualTokens(value: unknown) {
   const secondary = mix(seed, "#ffffff", 0.84);
   const bloom = mix(mix(seed, "#c2dffc", 0.63), "#ffffff", 0.56);
   // Worst-case chrome over black at the minimum 84% film setting.
-  const chromeFloor = mix(canvas, "#000000", 0.16);
+  const chromeFloor =
+    "#" +
+    rgb(canvas)
+      .map((c) =>
+        Math.floor(c * 0.84)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
   // A semantic text/action colour, not the raw seed. Check every known resting
   // background and white foreground; darken with bounded steps to guarantee AA.
   let accent = seed;
   const surfaces = [canvas, tint, panel, secondary, bloom, chromeFloor, "#ffffff"];
   for (
     let i = 0;
-    i <= 20 && surfaces.some((surface) => contrastRatio(accent, surface) < 4.5);
+    i <= 20 &&
+    (surfaces.some((surface) => contrastRatio(accent, surface) < 4.5) ||
+      contrastRatio(accent, chromeFloor) < 4.6);
     i++
   ) {
     accent = mix(seed, "#000000", Math.min(1, (i + 1) / 20));

@@ -115,6 +115,32 @@ test("all presets and extreme custom seeds derive legible role pairs", () => {
   }
 });
 
+test("glass contrast retains a rounding margin on every 4096-grid seed", () => {
+  const check = (seed: string) => {
+    const t = visualTokens({ ...DEFAULT_VISUAL, palette: "custom", custom: seed });
+    const floor =
+      "#" +
+      [1, 3, 5]
+        .map((i) =>
+          Math.floor(parseInt(t.canvas.slice(i, i + 2), 16) * 0.84)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("");
+    expect(contrastRatio(t.accent, floor)).toBeGreaterThanOrEqual(4.6);
+    expect(contrastRatio(t.ink, floor)).toBeGreaterThanOrEqual(4.6);
+    expect(contrastRatio(t.muted, floor)).toBeGreaterThanOrEqual(4.6);
+  };
+  check("#eeee66");
+  check("#ee00dd");
+  for (let r = 0; r < 256; r += 17)
+    for (let g = 0; g < 256; g += 17)
+      for (let b = 0; b < 256; b += 17) {
+        check("#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join(""));
+      }
+  expect(visualTokens(DEFAULT_VISUAL).accent).toBe("#58438d");
+});
+
 test("apply and clear write only known CSS tokens and reset account styling", () => {
   const styles = new Map<string, string>();
   const root = {
