@@ -1,12 +1,14 @@
 import { localDateKey } from "@/lib/flow";
+import { calendarAge, formatMemoryDate, milestonePatch } from "@/lib/memory-edit";
 import { normalizeSearch } from "@/lib/lumen";
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Heart, Plus, Trash2 } from "lucide-react";
+import { Heart, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useCouple } from "@/hooks/use-couple";
 import { useRealtime } from "@/hooks/use-realtime";
 import { DAILY_QUESTIONS, pickOfTheDay } from "@/lib/content";
 import { Button } from "@/components/ui/button";
@@ -37,11 +39,22 @@ export const Route = createFileRoute("/_authenticated/diario")({
   component: DiaryPage,
 });
 
+type Version = { id: string; user_id: string; updated_at: string };
+
 function DiaryPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
-  useRealtime("milestones");
+  useRealtime("milestones", "couple_members");
+  const membership = useCouple(user?.id, true);
+  const partnerId = membership.isSuccess ? membership.data.partnerId : null;
+  const ready =
+    !!user &&
+    membership.isSuccess &&
+    membership.isFetchedAfterMount &&
+    membership.fetchStatus === "idle";
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Version | null>(null);
+  const [deleting, setDeleting] = useState<(Version & { title: string }) | null>(null);
   const [query, setQuery] = useState("");
   const [yearFilter, setYearFilter] = useState("todos");
   const [order, setOrder] = useState<"recientes" | "antiguos">("recientes");
@@ -52,37 +65,61 @@ function DiaryPage() {
   });
 
   const {
-    data: milestones,
+    data: storedMilestones,
     isLoading,
     isError,
     refetch,
   } = useQuery({
-    queryKey: ["milestones"],
-    queryFn: async () => {
+    queryKey: ["milestones", "diary", user?.id, partnerId],
+    enabled: ready,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      if (!user) return [];
       const { data, error } = await supabase
         .from("milestones")
-        .select("id, title, description, date, user_id")
-        .order("date", { ascending: false });
+        .select("id, title, description, date, user_id, updated_at")
+        .in("user_id", partnerId ? [user.id, partnerId] : [user.id])
+        .order("date", { ascending: false })
+        .abortSignal(signal);
       if (error) throw error;
       return data ?? [];
     },
   });
 
+  const milestones = ready && !isError ? storedMilestones : undefined;
+
   const create = useMutation({
     mutationFn: async () => {
-      if (!user) throw new Error("Sin sesión");
-      if (!form.title.trim()) throw new Error("Ponle nombre al momento");
-      if (!form.date) throw Error("Elige la fecha del recuerdo");
-      const { error } = await supabase.from("milestones").insert({
-        user_id: user.id,
-        title: form.title.trim().slice(0, 140),
-        description: form.description.slice(0, 2000) || null,
-        date: form.date,
-      });
-      if (error) throw error;
+      if (!user || !ready) throw new Error("Verifica tu sesión y espacio primero");
+      const patch = milestonePatch(form);
+      if (editing) {
+        if (editing.user_id !== user.id) throw new Error("Solo quien lo añadió puede editarlo");
+        const { data, error } = await supabase
+          .from("milestones")
+          .update({
+            ...patch,
+            updated_at: new Date(
+              Math.max(Date.now(), Date.parse(editing.updated_at) + 1),
+            ).toISOString(),
+          })
+          .eq("id", editing.id)
+          .eq("user_id", user.id)
+          .eq("updated_at", editing.updated_at)
+          .select("id")
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          void qc.invalidateQueries({ queryKey: ["milestones"] });
+          throw new Error("El momento cambió o ya no está disponible. Cierra y vuelve a abrirlo.");
+        }
+      } else {
+        const { error } = await supabase.from("milestones").insert({ user_id: user.id, ...patch });
+        if (error) throw error;
+      }
     },
     onSuccess: () => {
-      toast.success("Momento guardado");
+      toast.success(editing ? "Momento actualizado" : "Momento guardado");
+      setEditing(null);
       setOpen(false);
       setForm({ title: "", description: "", date: localDateKey(new Date()) });
       qc.invalidateQueries({ queryKey: ["milestones"] });
@@ -91,13 +128,35 @@ function DiaryPage() {
   });
 
   const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("milestones").delete().eq("id", id);
+    mutationFn: async (target: Version) => {
+      if (!ready || !user || target.user_id !== user.id)
+        throw new Error("Solo quien lo añadió puede eliminarlo");
+      const { data, error } = await supabase
+        .from("milestones")
+        .delete()
+        .eq("id", target.id)
+        .eq("user_id", user.id)
+        .eq("updated_at", target.updated_at)
+        .select("id")
+        .maybeSingle();
       if (error) throw error;
+      if (!data) {
+        void qc.invalidateQueries({ queryKey: ["milestones"] });
+        throw new Error("El momento cambió o ya no está disponible. Revisa el diario de nuevo.");
+      }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["milestones"] }),
-    onError: () => toast.error("Solo quien lo añadió puede eliminarlo"),
+    onSuccess: () => {
+      toast.success("Momento eliminado");
+      setDeleting(null);
+      void qc.invalidateQueries({ queryKey: ["milestones"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
   });
+
+  function resetForm() {
+    setEditing(null);
+    setForm({ title: "", description: "", date: localDateKey(new Date()) });
+  }
 
   const years = useMemo(
     () =>
@@ -124,18 +183,7 @@ function DiaryPage() {
   const onThisDay = (milestones ?? []).filter(
     (m) => m.date.slice(5, 10) === todayKey && Number(m.date.slice(0, 4)) < today.getFullYear(),
   );
-  const ago = (iso: string) => {
-    const days = Math.floor((today.getTime() - new Date(`${iso}T00:00:00`).getTime()) / 86_400_000);
-    if (days < 0) return "Muy pronto";
-    if (days === 0) return "Hoy mismo";
-    if (days < 30) return `Hace ${days} ${days === 1 ? "día" : "días"}`;
-    if (days < 365) {
-      const m = Math.floor(days / 30);
-      return `Hace ${m} ${m === 1 ? "mes" : "meses"}`;
-    }
-    const y = Math.floor(days / 365);
-    return `Hace ${y} ${y === 1 ? "año" : "años"}`;
-  };
+  const ago = (iso: string) => calendarAge(iso, localDateKey(today));
 
   return (
     <div className="space-y-6">
@@ -150,15 +198,24 @@ function DiaryPage() {
             supo.
           </p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog
+          open={open && ready}
+          onOpenChange={(value) => {
+            if (create.isPending) return;
+            if (!value) resetForm();
+            setOpen(value);
+          }}
+        >
           <DialogTrigger asChild>
-            <Button className="rounded-full">
+            <Button className="rounded-full" onClick={resetForm} disabled={!ready}>
               <Plus className="mr-1 size-4" /> Añadir momento
             </Button>
           </DialogTrigger>
           <DialogContent presentation="sheet">
             <DialogHeader>
-              <DialogTitle className="font-display">Nuevo momento</DialogTitle>
+              <DialogTitle className="font-display">
+                {editing ? "Editar momento" : "Nuevo momento"}
+              </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
@@ -196,7 +253,38 @@ function DiaryPage() {
                 disabled={create.isPending || !form.title.trim() || !form.date}
                 onClick={() => create.mutate()}
               >
-                Guardar
+                {editing ? "Guardar cambios" : "Guardar"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={!!deleting && ready}
+          onOpenChange={(value) => {
+            if (!value && !remove.isPending) setDeleting(null);
+          }}
+        >
+          <DialogContent presentation="sheet">
+            <DialogHeader>
+              <DialogTitle>¿Eliminar este momento?</DialogTitle>
+            </DialogHeader>
+            <p className="break-words">
+              Se eliminará «{deleting?.title}» del diario de ambos. No se puede deshacer.
+            </p>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                disabled={remove.isPending}
+                onClick={() => setDeleting(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={remove.isPending}
+                onClick={() => deleting && remove.mutate(deleting)}
+              >
+                Eliminar definitivamente
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -257,21 +345,33 @@ function DiaryPage() {
         </p>
       </div>
 
-      {isError ? (
+      {membership.isError || isError ? (
         <div role="alert" className="surface p-5">
           No se pudo cargar el diario.{" "}
-          <Button variant="outline" onClick={() => refetch()}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void membership.refetch();
+              void refetch();
+            }}
+          >
             Reintentar
           </Button>
         </div>
-      ) : isLoading ? (
+      ) : isLoading || !ready ? (
         <Skeleton className="h-40 rounded-2xl" />
       ) : !visible.length ? (
         <div className="surface flex flex-col items-center gap-3 p-14 text-center">
           <Heart className="size-8 text-primary" />
-          <p className="font-display text-xl">Su historia empieza aquí</p>
+          <p className="font-display text-xl">
+            {query.trim() || yearFilter !== "todos"
+              ? "No encontramos momentos con esos filtros"
+              : "Su historia empieza aquí"}
+          </p>
           <p className="text-sm text-muted-foreground">
-            Añadan el primer día, el primer viaje, el primer “te quiero”.
+            {query.trim() || yearFilter !== "todos"
+              ? "Prueba otra búsqueda o cambia el año."
+              : "Añadan el primer día, el primer viaje, el primer “te quiero”."}
           </p>
         </div>
       ) : (
@@ -284,32 +384,46 @@ function DiaryPage() {
             >
               <span className="absolute -left-[31px] top-2 size-3 rounded-full bg-primary ring-4 ring-background" />
               <div className="timeline-memory surface p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 break-words">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                      {new Date(`${m.date}T00:00:00`).toLocaleDateString("es", {
-                        day: "numeric",
-                        month: "long",
-                        year: "numeric",
-                      })}
+                      {formatMemoryDate(m.date)}
                       <span className="ml-2 normal-case text-primary">{ago(m.date)}</span>
                     </p>
                     <h2 className="mt-1 font-display text-xl font-semibold">{m.title}</h2>
                   </div>
                   {m.user_id === user?.id && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Eliminar momento"
-                      disabled={remove.isPending}
-                      onClick={() => remove.mutate(m.id)}
-                    >
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
+                    <div className="flex flex-wrap gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Editar momento"
+                        onClick={() => {
+                          setEditing(m);
+                          setForm({
+                            title: m.title,
+                            description: m.description ?? "",
+                            date: m.date,
+                          });
+                          setOpen(true);
+                        }}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Eliminar momento"
+                        disabled={remove.isPending}
+                        onClick={() => setDeleting(m)}
+                      >
+                        <Trash2 className="size-4 text-destructive" />
+                      </Button>
+                    </div>
                   )}
                 </div>
                 {m.description && (
-                  <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">
+                  <p className="mt-2 break-words whitespace-pre-wrap text-sm text-muted-foreground">
                     {m.description}
                   </p>
                 )}

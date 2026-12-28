@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarHeart, Download, Heart, Images, NotebookPen, Search, Video } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useCouple } from "@/hooks/use-couple";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useNearViewport } from "@/hooks/use-near-viewport";
 import { MEDIA_BUCKET, useSignedUrl } from "@/lib/media";
@@ -100,10 +101,39 @@ function TimelineRow({ entry }: { entry: MemoryEntry }) {
 /** Existing RLS-protected tables, no duplicated memory rows or public URLs. */
 export function MemoryTimeline() {
   const { user } = useAuth();
+  const membership = useCouple(user?.id, true);
+  useRealtime("couple_members");
   if (!user) return null;
-  return <TimelineForUser key={user.id} userId={user.id} />;
+  const verified =
+    membership.isSuccess && membership.isFetchedAfterMount && membership.fetchStatus === "idle";
+  const partnerId = membership.data?.partnerId ?? null;
+  return (
+    <TimelineForUser
+      key={user.id + ":" + partnerId}
+      userId={user.id}
+      partnerId={partnerId}
+      verified={verified}
+      membershipError={membership.isError}
+      retryMembership={() => {
+        void membership.refetch();
+      }}
+    />
+  );
 }
-function TimelineForUser({ userId }: { userId: string }) {
+function TimelineForUser({
+  userId,
+  partnerId,
+  verified,
+  membershipError,
+  retryMembership,
+}: {
+  userId: string;
+  partnerId: string | null;
+  verified: boolean;
+  membershipError: boolean;
+  retryMembership: () => void;
+}) {
+  const scope = partnerId ? [userId, partnerId] : [userId];
   const today = localDateKey(new Date());
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [month, setMonth] = useState("todos");
@@ -114,13 +144,18 @@ function TimelineForUser({ userId }: { userId: string }) {
   const [progress, setProgress] = useState(0);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    if (!verified) operation.current?.abort();
+  }, [verified]);
   useRealtime("photos", "notes", "videos_diarios", "events", "milestones");
   const photos = useQuery({
-    queryKey: ["photos", "timeline", userId, limit],
+    queryKey: ["photos", "timeline", userId, partnerId, limit],
+    enabled: verified,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("photos")
         .select("id,caption,file_path,created_at,taken_at")
+        .in("user_id", scope)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
@@ -130,11 +165,13 @@ function TimelineForUser({ userId }: { userId: string }) {
     },
   });
   const notes = useQuery({
-    queryKey: ["notes", "timeline", userId, limit],
+    queryKey: ["notes", "timeline", userId, partnerId, limit],
+    enabled: verified,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("notes")
         .select("id,title,created_at,is_archived,scheduled_date")
+        .in("user_id", scope)
         .eq("is_archived", false)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
@@ -145,11 +182,13 @@ function TimelineForUser({ userId }: { userId: string }) {
     },
   });
   const videos = useQuery({
-    queryKey: ["videos_diarios", "timeline", userId, limit],
+    queryKey: ["videos_diarios", "timeline", userId, partnerId, limit],
+    enabled: verified,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("videos_diarios")
         .select("id,titulo,created_at")
+        .in("user_id", scope)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
@@ -159,11 +198,13 @@ function TimelineForUser({ userId }: { userId: string }) {
     },
   });
   const events = useQuery({
-    queryKey: ["events", "timeline", userId, limit, today],
+    queryKey: ["events", "timeline", userId, partnerId, limit, today],
+    enabled: verified,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("events")
         .select("id,title,date")
+        .in("user_id", scope)
         .lte("date", today)
         .order("date", { ascending: false })
         .order("id", { ascending: false })
@@ -174,11 +215,13 @@ function TimelineForUser({ userId }: { userId: string }) {
     },
   });
   const milestones = useQuery({
-    queryKey: ["milestones", "timeline", userId, limit, today],
+    queryKey: ["milestones", "timeline", userId, partnerId, limit, today],
+    enabled: verified,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("milestones")
         .select("id,title,date")
+        .in("user_id", scope)
         .lte("date", today)
         .order("date", { ascending: false })
         .order("id", { ascending: false })
@@ -224,6 +267,7 @@ function TimelineForUser({ userId }: { userId: string }) {
 
   async function exportPdf() {
     if (
+      !verified ||
       operation.current ||
       !filtered.length ||
       filtered.length > MAX_PDF_MEMORIES ||
@@ -254,6 +298,7 @@ function TimelineForUser({ userId }: { userId: string }) {
             ? supabase
                 .from("photos")
                 .select("id,caption,file_path,created_at,taken_at")
+                .in("user_id", scope)
                 .in("id", ids("foto"))
                 .abortSignal(ctrl.signal)
             : Promise.resolve({ data: [], error: null }),
@@ -261,6 +306,7 @@ function TimelineForUser({ userId }: { userId: string }) {
             ? supabase
                 .from("notes")
                 .select("id,title,created_at,is_archived,scheduled_date")
+                .in("user_id", scope)
                 .in("id", ids("nota"))
                 .abortSignal(ctrl.signal)
             : Promise.resolve({ data: [], error: null }),
@@ -268,6 +314,7 @@ function TimelineForUser({ userId }: { userId: string }) {
             ? supabase
                 .from("videos_diarios")
                 .select("id,titulo,created_at")
+                .in("user_id", scope)
                 .in("id", ids("video"))
                 .abortSignal(ctrl.signal)
             : Promise.resolve({ data: [], error: null }),
@@ -275,6 +322,7 @@ function TimelineForUser({ userId }: { userId: string }) {
             ? supabase
                 .from("events")
                 .select("id,title,date")
+                .in("user_id", scope)
                 .in("id", ids("cita"))
                 .abortSignal(ctrl.signal)
             : Promise.resolve({ data: [], error: null }),
@@ -282,6 +330,7 @@ function TimelineForUser({ userId }: { userId: string }) {
             ? supabase
                 .from("milestones")
                 .select("id,title,date")
+                .in("user_id", scope)
                 .in("id", ids("hito"))
                 .abortSignal(ctrl.signal)
             : Promise.resolve({ data: [], error: null }),
@@ -361,6 +410,18 @@ function TimelineForUser({ userId }: { userId: string }) {
     }
   }
 
+  if (membershipError)
+    return (
+      <section className="surface p-5" role="alert">
+        No se pudo verificar el espacio. <Button onClick={retryMembership}>Reintentar</Button>
+      </section>
+    );
+  if (!verified)
+    return (
+      <section className="surface p-5" aria-busy="true">
+        Comprobando espacio privado…
+      </section>
+    );
   return (
     <section
       className="surface min-w-0 space-y-5 p-4 sm:p-6"
@@ -479,7 +540,7 @@ function TimelineForUser({ userId }: { userId: string }) {
           </p>
         </div>
       )}
-      {!!filtered.length && (
+      {!pending && !error && !!filtered.length && (
         <p className="text-sm text-muted-foreground" role="status">
           {filtered.length}{" "}
           {filtered.length === 1 ? "recuerdo encontrado" : "recuerdos encontrados"}
@@ -497,12 +558,12 @@ function TimelineForUser({ userId }: { userId: string }) {
           </ul>
         </div>
       ))}
-      {visibleCount < filtered.length && (
+      {!pending && !error && visibleCount < filtered.length && (
         <Button variant="outline" onClick={() => setVisibleCount((v) => v + 30)} className="w-full">
           Mostrar más recuerdos
         </Button>
       )}
-      {!pending && hasMore && limit < MAX_ROWS_PER_KIND && (
+      {!pending && !error && hasMore && limit < MAX_ROWS_PER_KIND && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
             Se muestran hasta {limit} registros recientes por tipo. Puedes ampliar la búsqueda.

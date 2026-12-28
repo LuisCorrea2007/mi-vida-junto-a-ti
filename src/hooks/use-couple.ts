@@ -7,14 +7,16 @@ export type CoupleState = {
 };
 
 /** Espacio compartido de la pareja: su id sirve como código de invitación. */
-export function useCouple(userId?: string) {
+export function useCouple(userId?: string, revalidateOnMount = false) {
   return useQuery({
     queryKey: ["couple", userId],
     enabled: !!userId,
-    queryFn: async (): Promise<CoupleState> => {
+    ...(revalidateOnMount ? { refetchOnMount: "always" as const } : {}),
+    queryFn: async ({ signal }): Promise<CoupleState> => {
       const { data, error } = await supabase
         .from("couple_members")
-        .select("couple_id, user_id");
+        .select("couple_id, user_id")
+        .abortSignal(signal);
       if (error) throw error;
       const rows = data ?? [];
       const mine = rows.find((r) => r.user_id === userId);

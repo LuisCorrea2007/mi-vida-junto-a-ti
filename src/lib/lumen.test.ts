@@ -13,7 +13,7 @@ test("accent, case and spaces do not hide navigation results", () => {
   expect(searchSections("retro")).toEqual([]);
   expect(searchSections("mundo").map((r) => r.to)).not.toContain("/mundo");
   expect(searchSections("calendario").map((r) => r.to)).toContain("/calendario");
-  expect(searchSections("cine").map(r => r.to)).toContain("/cine");
+  expect(searchSections("cine").map((r) => r.to)).toContain("/cine");
   expect(searchSections("consejero")).toEqual([]);
   expect(searchSections("").length).toBe(40);
   expect(new Set(searchSections("").map((r) => r.to)).size).toBe(40);
@@ -59,4 +59,20 @@ test("realtime updates invalidate dependent queries instead of the whole cache",
   expect(new Set(relatedQueryKeys(["photos", "notes"])).size).toBe(
     relatedQueryKeys(["photos", "notes"]).length,
   );
+});
+
+test("membership changes invalidate memory scopes and detail/search caches", () => {
+  const keys = relatedQueryKeys(["couple_members"]);
+  for (const key of [
+    "couple",
+    "profiles",
+    "notes",
+    "note",
+    "milestones",
+    "photos",
+    "videos_diarios",
+    "events",
+    "buscar",
+  ])
+    expect(keys).toContain(key);
 });
