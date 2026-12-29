@@ -288,7 +288,7 @@ const routes = [
   const active = routes.filter(
     (r) => !["mundo", "consejero", "consejero/qa", "citas", "fotos"].includes(r),
   );
-  const configuredSizes = process.env.QA_CHAT_DOCK_ONLY ? [[280,640,4,2],[320,720,3,2],[390,844,3,1],[568,320,3,1],[768,1024,2,2]] : process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
+  const configuredSizes = process.env.QA_CHAT_DOCK_ONLY ? [[280,640,4,2],[320,720,3,2],[390,844,3,1],[568,320,3,1],[768,1024,2,2],[1366,900,1,1]] : process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
     [280, 640, 3, 1],
     [320, 720, 4, 1.25],
     [360, 780, 3, 1],
@@ -419,7 +419,11 @@ const routes = [
           !(process.env.QA_CHAT_DOCK_ONLY&&await page.locator(".chat-page").getAttribute("data-chat-layout")==="scroll")
         )
           throw Error("Composer behind navigation " + JSON.stringify(m.composer));
-        if(r==="mensajes"&&(process.env.QA_CHAT_DOCK_ONLY||fontScale>=2)&&!(width>=540&&height<=500)){
+        if(r==="mensajes"&&process.env.QA_CHAT_DOCK_ONLY&&width>=1100){
+          if(await page.locator(".chat-page").getAttribute("data-chat-layout")!=="rail")throw Error("Desktop rail changed");
+          if(!m.composer||m.composer.x<m.nav.right-2||m.composer.bottom>height+2)throw Error("Desktop composer not reachable alongside rail");
+        }
+        if(r==="mensajes"&&width<1100&&(process.env.QA_CHAT_DOCK_ONLY||fontScale>=2)&&!(width>=540&&height<=500)){
           const mode=await page.locator(".chat-page").getAttribute("data-chat-layout");
           const geometry=()=>page.evaluate(()=>{const c=document.querySelector(".chat-composer").getBoundingClientRect(),n=document.querySelector(".area-nav").getBoundingClientRect(),pane=document.querySelector(".chat-reading");return {bottom:c.bottom,top:c.top,nav:n.top,pane:pane.clientHeight,scroll:pane.scrollHeight};});
           if(mode==="dock"){
