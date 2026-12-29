@@ -715,6 +715,9 @@ const bSession={...session,user:bUser,access_token:bJwt,refresh_token:"synthetic
       await first.locator("img").waitFor({state:"detached",timeout:6500});
       assert.equal(await page.evaluate(async url=>{try{await fetch(url);return true;}catch{return false;}},old),false);
     }finally{scopeReleaseResolve();}
+    // Lease expiry removes the entire private book, collapsing scroll to top.
+    // Once scope returns, enter the near viewport again before decoding.
+    await first.scrollIntoViewIfNeeded({timeout:15000});
     await first.locator('img[src^="blob:"]').waitFor({timeout:15000});
     assert.notEqual(await first.locator("img").getAttribute("src"),old);
   });
