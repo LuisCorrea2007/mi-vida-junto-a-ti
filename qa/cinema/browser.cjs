@@ -493,12 +493,28 @@ const auth = (id) => {
     assert(!mediaLoads.some((x) => x.url === sourceEn), "new source requires consent");
     await B.page.getByRole("button", { name: "Cargar video" }).click();
     await A.page.getByRole("button", { name: "Cargar video" }).click();
-    await B.page.getByRole("button", { name: "Adelantar 10 segundos" }).click();
-    await A.page.waitForFunction(() => {
-      const v = document.querySelector("video");
-      return v && v.currentTime >= 0;
-    });
-    assert(writes.some((x) => x.table === "ne_cinema_change" && x.p._action === "seek"));
+    // The authenticated RPC verifies scope asynchronously. Wait for the real
+    // intercepted B command and accepted revision; currentTime>=0 is not a
+    // synchronization barrier. First reset to zero so forward movement is
+    // observable even on this short (six-second) generated fixture.
+    const seekFromB=async(name)=>{
+      const revision=room.revision,before=writes.length;
+      await B.page.getByRole("button",{name}).click();
+      for(let i=0;i<200&&room.revision===revision;i++)await new Promise(r=>setTimeout(r,50));
+      const command=writes.slice(before).find(x=>x.id===b&&x.table==="ne_cinema_change"&&x.p._action==="seek");
+      assert(command,"Authenticated peer seek reached intercepted RPC");
+      assert.equal(command.p._revision,revision);
+      assert.equal(room.revision,revision+1,"Shared seek was accepted exactly once");
+      assert.equal(room.actor_id,b);
+      return command.p._position;
+    };
+    const resetPosition=await seekFromB("Retroceder 10 segundos");
+    assert.equal(resetPosition,0);
+    await A.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime<0.75;},{},{timeout:12000});
+    await B.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime<0.75;},{},{timeout:12000});
+    const advanced=await seekFromB("Adelantar 10 segundos");
+    assert(advanced>0.5&&advanced<=10.75,"Forward seek requested a positive bounded position");
+    await A.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime>0.5;},{},{timeout:12000});
     console.log("PASS language coordination and explicit seek");
     await B.page.evaluate(() => {
       window.__deletedCinemaVideo = document.querySelector("video");
