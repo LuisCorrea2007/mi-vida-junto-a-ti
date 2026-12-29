@@ -93,7 +93,8 @@ let solo = false,
   failReadback = false,
   memberGeneration = 1,
   heldRecipe = null,
-  holdRecipe = false;
+  holdRecipe = false,
+  failCalendar = false;
 const requests = [],
   writes = [],
   errors = [],
@@ -184,6 +185,12 @@ const requests = [],
         }
         return route.fulfill({ status: 201, headers: h, body: "" });
       }
+      if (failCalendar && tab === "events" && !u.searchParams.has("id"))
+        return route.fulfill({
+          status: 503,
+          headers: h,
+          json: { message: "synthetic calendar refresh unavailable" },
+        });
       if (failReadback && tab === "events" && u.searchParams.has("id"))
         return route.fulfill({
           status: 503,
@@ -365,6 +372,51 @@ const requests = [],
       assert.ok(await page.getByRole("button", { name: "Confirmar en el calendario" }).isVisible());
       await page.screenshot({ path: path.join(out, "date-draft-280-text200.png"), fullPage: true });
       assert.equal(writes.length, 1);
+    });
+    await test("ambiguous marker survives SPA route leave; offline and failed calendar cannot approve discard", async () => {
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "";
+        window.__dateSpaSentinel = "same-document";
+      });
+      uncertain = true;
+      await page.locator("#idea-title").fill("QA second uncertain proposal");
+      await page.getByRole("button", { name: "Confirmar en el calendario" }).click();
+      await page.getByRole("button", { name: "Reintentar la misma propuesta" }).waitFor();
+      assert.equal(writes.length, 2);
+      await page.locator('a[href="/planes"]').first().click();
+      await page.waitForURL("**/planes");
+      await page.getByRole("link", { name: "Encontrar ideas" }).click();
+      await page.getByText(/Una propuesta pudo haberse guardado/).waitFor();
+      assert.equal(await page.evaluate(() => window.__dateSpaSentinel), "same-document");
+      assert.equal(await page.locator("#idea-title").count(), 0);
+      assert.ok(await page.getByRole("button", { name: "Ya revisé el calendario" }).isDisabled());
+      await ctx.setOffline(true);
+      await page.waitForFunction(() => !navigator.onLine);
+      assert.ok(
+        await page.getByRole("button", { name: "Revisar calendario", exact: true }).isDisabled(),
+      );
+      assert.ok(await page.getByRole("button", { name: "Ya revisé el calendario" }).isDisabled());
+      failCalendar = true;
+      await ctx.setOffline(false);
+      await page.waitForFunction(() => navigator.onLine);
+      await page.getByRole("button", { name: "Revisar calendario", exact: true }).click();
+      await page
+        .getByText("No se pudo comprobar un calendario actualizado. Reintenta con conexión.", {
+          exact: true,
+        })
+        .waitFor();
+      assert.ok(await page.getByRole("button", { name: "Ya revisé el calendario" }).isDisabled());
+      failCalendar = false;
+      await page.getByRole("button", { name: "Revisar calendario", exact: true }).click();
+      await page.getByRole("button", { name: "Ya revisé el calendario" }).waitFor();
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll("button")).some(
+          (b) => b.textContent?.trim() === "Ya revisé el calendario" && !b.disabled,
+        ),
+      );
+      await page.getByRole("button", { name: "Ya revisé el calendario" }).click();
+      await page.getByText(/Una propuesta pudo haberse guardado/).waitFor({ state: "hidden" });
+      assert.equal(writes.length, 2, "review must not insert or retry anything");
     });
   } finally {
     await browser.close();

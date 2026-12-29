@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CalendarHeart, Compass, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { useDateScope } from "@/hooks/use-date-scope";
+import { dateReviewRegistry } from "@/lib/date-review";
 import { scopeKey } from "@/lib/date-scope";
 import { localDateKey } from "@/lib/flow";
 import {
@@ -20,6 +21,7 @@ import {
   loadDateIdeas,
   verifyDateScope,
   dateProposalStore,
+  verifyCalendarOwnerReview,
   type DateScope,
 } from "@/lib/date-planner-data";
 import { Button } from "@/components/ui/button";
@@ -52,22 +54,62 @@ export function DatePlanner({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempting, setAttempting] = useState(false),
-    [lostAttempt, setLostAttempt] = useState(false),
+    [lostAttempt, setLostAttempt] = useState(() => dateReviewRegistry.has(owner)),
     [seenCalendar, setSeenCalendar] = useState(false);
   const qc = useQueryClient();
+  const [reviewBusy, setReviewBusy] = useState(false),
+    [online, setOnline] = useState(() => typeof navigator !== "undefined" && navigator.onLine);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    const down = () => {
+      setOnline(false);
+      setSeenCalendar(false);
+    };
+    const up = () => {
+      setOnline(true);
+      setSeenCalendar(false);
+    };
+    window.addEventListener("offline", down);
+    window.addEventListener("online", up);
+    return () => {
+      mounted.current = false;
+      window.removeEventListener("offline", down);
+      window.removeEventListener("online", up);
+    };
+  }, []);
+  const markAttempt = useCallback(
+    (pending: boolean) => {
+      if (pending) dateReviewRegistry.mark(owner);
+      else dateReviewRegistry.clear(owner);
+      setAttempting(pending);
+    },
+    [owner],
+  );
   const reportLost = useCallback(() => {
+    dateReviewRegistry.mark(owner);
     setAttempting(false);
     setLostAttempt(true);
     setSeenCalendar(false);
-  }, []);
-  async function reviewCalendar() {
+  }, [owner]);
+  async function reviewCalendar(confirm = false) {
+    if (reviewBusy || !navigator.onLine || !mounted.current) return;
+    setReviewBusy(true);
     setSeenCalendar(false);
     document.getElementById("ne-calendar-events")?.scrollIntoView({ block: "start" });
     try {
-      await qc.refetchQueries({ queryKey: ["events"], type: "active" }, { throwOnError: true });
-      setSeenCalendar(true);
-    } catch {
-      toast.error("No se pudo actualizar el calendario. Reintenta.");
+      const ok = await verifyCalendarOwnerReview(qc, owner, () => mounted.current);
+      if (!mounted.current) return;
+      if (!ok) {
+        toast.error("No se pudo comprobar un calendario actualizado. Reintenta con conexión.");
+        return;
+      }
+      if (confirm) {
+        dateReviewRegistry.clear(owner);
+        setLostAttempt(false);
+      } else setSeenCalendar(true);
+    } finally {
+      if (mounted.current) setReviewBusy(false);
     }
   }
 
@@ -108,17 +150,19 @@ export function DatePlanner({
         <div role="alert" className="rounded-2xl border p-3 space-y-2 text-sm">
           <p>
             Una propuesta pudo haberse guardado antes de que cambiara el espacio. Revisa el
-            calendario para evitar duplicarla.
+            calendario para evitar duplicarla. El aviso se mantiene al navegar en esta sesión, no al
+            recargar completamente la página.
           </p>
-          <Button variant="outline" onClick={reviewCalendar}>
+          <Button
+            variant="outline"
+            disabled={!online || reviewBusy}
+            onClick={() => void reviewCalendar()}
+          >
             Revisar calendario
           </Button>{" "}
           <Button
-            disabled={!seenCalendar}
-            onClick={() => {
-              setLostAttempt(false);
-              setSeenCalendar(false);
-            }}
+            disabled={!seenCalendar || !online || reviewBusy}
+            onClick={() => void reviewCalendar(true)}
           >
             Ya revisé el calendario
           </Button>
@@ -130,7 +174,7 @@ export function DatePlanner({
             owner={owner}
             initialDate={initialDate}
             onBusy={setBusy}
-            onAttempt={setAttempting}
+            onAttempt={markAttempt}
             onLostAttempt={reportLost}
             onSaved={() => {
               setOpen(false);
@@ -225,7 +269,8 @@ function PlannerForm({
     [draft, setDraft] = useState<DateDraft | null>(null),
     [saving, setSaving] = useState(false);
   const [ambiguous, setAmbiguous] = useState(false),
-    [calendarReviewed, setCalendarReviewed] = useState(false);
+    [calendarReviewed, setCalendarReviewed] = useState(false),
+    [reviewBusy, setReviewBusy] = useState(false);
   const attempt = useRef(createDateAttempt()).current;
   const request = useRef<AbortController | null>(null),
     alive = useRef(true),
@@ -247,6 +292,7 @@ function PlannerForm({
     if (!ready) {
       request.current?.abort();
       setLoading(false);
+      setCalendarReviewed(false);
     }
   }, [ready]);
   const operation = () => {
@@ -360,6 +406,30 @@ function PlannerForm({
       lock.current = false;
       onBusy(false);
       if (alive.current) setSaving(false);
+    }
+  }
+  async function reviewAmbiguous(confirm = false) {
+    if (!current() || reviewBusy || lock.current || !attempt.pending()) return;
+    const live = operation();
+    setReviewBusy(true);
+    setCalendarReviewed(false);
+    document.getElementById("ne-calendar-events")?.scrollIntoView({ block: "start" });
+    try {
+      const ok = await verifyCalendarOwnerReview(qc, scope.owner, live);
+      if (!live()) return;
+      if (!ok) {
+        toast.error("No se pudo comprobar un calendario actualizado. Reintenta con conexión.");
+        return;
+      }
+      if (confirm) {
+        attempt.clear();
+        setAmbiguous(false);
+        onAttempt(false);
+        setDraft(null);
+        setError("");
+      } else setCalendarReviewed(true);
+    } finally {
+      if (alive.current) setReviewBusy(false);
     }
   }
   if (!ready) return null;
@@ -566,32 +636,16 @@ function PlannerForm({
               </p>
               <Button
                 variant="outline"
-                onClick={() => {
-                  setCalendarReviewed(false);
-                  document.getElementById("ne-calendar-events")?.scrollIntoView({ block: "start" });
-                  void qc
-                    .refetchQueries(
-                      { queryKey: ["events"], type: "active" },
-                      { throwOnError: true },
-                    )
-                    .then(() => {
-                      if (alive.current) setCalendarReviewed(true);
-                    })
-                    .catch(() => toast.error("No se pudo actualizar el calendario. Reintenta."));
-                }}
+                disabled={reviewBusy}
+                onClick={() => void reviewAmbiguous()}
               >
                 Revisar calendario
               </Button>
               {calendarReviewed && (
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    attempt.clear();
-                    setAmbiguous(false);
-                    onAttempt(false);
-                    setDraft(null);
-                    setError("");
-                  }}
+                  disabled={reviewBusy}
+                  onClick={() => void reviewAmbiguous(true)}
                 >
                   Ya revisé; descartar propuesta
                 </Button>
@@ -601,7 +655,7 @@ function PlannerForm({
           <div className="flex flex-wrap gap-2">
             <Button
               className="rounded-full min-h-11"
-              disabled={saving || !draft.title.trim() || !draft.date}
+              disabled={saving || reviewBusy || !draft.title.trim() || !draft.date}
               onClick={() => void save()}
             >
               {saving
