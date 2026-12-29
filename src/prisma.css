@@ -832,3 +832,92 @@ html[data-ne-visual] .ne-dialog-footer > .ne-button {max-width:100%;white-space:
   html[data-ne-visual] .ne-preference-toggle {appearance:auto;-webkit-appearance:auto;background:Canvas!important;box-shadow:none;border:none;inline-size:26px;block-size:26px;flex-basis:26px;}
   html[data-ne-visual] :is(.ne-menu-item[data-highlighted],.lumen-segment[data-state=active],.section-chip.is-active,.calendar-day[aria-pressed="true"]) {outline:2px solid Highlight;color:HighlightText!important;background:Highlight!important;}
 }
+
+/* NAVEGACIÓN FLUIDA — preserve five destinations; compact floating lens, native
+   anchors and grouped contextual menu. No extra blur or palette variables. */
+.prisma-app .shell-skip-link {
+  position:fixed; inset-block-start:max(8px,env(safe-area-inset-top,0px)); inset-inline-start:8px;
+  z-index:100; max-inline-size:calc(100% - 16px); min-block-size:44px;
+  display:inline-flex; align-items:center; padding:10px 16px;
+  background:var(--ne-visual-panel,var(--card)); color:var(--foreground);
+  border:2px solid var(--primary); border-radius:var(--prisma-control-radius);
+  transform:translateY(calc(-100% - 24px)); clip-path:inset(100%);
+}
+.prisma-app .shell-skip-link:focus-visible {transform:none;clip-path:none;outline:2px solid var(--primary);outline-offset:2px;}
+.prisma-app main#contenido-principal:focus-visible {outline:2px solid var(--primary);outline-offset:-2px;}
+.prisma-app .feature-navigation-tools {
+  display:flex; flex-wrap:wrap; width:100%; gap:8px; align-items:center; justify-content:space-between;
+  min-width:0;
+}
+.prisma-app .feature-navigation-tools :is(.feature-back,.feature-sections) {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  width:max-content; max-width:100%; min-width:0; min-height:44px; height:auto;
+  padding:8px 12px; border-radius:var(--prisma-control-radius);
+  font-size:.85rem; font-weight:650; line-height:1.25; text-align:start;
+  color:var(--foreground); background:var(--ne-visual-panel,var(--card));
+  border:1px solid var(--ne-visual-control-border,var(--border));
+}
+.prisma-app .feature-navigation-tools :is(.feature-back,.feature-sections) > span {
+  white-space:normal; word-break:normal; overflow-wrap:normal; min-width:0;
+}
+.prisma-app .feature-sections > svg {flex:none;}
+.prisma-app .feature-sections:hover,.prisma-app .feature-sections[data-state=open] {
+  color:var(--primary);background:var(--ne-visual-secondary,var(--secondary));
+}
+.prisma-app .feature-navigation-tools :is(.feature-back,.feature-sections):focus-visible,
+.prisma-app .area-nav-link:focus-visible {
+  outline:2px solid var(--primary);outline-offset:-2px;
+}
+.feature-sections-menu {
+  width:min(300px,calc(100vw - 16px)); min-width:0; max-width:calc(100vw - 16px);
+  overscroll-behavior:contain;
+}
+.feature-sections-menu .feature-sections-label {
+  display:flex; align-items:center; gap:8px; font-weight:700;
+  white-space:normal; overflow-wrap:anywhere;
+}
+.feature-sections-menu .feature-sections-label svg {flex:none;}
+.feature-sections-menu .ne-menu-item {
+  min-height:44px; height:auto; padding-block:8px; padding-inline:12px;
+  white-space:normal; overflow-wrap:anywhere; text-align:start;
+}
+.feature-sections-menu .ne-menu-item > span {flex:1;min-width:0;}
+.feature-sections-menu .ne-menu-item > .feature-sections-check {margin-inline-start:auto;color:currentColor;flex:none;}
+html[data-ne-visual] .feature-sections-menu .ne-menu-item[aria-current=page] {font-weight:700; color:var(--primary);}
+html[data-ne-visual] .prisma-app .area-nav-list::before {border-radius:var(--prisma-control-radius);}
+.prisma-app .area-nav-link > span:not(.lumen-nav-link-dot) {max-width:100%;white-space:nowrap;}
+/* Larger tablet screens benefit from a centered dock, rather than content-wide chrome. */
+@media(min-width:640px) and (max-width:1099px) and (min-height:501px) {
+  html[data-ne-visual] .prisma-app .area-nav {
+    left:50%; right:auto; width:min(540px,calc(100% - 32px)); transform:translateX(-50%);
+  }
+}
+@media (orientation:landscape) and (max-height:500px) and (min-width:540px) and (max-width:1099px) {
+  html[data-ne-visual] .prisma-app .area-nav {overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;}
+  html[data-ne-visual] .prisma-app .area-nav-list {min-height:220px;}
+  html[data-ne-visual] .prisma-app .area-nav-link {min-height:44px;}
+  html[data-ne-visual] .prisma-app .area-nav-link.is-active {
+    background:var(--ne-visual-secondary)!important;box-shadow:inset 0 0 0 1px var(--ne-visual-control-border);
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .prisma-app .shell-skip-link,.prisma-app .feature-navigation-tools :is(.feature-back,.feature-sections) {
+    animation:none!important;transition:none!important;
+  }
+}
+@media(forced-colors:active) {
+  .prisma-app .shell-skip-link,.prisma-app .feature-navigation-tools :is(.feature-back,.feature-sections) {
+    color:ButtonText!important;background:ButtonFace!important;border-color:ButtonText!important;
+  }
+  .prisma-app :is(.shell-skip-link,.area-nav-link,.feature-back,.feature-sections):focus-visible,
+  .prisma-app main#contenido-principal:focus-visible {outline:2px solid Highlight!important;}
+  html[data-ne-visual] .feature-sections-menu .ne-menu-item[aria-current=page] {
+    color:CanvasText!important;text-decoration:underline;
+  }
+  html[data-ne-visual] .feature-sections-menu .ne-menu-item[aria-current=page][data-highlighted] {
+    color:HighlightText!important;background:Highlight!important;
+  }
+}
+@media(forced-colors:active) and (orientation:landscape) and (max-height:500px) and (min-width:540px) and (max-width:1099px) {
+  html[data-ne-visual] .prisma-app .area-nav-link.is-active {background:Highlight!important;color:HighlightText!important;}
+}
