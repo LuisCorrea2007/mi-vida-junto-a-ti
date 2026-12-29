@@ -273,6 +273,8 @@ async function geometry(page,spec){
     for(const spec of [
       {width:280,height:640,dpr:4,text:100,night:false,photo:true},
       {width:320,height:720,dpr:3,text:200,night:true,photo:true,reduced:true},
+      {width:360,height:780,dpr:3,text:200,night:false,photo:true},
+      {width:390,height:844,dpr:3,text:200,night:true,photo:true},
       {width:702,height:556,dpr:1,text:100,night:false,photo:true},
       {width:702,height:556,dpr:1,text:100,night:true,photo:true},
       {width:1366,height:900,dpr:1,text:100,night:true,photo:true,reduced:true},
