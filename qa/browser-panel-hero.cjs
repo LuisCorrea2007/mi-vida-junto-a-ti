@@ -277,6 +277,7 @@ async function geometry(page,spec){
       {width:390,height:844,dpr:3,text:200,night:true,photo:true},
       {width:702,height:556,dpr:1,text:100,night:false,photo:true},
       {width:702,height:556,dpr:1,text:100,night:true,photo:true},
+      {width:768,height:1024,dpr:2,text:100,night:false,photo:true},
       {width:1366,height:900,dpr:1,text:100,night:true,photo:true,reduced:true},
       {width:390,height:844,dpr:3,text:100,night:false,photo:false},
     ]){

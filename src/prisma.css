@@ -984,6 +984,8 @@ html[data-ne-visual] .prisma-app .area-nav-list::before {border-radius:var(--pri
 .prisma-app .glass-panel-hero .glass-hero-row {
   display:flex;align-items:center;gap:inherit;min-width:0;width:100%;
 }
+/* A real, loaded cover must not vanish in the 640–767px breakpoint gap. */
+.prisma-app .glass-panel-hero .glass-hero-art.has-photo {display:flex;}
 .prisma-app .glass-panel-hero .lumen-elapsed {
   display:flex; flex-wrap:wrap; align-items:baseline; column-gap:.24em; row-gap:.1em;
   font-size:clamp(2.2rem,7vw,4.8rem)!important; line-height:1.05;

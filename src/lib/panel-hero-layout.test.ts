@@ -9,3 +9,8 @@ test("panel hero preserves dynamic text with separate decorative quote and row",
   expect(source.match(/className="hero-quote-mark" aria-hidden="true"/g)?.length).toBe(2);
   expect(source).toContain('src={cover}');
 });
+
+test("a loaded authorized photo is visible in the hero at intermediate viewport widths", async () => {
+  const css = await Bun.file(new URL("../prisma.css", import.meta.url)).text();
+  expect(css).toContain(".prisma-app .glass-panel-hero .glass-hero-art.has-photo {display:flex;}");
+});
