@@ -11,6 +11,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { applyAppearance, currentAppearance } from "@/lib/appearance";
 import { createReleaseChecker, RECONNECT_BACKOFF } from "@/lib/release-update";
+import { createWorkerRefresh, registerAppWorker } from "@/lib/worker-update";
 import { createAuthRefreshPolicy } from "@/lib/performance-policy";
 import { createAccountCache } from "@/lib/account-cache";
 import { keys, del } from "idb-keyval";
@@ -198,24 +199,30 @@ function RootComponent() {
     };
   }, [router, queryClient]);
 
-  // Guarda la interfaz para usarla sin internet (solo en la app publicada).
-  useEffect(() => {
-    if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/app-sw.js", { scope: "/" }).catch(() => {});
-  }, []);
-
   useEffect(() => {
     if (!import.meta.env.PROD) return;
     const controller = new AbortController();
+    const eligible = () => !controller.signal.aborted && document.visibilityState==="visible" && navigator.onLine;
+    const refreshWorker="serviceWorker" in navigator?createWorkerRefresh({
+      now:()=>performance.now(),eligible,register:registerAppWorker,
+    }):null;
+    // Recover stale script registrations on app launch without forcing a
+    // page reload. User-auth state and unsaved form data remain untouched.
+    void refreshWorker?.("launch");
     const check = createReleaseChecker(import.meta.env.VITE_APP_RELEASE, {
       now: Date.now,
       fetch: (url, init) => window.fetch(url, init),
     });
     const checkVisible = (reconnect = false) => {
-      if (document.visibilityState === "visible" && navigator.onLine)
+      if (eligible()) {
+        void refreshWorker?.(reconnect?"reconnect":"visible");
         void check(controller.signal, reconnect).then((updated) => {
-          if (updated && !controller.signal.aborted) setNewRelease(true);
+          if (updated && !controller.signal.aborted) {
+            void refreshWorker?.("release");
+            setNewRelease(true);
+          }
         });
+      }
     };
     const visible = () => checkVisible();
     let reconnectTimer: number | undefined;

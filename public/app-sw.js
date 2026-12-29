@@ -1,5 +1,5 @@
 // No authenticated pages, private requests, signed URLs or user content enter Cache Storage.
-const CACHE = "nuestro-espacio-v6";
+const CACHE = "nuestro-espacio-v7";
 const OFFLINE = "/offline.html";
 const MAX_ASSETS = 100;
 const PREF_KEY = "ne-push-preference-v1";

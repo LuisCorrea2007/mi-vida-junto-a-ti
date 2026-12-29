@@ -1,3 +1,4 @@
+import { registerAppWorker } from "@/lib/worker-update";
 import { supabase } from "@/integrations/supabase/client";
 import { sendPushToPartner } from "@/lib/push.functions";
 import { notifyAfterSave } from "@/lib/flow";
@@ -107,7 +108,7 @@ export function pushSupported() {
 }
 
 async function pushRegistration() {
-  return navigator.serviceWorker.register("/app-sw.js", { scope: "/" });
+  return registerAppWorker();
 }
 
 let deviceEpoch = 0;

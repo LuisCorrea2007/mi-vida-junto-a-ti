@@ -33,24 +33,28 @@ fs.mkdirSync(out, { recursive: true });
     // No scripts other than our test registrations, no backend/session dependencies.
     await page.goto(app + "/offline.html");
     await page.evaluate(async () => {
-      await (
-        await caches.open("nuestro-espacio-v4")
-      ).put("/legacy-test", new Response("synthetic obsolete cache marker"));
-      await navigator.serviceWorker.register("/app-sw.js", { scope: "/" });
+      for(const old of ["nuestro-espacio-v3","nuestro-espacio-v4","nuestro-espacio-v6"])
+        await (await caches.open(old)).put("/legacy-test",new Response("synthetic obsolete cache marker"));
+      await (await caches.open("qa-unrelated")).put("/unrelated-marker",new Response("keep"));
+      localStorage.setItem("qa-session-sentinel","keep");
+      await navigator.serviceWorker.register("/app-sw.js", { scope: "/",updateViaCache:"none" });
       await navigator.serviceWorker.ready;
     });
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     const initial = await page.evaluate(async () => ({
       names: await caches.keys(),
-      paths: (await (await caches.open("nuestro-espacio-v6")).keys()).map(
+      unrelated: await (await caches.match("/unrelated-marker")).text(),
+      session:localStorage.getItem("qa-session-sentinel"),
+      paths: (await (await caches.open("nuestro-espacio-v7")).keys()).map(
         (r) => new URL(r.url).pathname,
       ),
     }));
-    assert.ok(initial.names.includes("nuestro-espacio-v6"));
-    assert.ok(!initial.names.includes("nuestro-espacio-v4"));
+    assert.ok(initial.names.includes("nuestro-espacio-v7"));
+    assert.ok(!initial.names.some(n=>["nuestro-espacio-v3","nuestro-espacio-v4","nuestro-espacio-v6"].includes(n)));
+    assert.ok(initial.names.includes("qa-unrelated"));assert.equal(initial.unrelated,"keep");assert.equal(initial.session,"keep");
     assert.ok(initial.paths.includes("/offline.html"));
     evidence.checks.push({
-      name: "v6 activation drops v4 synthetic cache and keeps offline shell",
+      name: "v7 activation drops legacy app caches only, preserves session and offline shell",
       initial,
     });
     const root = await ctx.request.get(app + "/");
@@ -82,7 +86,7 @@ fs.mkdirSync(out, { recursive: true });
             vary: headers.vary,
           });
         }
-        const cache = await caches.open("nuestro-espacio-v6");
+        const cache = await caches.open("nuestro-espacio-v7");
         return { results, paths: (await cache.keys()).map((r) => new URL(r.url).pathname) };
       },
       candidates.slice(0, 8),
@@ -105,7 +109,7 @@ fs.mkdirSync(out, { recursive: true });
       );
     });
     const finalPaths = await page.evaluate(async () =>
-      (await (await caches.open("nuestro-espacio-v6")).keys()).map((r) => new URL(r.url).pathname),
+      (await (await caches.open("nuestro-espacio-v7")).keys()).map((r) => new URL(r.url).pathname),
     );
     for (const p of ["/manifest.json", "/favicon.png", "/", "/panel", "/auth"])
       assert.ok(!finalPaths.includes(p));

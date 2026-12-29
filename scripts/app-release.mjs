@@ -35,9 +35,7 @@ export function appRelease(root, publicConfig = {}) {
         entry.isFile() &&
         path !== "src/routeTree.gen.ts" &&
         !/\.test\.[jt]sx?$/.test(path) &&
-        /\.(?:[cm]?js|[cm]?ts|tsx|jsx|css|html|json|svg|png|jpe?g|webp|avif|ico|woff2?|txt)$/i.test(
-          path,
-        )
+        (path === "public/_headers" || /\.(?:[cm]?js|[cm]?ts|tsx|jsx|css|html|json|svg|png|jpe?g|webp|avif|ico|woff2?|txt)$/i.test(path))
       )
         files.push(path);
     }
