@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex"><title>Recuperar Nuestro Espacio</title>
+<style>html{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;background:#eff2fb;color:#25304c}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:16px;box-sizing:border-box}main{max-width:440px;width:100%;padding:24px;box-sizing:border-box;border:1px solid #d9dfeb;border-radius:24px;background:#fff;box-shadow:0 12px 40px #28385e20;overflow-wrap:anywhere}h1{font-size:1.5rem;line-height:1.25;margin:0}button,a{font:inherit;min-height:44px;box-sizing:border-box}button{width:100%;background:#31568f;color:white;border:0;border-radius:14px;padding:12px;font-weight:600;cursor:pointer}button:disabled{opacity:.7;cursor:default}a{color:#194f9b;display:inline-block;padding:12px 0}p{margin:14px 0}@media(prefers-color-scheme:dark){html{background:#151c29;color:#edf2fc}main{background:#222d41;border-color:#495774}a{color:#b2d0ff}button{background:#365f9c}}</style></head>
+<body><main><h1>Recuperar Nuestro Espacio</h1><p>Actualiza la aplicación si quedó en blanco o cargó una versión antigua. Tus mensajes, recuerdos y sesión se conservan.</p><button id="update" type="button">Actualizar y abrir</button><p id="status" role="status" aria-live="polite"></p><a href="/panel">Abrir el panel normalmente</a><noscript><p>Activa JavaScript y vuelve a intentarlo.</p></noscript></main>
+<script>
+(() => {
+ const button=document.getElementById("update"),status=document.getElementById("status");
+ const url="/app-sw.js?recovery=1",expected=new URL(url,location.origin).href;
+ function deadline(promise, ms) {
+   let timeout;
+   return Promise.race([promise,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error("timeout")),ms);})]).finally(()=>clearTimeout(timeout));
+ }
+ function activated() { return navigator.serviceWorker.controller?.scriptURL === expected; }
+ function waitForController() {
+   return new Promise((resolve,reject)=>{
+     let timer;
+     const done=()=>{if(!activated())return;clearTimeout(timer);navigator.serviceWorker.removeEventListener("controllerchange",done);resolve();};
+     navigator.serviceWorker.addEventListener("controllerchange",done);
+     timer=setTimeout(()=>{navigator.serviceWorker.removeEventListener("controllerchange",done);reject(new Error("timeout"));},12000);
+     done();
+   });
+ }
+ button.addEventListener("click",async()=>{
+   if(button.disabled)return;
+   if(!navigator.onLine){status.textContent="Conéctate a Internet y vuelve a intentarlo.";return;}
+   button.disabled=true;status.textContent="Actualizando la aplicación…";
+   try{
+     if(!("serviceWorker" in navigator)){location.replace("/panel");return;}
+     const reg=await deadline(navigator.serviceWorker.register(url,{scope:"/",updateViaCache:"none"}),10000);
+     await deadline(reg.update(),10000);
+     await waitForController();
+     location.replace("/panel");
+   }catch{
+     status.textContent="No se pudo completar la actualización. Intenta de nuevo con conexión estable; no necesitas borrar tus datos.";
+     button.disabled=false;
+   }
+ });
+})();
+</script></body></html>

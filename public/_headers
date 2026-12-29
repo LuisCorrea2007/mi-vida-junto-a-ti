@@ -6,3 +6,5 @@
   Service-Worker-Allowed: /
 /offline.html
   Cache-Control: no-cache, must-revalidate, max-age=0
+/recuperar.html
+  Cache-Control: no-cache, no-store, must-revalidate, max-age=0

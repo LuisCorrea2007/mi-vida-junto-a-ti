@@ -26,6 +26,7 @@ import prismaCss from "../prisma.css?url";
 import nocturnaCss from "../nocturna.css?url";
 import entryCss from "../entry.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import bootRecovery from "../lib/boot-recovery.js?raw";
 
 function NotFoundComponent() {
   return (
@@ -140,6 +141,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="es">
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: bootRecovery }} />
       </head>
       <body>
         {children}
@@ -157,6 +159,8 @@ function RootComponent() {
   const [reconnected, setReconnected] = useState(false);
   const [newRelease, setNewRelease] = useState(false);
   useEffect(() => {
+    document.documentElement.dataset["neBootReady"] = "1";
+    window.dispatchEvent(new Event("ne:boot-ready"));
     applyAppearance(currentAppearance());
     // Old versions automatically remembered email/name; keep only explicit consent.
     try {
