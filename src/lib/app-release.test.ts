@@ -39,7 +39,10 @@ it("release digest is stable, changes with shipped app inputs, ignores private a
     const changed = appRelease(root);
     expect(changed).not.toBe(original);
     put("public/icon.png", "D");
-    expect(appRelease(root)).not.toBe(changed);
+    const iconChanged=appRelease(root);
+    expect(iconChanged).not.toBe(changed);
+    put("public/_headers","/app-sw.js\n  Cache-Control: no-cache");
+    expect(appRelease(root)).not.toBe(iconChanged);
     // Exact effective build inputs matter, regardless of env insertion order.
     const config = {
       VITE_SUPABASE_URL: "https://example.invalid",

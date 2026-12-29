@@ -379,11 +379,11 @@ const results = [],
       const caches = await page.evaluate(async () => {
         const names = await window.caches.keys();
         if (
-          !names.includes("nuestro-espacio-v6") ||
-          names.some((n) => n.startsWith("nuestro-espacio") && n !== "nuestro-espacio-v6")
+          !names.includes("nuestro-espacio-v7") ||
+          names.some((n) => n.startsWith("nuestro-espacio") && n !== "nuestro-espacio-v7")
         )
           throw new Error("No se activó la caché actual o queda una versión obsoleta");
-        const c = await window.caches.open("nuestro-espacio-v6");
+        const c = await window.caches.open("nuestro-espacio-v7");
         return (await c.keys()).map((k) => new URL(k.url).pathname);
       });
       assert(caches.includes("/offline.html"));
