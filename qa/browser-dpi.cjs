@@ -421,7 +421,10 @@ const routes = [
           throw Error("Composer behind navigation " + JSON.stringify(m.composer));
         if(r==="mensajes"&&process.env.QA_CHAT_DOCK_ONLY&&width>=1100){
           if(await page.locator(".chat-page").getAttribute("data-chat-layout")!=="rail")throw Error("Desktop rail changed");
-          if(!m.composer||m.composer.x<m.nav.right-2||m.composer.bottom>height+2)throw Error("Desktop composer not reachable alongside rail");
+          await page.locator(".chat-composer").scrollIntoViewIfNeeded();
+          const c=await page.locator(".chat-composer").boundingBox(),n=await page.locator(".area-nav").boundingBox();
+          if(!c||!n||c.x<n.x+n.width-2||c.y<0||c.y+c.height>height+2)throw Error("Desktop composer not reachable alongside rail");
+          if(!await page.getByRole("button",{name:"Enviar",exact:true}).isVisible())throw Error("Desktop send control unreachable");
         }
         if(r==="mensajes"&&width<1100&&(process.env.QA_CHAT_DOCK_ONLY||fontScale>=2)&&!(width>=540&&height<=500)){
           const mode=await page.locator(".chat-page").getAttribute("data-chat-layout");
