@@ -651,6 +651,7 @@ const bSession={...session,user:bUser,access_token:bJwt,refresh_token:"synthetic
     await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
     // Ensure the current preview is already loaded; only a new explicitly
     // prepared image retrieval can synchronously simulate unlink.
+    await page.locator("figure").first().scrollIntoViewIfNeeded();
     await page.locator('figure img[src^="blob:"]').first().waitFor();
     unlinkOnPrintPhoto=true;
     await print.click();
@@ -670,6 +671,7 @@ const bSession={...session,user:bUser,access_token:bJwt,refresh_token:"synthetic
     await recap.getByRole("link",{name:"Libro 2020"}).click();
     await page.getByRole("button",{name:"Imprimir / PDF"}).waitFor();
     const first=page.locator("figure").first();
+    await first.scrollIntoViewIfNeeded();
     await first.locator('img[src^="blob:"]').waitFor();
     const firstUrl=await first.locator("img").getAttribute("src");
     await page.locator("figure").last().scrollIntoViewIfNeeded();
@@ -690,6 +692,7 @@ const bSession={...session,user:bUser,access_token:bJwt,refresh_token:"synthetic
   await test("Libro privado: verificación periódica estable y vencimiento sin evento Realtime",async()=>{
     await page.goto(app+"/libro?year=2020");
     const first=page.locator("figure").first();
+    await first.scrollIntoViewIfNeeded();
     await first.locator('img[src^="blob:"]').waitFor();
     await page.waitForTimeout(1500); // allow near-viewport downloads to settle
     const old=await first.locator("img").getAttribute("src"),before=scopeReads;
@@ -750,6 +753,7 @@ const bSession={...session,user:bUser,access_token:bJwt,refresh_token:"synthetic
     });
     await page.goto(app+"/libro?year=2020");
     const photo=page.locator("figure").first();
+    await photo.scrollIntoViewIfNeeded();
     await photo.getByText("Sin vista previa",{exact:true}).waitFor();
     assert.equal(await photo.locator("img").count(),0);
     assert.equal(await page.evaluate(()=>window.__historyDecodes),0);
