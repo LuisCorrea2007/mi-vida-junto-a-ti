@@ -109,7 +109,8 @@ function ElapsedHero({ since }: { since: string }) {
     <>
       <p className="lumen-together-label">Nuestra historia, día a día</p>
       <h1 className="lumen-elapsed mt-2 text-4xl font-bold tracking-tight sm:text-6xl">
-        {elapsed.dias.toLocaleString("es")} <span>días juntos</span>
+        <span className="lumen-elapsed-number">{elapsed.dias.toLocaleString("es")}</span>{" "}
+        <span className="lumen-elapsed-unit">días juntos</span>
       </h1>
       <div
         className="lumen-clock mt-3 flex gap-2 tabular-nums"
@@ -250,45 +251,51 @@ function AccountPanel({ userId }: { userId: string }) {
   return (
     <div className="prisma-dashboard space-y-6 lg:space-y-8">
       <section className="glass-panel-hero">
-        <div className="glass-hero-copy">
-          <p className="hub-eyebrow">{greeting(me?.name)}</p>
-          {since ? (
-            <ElapsedHero since={since} />
-          ) : (
-            <div className="mt-3">
-              <h1 className="font-display text-3xl font-semibold">¿Desde cuándo son ustedes?</h1>
-              <Button
-                asChild
-                className="mt-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                <Link to="/ajustes">Añadir fecha de aniversario</Link>
-              </Button>
-            </div>
-          )}
-          {anniversaryIn !== null && (
-            <p className="mt-4 anniversary-badge">
-              {anniversaryIn === 0
-                ? "¡Hoy es su aniversario!"
-                : `Faltan ${anniversaryIn} ${anniversaryIn === 1 ? "día" : "días"} para su aniversario`}
-            </p>
-          )}
-          <p className="mt-6 max-w-xl hero-quote">“{quote}”</p>
+        <div className="glass-hero-row">
+          <div className="glass-hero-copy">
+            <p className="hub-eyebrow">{greeting(me?.name)}</p>
+            {since ? (
+              <ElapsedHero since={since} />
+            ) : (
+              <div className="mt-3">
+                <h1 className="font-display text-3xl font-semibold">¿Desde cuándo son ustedes?</h1>
+                <Button
+                  asChild
+                  className="mt-4 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
+                >
+                  <Link to="/ajustes">Añadir fecha de aniversario</Link>
+                </Button>
+              </div>
+            )}
+            {anniversaryIn !== null && (
+              <p className="mt-4 anniversary-badge">
+                {anniversaryIn === 0
+                  ? "¡Hoy es su aniversario!"
+                  : `Faltan ${anniversaryIn} ${anniversaryIn === 1 ? "día" : "días"} para su aniversario`}
+              </p>
+            )}
+          </div>
+          <div className={cover ? "glass-hero-art has-photo" : "glass-hero-art"} aria-hidden="true">
+            <div className="glass-ring glass-ring-one" />
+            <div className="glass-ring glass-ring-two" />
+            <Heart className="glass-ring-heart" />
+            {cover && (
+              <img
+                src={cover}
+                alt=""
+                className="glass-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+            )}
+          </div>
         </div>
-        <div className={cover ? "glass-hero-art has-photo" : "glass-hero-art"} aria-hidden="true">
-          <div className="glass-ring glass-ring-one" />
-          <div className="glass-ring glass-ring-two" />
-          <Heart className="glass-ring-heart" />
-          {cover && (
-            <img
-              src={cover}
-              alt=""
-              className="glass-cover"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
-            />
-          )}
-        </div>
+        <p className="hero-quote">
+          <span className="hero-quote-mark" aria-hidden="true">“</span>
+          <span className="hero-quote-text">{quote}</span>
+          <span className="hero-quote-mark" aria-hidden="true">”</span>
+        </p>
       </section>
 
       <section className="prisma-quick-panel" aria-label="Accesos rápidos">
