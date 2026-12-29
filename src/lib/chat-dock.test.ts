@@ -14,3 +14,8 @@ test("keyboard/very short screen falls back to accessible flow, rail stays uncha
 test("panned IME visual viewport cannot fit a dock just because its bottom is high",()=>{
  expect(chatDockPlan({...base,visibleTop:455,visibleBottom:705})).toEqual({mode:"scroll",height:0,reserve:90});
 });
+
+test("moderate IME pan cannot use a dock anchored above visual viewport; tiny offset is tolerated",()=>{
+ expect(chatDockPlan({...base,layoutHeight:1000,dockTop:920,visibleTop:500,visibleBottom:940})).toEqual({mode:"scroll",height:0,reserve:88});
+ expect(chatDockPlan({...base,visibleTop:0.5})).toEqual({mode:"dock",height:406,reserve:90});
+});
