@@ -14,13 +14,15 @@ export function useChatDock(){
    if(!composer||!reading)return;
    const main=page.closest<HTMLElement>("main");
    const shell=main?.parentElement;
-   let frame=0,active=true,last="",observedPreceding:Element|null=null;
+   let frame=0,active=true,last="";
+   const observedPreceding=new Set<Element>();
    const measure=()=>{
      if(!active)return;
      const dock=nav.getBoundingClientRect(),body=page.getBoundingClientRect(),viewport=window.visualViewport;
      const plan=chatDockPlan({
        horizontalDock:window.innerWidth<1100&&!window.matchMedia("(orientation:landscape) and (max-height:500px) and (min-width:540px)").matches,
        layoutHeight:window.innerHeight,
+       visibleTop:viewport?.offsetTop??0,
        visibleBottom:viewport?Math.min(window.innerHeight,viewport.offsetTop+viewport.height):window.innerHeight,
        dockTop:dock.top,
        pageTop:body.top+window.scrollY,
@@ -44,8 +46,10 @@ export function useChatDock(){
      if(element)observer?.observe(element);
    }
    const preceding=()=>{
-     const next=main?.previousElementSibling??null;
-     if(observedPreceding!==next){if(observedPreceding)observer?.unobserve(observedPreceding);if(next)observer?.observe(next);observedPreceding=next;}
+     const next=new Set<Element>();
+     for(let element=main?.previousElementSibling??null;element;element=element.previousElementSibling)next.add(element);
+     for(const element of observedPreceding)if(!next.has(element)){observer?.unobserve(element);observedPreceding.delete(element);}
+     for(const element of next)if(!observedPreceding.has(element)){observer?.observe(element);observedPreceding.add(element);}
      schedule();
    };
    preceding();
