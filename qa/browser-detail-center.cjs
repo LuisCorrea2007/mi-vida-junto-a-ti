@@ -170,8 +170,8 @@ async function createContext(browser, i, saved, options = {}) {
         ? profiles.filter((p) => u.searchParams.get("id").includes(p.id))
         : profiles;
     if (tab === "couple_members")
-      data = ids.map((id) => ({ couple_id: "couple-fake", user_id: id }));
-    if (tab === "couples") data = [{ id: "couple-fake", code: "synthetic", created_by: ids[0] }];
+      data = ids.map((id, i) => ({ id: i === 0 ? "44444444-4444-4444-8444-444444444441" : "44444444-4444-4444-8444-444444444442", couple_id: "33333333-3333-4333-8333-333333333333", user_id: id }));
+    if (tab === "couples") data = [{ id: "33333333-3333-4333-8333-333333333333", code: "synthetic", created_by: ids[0] }];
     if (tab === "notifications") data = data.filter((x) => x.user_id === user.id);
     const single = (req.headers().accept || "").includes("vnd.pgrst.object");
     return route.fulfill({ json: single ? (data[0] ?? null) : data, headers });

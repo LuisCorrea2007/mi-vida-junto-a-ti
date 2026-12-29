@@ -192,9 +192,9 @@ async function checkMenu(page,menu,expected,route,dpr) {
       tab === "profiles"
         ? profiles
         : tab === "couple_members"
-          ? ids.map((id) => ({ couple_id: "couple-fake", user_id: id }))
+          ? ids.map((id, i) => ({ id: i === 0 ? "44444444-4444-4444-8444-444444444441" : "44444444-4444-4444-8444-444444444442", couple_id: "33333333-3333-4333-8333-333333333333", user_id: id }))
           : tab === "couples"
-            ? [{ id: "couple-fake", code: "synthetic", created_by: ids[0] }]
+            ? [{ id: "33333333-3333-4333-8333-333333333333", code: "synthetic", created_by: ids[0] }]
             : [];
     if (tab === "notes")
       data = [
