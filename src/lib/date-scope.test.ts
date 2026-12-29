@@ -63,3 +63,24 @@ test("operation epoch and bearer prevent stale AJAX after invalidation, offline 
   gate.setBearer(null, null);
   expect(gate.pin(a)).toBeNull();
 });
+
+import {createDateScopeLease,DATE_SCOPE_LEASE_MS} from "./date-scope";
+test("ordinary exact-generation verification renews the bounded lease without invalidating a permitted operation",()=>{
+ let now=100;
+ const lease=createDateScopeLease(()=>now);
+ const old=dateScopeFromRows(a,rows),matched=dateScopeFromRows(a,[...rows].reverse()),changed=dateScopeFromRows(a,[rows[0]!]);
+ expect(lease.current()).toBeNull();
+ expect(lease.renew(old)).toBe(false);
+ const gate=createDateEpoch();gate.setBearer(a,"A");const pinned=gate.pin(a)!;
+ const current=()=>pinned()&&sameDateScope(lease.current(),old);
+ expect(current()).toBe(true);
+ now+=8000;
+ expect(lease.renew(matched)).toBe(false);
+ expect(current()).toBe(true);
+ now+=DATE_SCOPE_LEASE_MS-1;expect(current()).toBe(true);
+ now++;expect(current()).toBe(false);
+ expect(lease.renew(changed)).toBe(true);gate.invalidate();
+ expect(current()).toBe(false);
+ expect(sameDateScope(lease.current(),changed)).toBe(true);
+ lease.clear();expect(lease.current()).toBeNull();
+});

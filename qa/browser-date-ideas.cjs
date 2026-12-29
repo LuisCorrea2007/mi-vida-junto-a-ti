@@ -245,6 +245,7 @@ const requests = [],
         results.push({ name, pass: true });
       } catch (e) {
         results.push({ name, pass: false, error: String(e.message) });
+        await page.screenshot({path:path.join(out,`fail-${results.length}.png`),fullPage:true}).catch(()=>{});
       }
       console.log(results.at(-1));
     };
@@ -353,8 +354,20 @@ const requests = [],
         0,
       );
       await page.locator("#idea-pref").selectOption("home");
+      // Hold a harmless owner-only source while an ordinary exact-scope poll
+      // occurs. The previous implementation canceled this read on any poll.
+      holdRecipe=true;
       await page.getByRole("button", { name: "Buscar ideas guardadas" }).click();
+      for(let i=0;i<100&&!heldRecipe;i++)await new Promise(r=>setTimeout(r,50));
+      assert.ok(heldRecipe,"owner recipe read started");
+      const scopedReads=()=>requests.filter(x=>x.tab==="couple_members"&&x.query.includes("id%2Ccouple_id%2Cuser_id")).length;
+      const beforePoll=scopedReads();
+      try{
+        for(let i=0;i<220&&scopedReads()===beforePoll;i++)await new Promise(r=>setTimeout(r,50));
+        assert.ok(scopedReads()>beforePoll,"ordinary verification occurred while source held");
+      }finally{heldRecipe();heldRecipe=null;}
       await page.getByText("QA pasta favorita", { exact: true }).waitFor();
+      await page.getByText(/Resultados parciales:.*Lugares no disponible/).waitFor();
       assert.equal(
         await page.getByText("QA película compartida secreta", { exact: true }).count(),
         0,

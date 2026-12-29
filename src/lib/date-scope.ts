@@ -70,3 +70,20 @@ export function createDateEpoch() {
     },
   };
 }
+
+export const DATE_SCOPE_LEASE_MS=10_000;
+/** Non-destructive verification of the same exact generation is safe only
+ * inside this monotonic lease. A changed/expired scope kills the previous
+ * operation epoch explicitly; the caller must invalidate on a true result. */
+export function createDateScopeLease(now=()=>performance.now()){
+ let active:DateScope|null=null,at=0;
+ const current=()=>active&&now()>=at&&now()-at<DATE_SCOPE_LEASE_MS?active:null;
+ return {
+  current,
+  renew(scope:DateScope){
+    const changed=active!==null&&(!sameDateScope(scope,active)||!current());
+    active=scope;at=now();return changed;
+  },
+  clear(){active=null;at=0;},
+ };
+}

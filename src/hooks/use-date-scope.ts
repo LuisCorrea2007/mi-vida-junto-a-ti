@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readDateScope } from "@/lib/date-planner-data";
-import { createDateEpoch, sameDateScope, type DateScope } from "@/lib/date-scope";
+import { createDateEpoch, createDateScopeLease, DATE_SCOPE_LEASE_MS, sameDateScope, type DateScope } from "@/lib/date-scope";
 type State = {
   scope: DateScope | null;
   ready: boolean;
@@ -13,12 +13,13 @@ type State = {
 /**
  * Dedicated narrow membership verifier, mounted only with the planner open.
  * Pin both membership row generations and in-memory bearer. The old private
- * form is hidden on any revalidation; a different generation unmounts it.
+ * form is hidden on explicit invalidation, expiry or changed generation.
+ * Ordinary matching verification renews a short lease without aborting a read.
  */
 export function useDateScope(owner: string) {
   const qc = useQueryClient();
   const gate = useRef(createDateEpoch()).current;
-  const ready = useRef<DateScope | null>(null);
+  const scopeLease = useRef(createDateScopeLease()).current;
   const [state, setState] = useState<State>({
     scope: null,
     ready: false,
@@ -31,9 +32,11 @@ export function useDateScope(owner: string) {
     let active = true,
       authSeen = false,
       request: AbortController | null = null,
-      timer: ReturnType<typeof setTimeout> | undefined;
+      timer: ReturnType<typeof setTimeout> | undefined,
+      expiry: ReturnType<typeof setTimeout> | undefined;
     const hide = (clear = false, error = false) => {
-      ready.current = null;
+      scopeLease.clear();
+      if(expiry!==undefined){clearTimeout(expiry);expiry=undefined;}
       gate.invalidate();
       request?.abort();
       if (active)
@@ -51,22 +54,29 @@ export function useDateScope(owner: string) {
       if (!lease) return;
       const next = new AbortController();
       request = next;
+      const timeout=setTimeout(()=>{if(active&&request===next)hide(true,true);},7000);
       try {
         const scope = await readDateScope(owner, next.signal);
         if (!active || next.signal.aborted || !lease()) return;
-        ready.current = scope;
-        setState((s) => ({ ...s, scope, ready: true, error: false, online: true }));
+        // Exact matching generation refresh keeps active reads alive; a
+        // changed or expired generation invalidates every captured operation.
+        const changed=scopeLease.renew(scope);
+        if(changed)gate.invalidate();
+        setState((s) => ({ ...s, scope, ready: true, error: false, online: true, authGeneration:s.authGeneration+(changed?1:0) }));
+        if(expiry!==undefined)clearTimeout(expiry);
+        expiry=setTimeout(()=>schedule(true),DATE_SCOPE_LEASE_MS);
       } catch {
         if (active && !next.signal.aborted && lease()) {
-          ready.current = null;
-          setState((s) => ({ ...s, scope: null, ready: false, error: true }));
+          hide(true,true);
         }
       } finally {
+        clearTimeout(timeout);
         if (request === next) request = null;
       }
     }
-    function schedule(clear = false) {
-      hide(clear);
+    function schedule(clear = false, destructive=true) {
+      if(destructive)hide(clear);
+      else if(request||timer!==undefined)return; // deduplicate ordinary signals
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
@@ -107,11 +117,19 @@ export function useDateScope(owner: string) {
         schedule(true);
         return;
       }
-      if (
-        e.type === "updated" &&
-        ["invalidate", "fetch", "error", "setState", "success"].includes(e.action.type)
-      )
-        schedule();
+      if(e.type!=="updated")return;
+      const action=e.action.type;
+      if(action==="invalidate"||action==="error"||action==="setState"){schedule();return;}
+      if(action==="success"){
+        const previous=scopeLease.current();
+        const snapshot=e.query.state.data as {coupleId?:string|null;partnerId?:string|null}|undefined;
+        // Ordinary global fetch/success cannot invalidate a read on its own,
+        // but a known different actor pair is an explicit revocation signal.
+        if(previous&&(!snapshot||snapshot.coupleId!==previous.coupleId||snapshot.partnerId!==previous.partnerId)){
+          schedule(true);return;
+        }
+      }
+      if(action==="fetch"||action==="success")schedule(false,false);
     });
     const offline = () => hide(true);
     const online = () => schedule(true);
@@ -123,15 +141,16 @@ export function useDateScope(owner: string) {
     window.addEventListener("online", online);
     document.addEventListener("visibilitychange", visible);
     const every = setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine && !request) schedule();
+      if (document.visibilityState === "visible" && navigator.onLine && !request) schedule(false,false);
     }, 8000);
     return () => {
       active = false;
-      ready.current = null;
+      scopeLease.clear();
       gate.invalidate();
       gate.setBearer(null, null);
       request?.abort();
       if (timer !== undefined) clearTimeout(timer);
+      if(expiry!==undefined)clearTimeout(expiry);
       clearInterval(every);
       off();
       sub.subscription.unsubscribe();
@@ -140,7 +159,7 @@ export function useDateScope(owner: string) {
       window.removeEventListener("online", online);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [owner, qc, gate]);
+  }, [owner, qc, gate, scopeLease]);
   const pin = useCallback(
     (scope: DateScope) => {
       const lease = gate.pin(scope.owner);
@@ -149,9 +168,9 @@ export function useDateScope(owner: string) {
         lease() &&
         navigator.onLine &&
         document.visibilityState === "visible" &&
-        sameDateScope(ready.current, scope);
+        sameDateScope(scopeLease.current(), scope);
     },
-    [gate],
+    [gate,scopeLease],
   );
   return { ...state, pin, revalidate: () => manual.current() };
 }
