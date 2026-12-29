@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readDateScope } from "@/lib/date-planner-data";
-import { createDateEpoch, createDateScopeLease, DATE_SCOPE_LEASE_MS, sameDateScope, type DateScope } from "@/lib/date-scope";
+import { createDateEpoch, createDateScopeLease, DATE_SCOPE_LEASE_MS, advanceDateFormGeneration, sameDateScope, type DateScope } from "@/lib/date-scope";
 type State = {
   scope: DateScope | null;
   ready: boolean;
@@ -43,6 +43,7 @@ export function useDateScope(owner: string) {
         setState((s) => ({
           ...s,
           scope: clear ? null : s.scope,
+          authGeneration:advanceDateFormGeneration(s.authGeneration,clear),
           ready: false,
           error,
           online: navigator.onLine,
@@ -87,7 +88,6 @@ export function useDateScope(owner: string) {
     function auth(newOwner: string | null, token: string | null, explicit = false) {
       if (gate.setBearer(newOwner, token) || explicit) {
         hide(true);
-        setState((s) => ({ ...s, authGeneration: s.authGeneration + 1 }));
         if (newOwner === owner && token) schedule(true);
       }
     }

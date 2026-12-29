@@ -102,3 +102,13 @@ test("explicit read may restart at most twice only in the same verified generati
  intent.start(scope,{preference:"out"});intent.interrupt();intent.clear();
  expect(intent.resume(scope)).toBeNull();
 });
+
+import {advanceDateFormGeneration} from "./date-scope";
+test("rapid hard clear permanently changes form generation even when same membership returns before paint",()=>{
+ const original=5;
+ expect(advanceDateFormGeneration(original,false)).toBe(original);
+ // React may coalesce hard hide, then same-scope refresh, into one paint.
+ const newKey=advanceDateFormGeneration(advanceDateFormGeneration(original,true),false);
+ expect(newKey).not.toBe(original);
+ expect(advanceDateFormGeneration(newKey,false)).toBe(newKey);
+});

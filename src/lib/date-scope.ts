@@ -109,3 +109,7 @@ export function createDateReadIntent<T>(){
   clear,
  };
 }
+
+/** Hard revocation changes the mounted form key even when React coalesces
+ * clear/refresh state updates for the same exact membership before a paint. */
+export const advanceDateFormGeneration=(generation:number,hard:boolean)=>hard?generation+1:generation;
