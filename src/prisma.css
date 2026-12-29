@@ -977,3 +977,46 @@ html[data-ne-visual] .prisma-app .area-nav-list::before {border-radius:var(--pri
 .prisma-app .chat-page[data-chat-layout="scroll"] .chat-composer {
   scroll-margin-block-end:var(--chat-dock-reserve,90px);
 }
+
+/* Panel only: the elapsed days, three equal clock cells and a full-width quote.
+   Keep the existing image, crop, artwork, surface color, lighting and radius. */
+.prisma-app .glass-panel-hero {flex-direction:column;align-items:stretch;justify-content:center;}
+.prisma-app .glass-panel-hero .glass-hero-row {
+  display:flex;align-items:center;gap:inherit;min-width:0;width:100%;
+}
+.prisma-app .glass-panel-hero .lumen-elapsed {
+  display:flex; flex-wrap:wrap; align-items:baseline; column-gap:.24em; row-gap:.1em;
+  font-size:clamp(2.2rem,7vw,4.8rem)!important; line-height:1.05;
+  min-width:0; margin-inline:0;
+}
+.prisma-app .glass-panel-hero .lumen-elapsed .lumen-elapsed-number {
+  font-family:var(--font-serif);font-size:1em;font-weight:600;letter-spacing:-.055em;
+  font-variant-numeric:lining-nums tabular-nums;max-width:100%;
+  overflow-wrap:anywhere;
+}
+.prisma-app .glass-panel-hero .lumen-elapsed .lumen-elapsed-unit {
+  font-family:var(--font-sans);font-size:.54em;font-weight:650;letter-spacing:-.025em;
+  line-height:1.2;max-width:100%;min-width:0;
+}
+.prisma-app .glass-panel-hero .lumen-clock {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  width:100%;min-width:0;gap:clamp(4px,1.1vw,10px);
+}
+.prisma-app .glass-panel-hero .lumen-clock > span {
+  min-width:0;width:100%;padding-inline:clamp(2px,1vw,9px);text-align:center;
+}
+.prisma-app .glass-panel-hero .hero-quote {
+  width:100%;max-width:none;min-width:0;margin:0;
+  text-align:center;line-height:1.65;color:var(--muted-foreground);
+}
+.prisma-app .glass-panel-hero .hero-quote-mark {
+  font-family:var(--font-serif);font-size:1.45em;font-weight:600;line-height:0;
+  color:#986a37;vertical-align:-.06em;margin-inline:.12em;
+}
+html[data-ne-scheme="dark"] .prisma-app .glass-panel-hero .hero-quote-mark {color:var(--gold);}
+@media(max-width:359px) {
+  .prisma-app .glass-panel-hero .glass-hero-row {flex-direction:column;align-items:stretch;}
+}
+@media(forced-colors:active) {
+  .prisma-app .glass-panel-hero .hero-quote-mark {color:CanvasText!important;}
+}
