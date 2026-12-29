@@ -315,7 +315,7 @@ const routes = [
       screenHeight: height,
     });
     for (const r of active) {
-      if(process.env.QA_CHAT_DOCK_ONLY&&r!=="mensajes")continue;
+      if((process.env.QA_CHAT_DOCK_ONLY||process.env.QA_CHAT_MATRIX)&&r!=="mensajes")continue;
       if (
         process.env.QA_FOCUS &&
         ![
