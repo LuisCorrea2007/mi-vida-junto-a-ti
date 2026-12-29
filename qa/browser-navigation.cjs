@@ -257,7 +257,7 @@ async function checkMenu(page,menu,expected,route,dpr) {
     ]) {
       const ctx=await browser.newContext({viewport:{width:spec.width,height:spec.height},deviceScaleFactor:spec.dpr,hasTouch:spec.touch,serviceWorkers:"block",permissions:[]});
       await ctx.route("**/*",routeSynthetic);
-      const p=await ctx.newPage();p.setDefaultTimeout(12000);p.on("pageerror",e=>errors.push(e.message)); 
+      const p=await ctx.newPage();p.setDefaultTimeout(12000);p.on("pageerror",e=>errors.push(e.message));
       try{
         await login(p,0);
         if(spec.night){await p.goto(app+"/ajustes");await p.getByRole("group",{name:"Tema de color"}).getByRole("button",{name:"Noche",exact:true}).click();await p.getByRole("button",{name:"Aplicar",exact:true}).click();await p.waitForFunction(()=>document.documentElement.dataset.neScheme==="dark");}
