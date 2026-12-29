@@ -288,7 +288,7 @@ const routes = [
   const active = routes.filter(
     (r) => !["mundo", "consejero", "consejero/qa", "citas", "fotos"].includes(r),
   );
-  const configuredSizes = process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
+  const configuredSizes = process.env.QA_CHAT_DOCK_ONLY ? [[280,640,4,2],[320,720,3,2],[390,844,3,1],[568,320,3,1],[768,1024,2,2]] : process.env.QA_TEXT_ONLY ? [[320,720,3,2]] : [
     [280, 640, 3, 1],
     [320, 720, 4, 1.25],
     [360, 780, 3, 1],
@@ -315,6 +315,7 @@ const routes = [
       screenHeight: height,
     });
     for (const r of active) {
+      if(process.env.QA_CHAT_DOCK_ONLY&&r!=="mensajes")continue;
       if (
         process.env.QA_FOCUS &&
         ![
@@ -414,9 +415,39 @@ const routes = [
           r === "mensajes" &&
           m.composer &&
           width < 1100 &&
-          m.composer.bottom > m.nav.y + 3
+          m.composer.bottom > m.nav.y + 3&&
+          !(process.env.QA_CHAT_DOCK_ONLY&&await page.locator(".chat-page").getAttribute("data-chat-layout")==="scroll")
         )
           throw Error("Composer behind navigation " + JSON.stringify(m.composer));
+        if(r==="mensajes"&&(process.env.QA_CHAT_DOCK_ONLY||fontScale>=2)&&!(width>=540&&height<=500)){
+          const mode=await page.locator(".chat-page").getAttribute("data-chat-layout");
+          const geometry=()=>page.evaluate(()=>{const c=document.querySelector(".chat-composer").getBoundingClientRect(),n=document.querySelector(".area-nav").getBoundingClientRect(),pane=document.querySelector(".chat-reading");return {bottom:c.bottom,top:c.top,nav:n.top,pane:pane.clientHeight,scroll:pane.scrollHeight};});
+          if(mode==="dock"){
+            const initial=await geometry();
+            if(initial.bottom>initial.nav+3)throw Error("Measured compositor overlaps dock");
+            const reading=page.locator(".chat-reading");
+            await reading.evaluate(el=>{el.scrollTop=0;});
+            const search=page.getByRole("textbox",{name:"Buscar mensajes"});await search.focus();
+            await page.locator(".chat-thread").scrollIntoViewIfNeeded();
+            const after=await geometry();
+            if(after.bottom>after.nav+3||Math.abs(initial.bottom-after.bottom)>3)throw Error("Composer moved behind dock during reading scroll");
+          }else if(mode==="scroll"){
+            await page.locator(".chat-composer").evaluate(el=>el.scrollIntoView({block:"end"}));
+            const after=await geometry();if(after.bottom>after.nav+3||after.top<0)throw Error("Scroll fallback does not reach compositor");
+          }else throw Error("Horizontal dock measurement missing");
+          if(process.env.QA_CHAT_DOCK_ONLY&&width===320&&fontScale===2){
+            // Simulated visual keyboard shrink and restore; no actual IME or
+            // personal content. Composer must remain reachable via safe flow.
+            await cdp.send("Emulation.setDeviceMetricsOverride",{width,height:340,deviceScaleFactor:dpr,mobile:true,screenWidth:width,screenHeight:340});
+            await page.locator('.chat-page[data-chat-layout="scroll"]').waitFor();
+            await page.locator(".chat-composer").evaluate(el=>el.scrollIntoView({block:"end"}));
+            const short=await geometry();if(short.bottom>short.nav+3||short.top<0)throw Error("Keyboard shrink hides Composer");
+            await cdp.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:dpr,mobile:true,screenWidth:width,screenHeight:height});
+            await page.evaluate(()=>window.scrollTo(0,0));
+            await page.locator('.chat-page[data-chat-layout="dock"]').waitFor();
+            const restored=await geometry();if(restored.bottom>restored.nav+3)throw Error("Keyboard recovery overlap");
+          }
+        }
       });
     }
   }

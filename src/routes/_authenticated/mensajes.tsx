@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useChatDock } from "@/hooks/use-chat-dock";
 import { useCouple } from "@/hooks/use-couple";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useProfiles } from "@/hooks/use-profiles";
@@ -118,6 +119,7 @@ function ChatThread({
     olderHeight = useRef<number | null>(null);
   const [away, setAway] = useState(false),
     threadRef = useRef<HTMLDivElement>(null);
+  const chatPageRef=useChatDock();
   const [q, setQ] = useState("");
   const search = useDeferredValue(q.trim());
   const scope = [userId, couple?.coupleId ?? null, couple?.partnerId ?? null];
@@ -338,7 +340,8 @@ function ChatThread({
   };
 
   return (
-    <div className="chat-page prisma-chat-layout mx-auto flex max-w-5xl flex-col gap-3">
+    <div ref={chatPageRef} className="chat-page prisma-chat-layout mx-auto flex max-w-5xl flex-col gap-3">
+      <div className="chat-reading" role="region" aria-label="Encabezado y conversación" tabIndex={-1}>
       <header className="feature-header flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="font-display text-3xl font-semibold">Mensajes</h1>
@@ -682,6 +685,7 @@ function ChatThread({
           </Button>
         </div>
       )}
+      </div>
       <form
         className="chat-composer flex flex-col gap-2"
         onSubmit={(e) => {

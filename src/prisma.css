@@ -921,3 +921,59 @@ html[data-ne-visual] .prisma-app .area-nav-list::before {border-radius:var(--pri
 @media(forced-colors:active) and (orientation:landscape) and (max-height:500px) and (min-width:540px) and (max-width:1099px) {
   html[data-ne-visual] .prisma-app .area-nav-link.is-active {background:Highlight!important;color:HighlightText!important;}
 }
+
+/* Chat dock geometry follows actual CSS-pixel chrome sizes. The reading pane
+   can scroll at enlarged text; composer occupies its own unoverlapped row.
+   Desktop and short landscape rail preserve their established flow. */
+.prisma-app .chat-reading { display:contents; }
+.prisma-app .prisma-main[data-screen="mensajes"] .chat-page[data-chat-layout="dock"] {
+  height:var(--chat-dock-height);
+  min-height:0;
+  gap:8px;
+}
+.prisma-app .chat-page[data-chat-layout="dock"] > .chat-reading {
+  display:flex;
+  flex:1 1 0%;
+  flex-direction:column;
+  min-height:0;
+  min-width:0;
+  gap:8px;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-width:thin;
+}
+.prisma-app .chat-page[data-chat-layout="dock"] > .chat-reading:focus-visible {
+  outline:2px solid var(--primary);
+  outline-offset:-2px;
+  border-radius:16px;
+}
+.prisma-app .chat-page[data-chat-layout="dock"] .chat-reading > header {
+  flex-shrink:0;
+}
+.prisma-app .chat-page[data-chat-layout="dock"] .chat-thread {
+  flex:1 0 110px;
+  min-height:110px;
+  padding:clamp(8px,2.5vw,16px);
+  /* Inner conversation scroll reaches the outer pane at either edge. */
+  overscroll-behavior-y:auto;
+}
+.prisma-app .prisma-main[data-screen="mensajes"] .chat-page[data-chat-layout="scroll"] {
+  height:auto;
+  min-height:0;
+  gap:8px;
+  padding-block-end:var(--chat-dock-reserve,90px);
+}
+.prisma-app .chat-page[data-chat-layout="scroll"] > .chat-reading {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:8px;
+}
+.prisma-app .chat-page[data-chat-layout="scroll"] .chat-thread {
+  min-height:110px;
+  max-height:45dvh;
+  overscroll-behavior-y:auto;
+}
+.prisma-app .chat-page[data-chat-layout="scroll"] .chat-composer {
+  scroll-margin-block-end:var(--chat-dock-reserve,90px);
+}
