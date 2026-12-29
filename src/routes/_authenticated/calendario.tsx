@@ -583,6 +583,7 @@ function CalendarPage() {
 
       {user && (
         <DatePlanner
+          key={user.id}
           owner={user.id}
           initialDate={selected && selected >= todayStr ? selected : todayStr}
           onSaved={() => void qc.invalidateQueries({ queryKey: ["events"] })}
@@ -702,7 +703,7 @@ function CalendarPage() {
         </div>
       </section>
 
-      <section className="space-y-3">
+      <section id="ne-calendar-events" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl font-semibold">
             {selected

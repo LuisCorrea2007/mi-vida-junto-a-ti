@@ -4,6 +4,7 @@ import {
   createDateDraft,
   proposalPayload,
   saveDateProposal,
+  createDateAttempt,
   type DateIdea,
 } from "./date-ideas";
 const item = (patch: Partial<DateIdea>): DateIdea => ({
@@ -166,4 +167,21 @@ test("scope loss before write or late verification must not repeat an insert", a
     }),
   ).rejects.toThrow();
   expect(writes).toBe(1);
+});
+test("ambiguous recovery freezes exact reviewed payload even if an edited draft is proposed", () => {
+  const first = proposalPayload(
+    createDateDraft(item({}), "a", criteria, "2026-12-28", "11111111-1111-4111-8111-111111111111"),
+    "a",
+    "2026-12-28",
+  );
+  const attempt = createDateAttempt();
+  expect(attempt.freeze(first)).toEqual(first);
+  expect(
+    attempt.freeze({ ...first, id: "22222222-2222-4222-8222-222222222222", title: "changed" }),
+  ).toEqual(first);
+  expect(attempt.pending()).toBe(true);
+  expect(attempt.payload()).toEqual(first);
+  attempt.clear();
+  expect(attempt.pending()).toBe(false);
+  expect(attempt.payload()).toBeNull();
 });

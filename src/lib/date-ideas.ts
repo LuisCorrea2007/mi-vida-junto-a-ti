@@ -169,3 +169,22 @@ export async function saveDateProposal(
     throw error;
   }
 }
+/** Keep an exact immutable proposal until confirmed or explicitly reviewed. */
+export function createDateAttempt() {
+  let pending: DatePayload | null = null;
+  return {
+    freeze(next: DatePayload) {
+      if (!pending) pending = { ...next };
+      return { ...pending };
+    },
+    payload() {
+      return pending ? { ...pending } : null;
+    },
+    pending() {
+      return pending !== null;
+    },
+    clear() {
+      pending = null;
+    },
+  };
+}

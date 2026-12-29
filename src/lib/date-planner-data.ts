@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { IDEA_LIMIT, type DateIdea, type IdeaSource, type DatePayload } from "./date-ideas";
-import type { scopePrivateSearch } from "./private-search";
-export type DateScope = NonNullable<ReturnType<typeof scopePrivateSearch>>;
+import { dateScopeFromRows, sameDateScope, type DateScope } from "./date-scope";
+export type { DateScope } from "./date-scope";
 type Base = { id: string; user_id: string };
 function idea(
   row: Base,
@@ -29,6 +29,8 @@ export async function loadDateIdeas(scope: DateScope, signal: AbortSignal, curre
   const guard = () => {
     if (signal.aborted || !current()) throw Error("Espacio sin verificar");
   };
+  guard();
+  await verifyDateScope(scope, signal);
   guard();
   const owners = [scope.owner, ...(scope.partnerId ? [scope.partnerId] : [])];
   const queries = [
@@ -121,16 +123,16 @@ export async function loadDateIdeas(scope: DateScope, signal: AbortSignal, curre
   });
   const wishes = rows.filter((i) => i.source === "wishes").map((i) => i.id);
   if (wishes.length) {
-    const { data, error } = await supabase
-      .from("wish_votes")
-      .select("wish_id,user_id")
-      .in("wish_id", wishes)
-      .in("user_id", owners)
-      .limit(IDEA_LIMIT * 2 + 1)
-      .abortSignal(signal);
-    guard();
-    if (error) partial.push("Votos no disponibles");
-    else {
+    try {
+      const { data, error } = await supabase
+        .from("wish_votes")
+        .select("wish_id,user_id")
+        .in("wish_id", wishes)
+        .in("user_id", owners)
+        .limit(IDEA_LIMIT * 2 + 1)
+        .abortSignal(signal);
+      guard();
+      if (error) throw error;
       const counts = new Map<string, Set<string>>();
       for (const vote of data ?? []) {
         if (!wishes.includes(vote.wish_id) || !owners.includes(vote.user_id)) continue;
@@ -140,21 +142,26 @@ export async function loadDateIdeas(scope: DateScope, signal: AbortSignal, curre
       }
       for (const row of rows)
         if (row.source === "wishes") row.votes = counts.get(row.id)?.size ?? 0;
+    } catch {
+      guard();
+      partial.push("Votos no disponibles");
     }
   }
+  await verifyDateScope(scope, signal);
+  guard();
   return { rows, partial };
 }
-export async function verifyDateScope(scope: DateScope) {
-  const { data, error } = await supabase.from("couple_members").select("couple_id,user_id");
+export async function readDateScope(owner: string, signal?: AbortSignal): Promise<DateScope> {
+  const query = supabase.from("couple_members").select("id,couple_id,user_id").limit(3);
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
   if (error) throw Error("No se pudo verificar el espacio. Reintenta.");
-  const mine = data?.find((r) => r.user_id === scope.owner);
-  const partner = data?.find((r) => r.couple_id === mine?.couple_id && r.user_id !== scope.owner);
-  if (
-    (mine?.couple_id ?? null) !== scope.coupleId ||
-    (partner?.user_id ?? null) !== scope.partnerId
-  )
-    throw Error("El espacio cambió. Revisa tu propuesta.");
+  return dateScopeFromRows(owner, data ?? []);
 }
+export async function verifyDateScope(scope: DateScope, signal?: AbortSignal) {
+  const fresh = await readDateScope(scope.owner, signal);
+  if (!sameDateScope(fresh, scope)) throw Error("El espacio cambió. Revisa tu propuesta.");
+}
+
 export const dateProposalStore = (p: DatePayload) => ({
   read: async () => {
     const { data, error } = await supabase

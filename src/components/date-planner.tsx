@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarHeart, Compass, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
-import { useCouple } from "@/hooks/use-couple";
-import { isSearchScopeCurrent, scopePrivateSearch } from "@/lib/private-search";
+import { useDateScope } from "@/hooks/use-date-scope";
+import { scopeKey } from "@/lib/date-scope";
 import { localDateKey } from "@/lib/flow";
 import {
   createDateDraft,
@@ -12,6 +12,7 @@ import {
   saveDateProposal,
   type DateCriteria,
   type DateDraft,
+  createDateAttempt,
   type DateIdea,
   type Preference,
 } from "@/lib/date-ideas";
@@ -50,6 +51,26 @@ export function DatePlanner({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [attempting, setAttempting] = useState(false),
+    [lostAttempt, setLostAttempt] = useState(false),
+    [seenCalendar, setSeenCalendar] = useState(false);
+  const qc = useQueryClient();
+  const reportLost = useCallback(() => {
+    setAttempting(false);
+    setLostAttempt(true);
+    setSeenCalendar(false);
+  }, []);
+  async function reviewCalendar() {
+    setSeenCalendar(false);
+    document.getElementById("ne-calendar-events")?.scrollIntoView({ block: "start" });
+    try {
+      await qc.refetchQueries({ queryKey: ["events"], type: "active" }, { throwOnError: true });
+      setSeenCalendar(true);
+    } catch {
+      toast.error("No se pudo actualizar el calendario. Reintenta.");
+    }
+  }
+
   return (
     <section id="cita-inteligente" className="surface min-w-0 rounded-3xl p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -66,7 +87,7 @@ export function DatePlanner({
           variant={open ? "outline" : "default"}
           className="rounded-full min-h-11"
           onClick={() => setOpen((v) => !v)}
-          disabled={busy}
+          disabled={busy || attempting}
           aria-expanded={open}
           aria-controls="ne-date-planner"
         >
@@ -83,12 +104,34 @@ export function DatePlanner({
           )}
         </Button>
       </div>
-      {open && (
+      {lostAttempt && (
+        <div role="alert" className="rounded-2xl border p-3 space-y-2 text-sm">
+          <p>
+            Una propuesta pudo haberse guardado antes de que cambiara el espacio. Revisa el
+            calendario para evitar duplicarla.
+          </p>
+          <Button variant="outline" onClick={reviewCalendar}>
+            Revisar calendario
+          </Button>{" "}
+          <Button
+            disabled={!seenCalendar}
+            onClick={() => {
+              setLostAttempt(false);
+              setSeenCalendar(false);
+            }}
+          >
+            Ya revisé el calendario
+          </Button>
+        </div>
+      )}
+      {open && !lostAttempt && (
         <div id="ne-date-planner">
           <ScopedDatePlanner
             owner={owner}
             initialDate={initialDate}
             onBusy={setBusy}
+            onAttempt={setAttempting}
+            onLostAttempt={reportLost}
             onSaved={() => {
               setOpen(false);
               onSaved();
@@ -104,100 +147,47 @@ function ScopedDatePlanner({
   initialDate,
   onSaved,
   onBusy,
+  onAttempt,
+  onLostAttempt,
 }: {
   owner: string;
   initialDate: string;
   onSaved: () => void;
   onBusy: (v: boolean) => void;
+  onAttempt: (v: boolean) => void;
+  onLostAttempt: () => void;
 }) {
-  const qc = useQueryClient(),
-    membership = useCouple(owner, true);
-  const subscribe = useCallback(
-    (fn: () => void) =>
-      qc.getQueryCache().subscribe((e) => {
-        if (e.query.queryKey[0] === "couple" && e.query.queryKey[1] === owner) fn();
-      }),
-    [qc, owner],
-  );
-  const invalidated = useSyncExternalStore(
-    subscribe,
-    () => qc.getQueryState(["couple", owner])?.isInvalidated ?? true,
-    () => true,
-  );
-  const [online, setOnline] = useState(() => navigator.onLine);
-  const refetch = membership.refetch;
-  useEffect(() => {
-    let epoch = 0;
-    const down = () => {
-      epoch++;
-      setOnline(false);
-    };
-    const up = () => {
-      const generation = ++epoch;
-      setOnline(false);
-      void refetch().then(() => {
-        if (epoch === generation) setOnline(navigator.onLine);
-      });
-    };
-    window.addEventListener("offline", down);
-    window.addEventListener("online", up);
-    return () => {
-      epoch++;
-      window.removeEventListener("offline", down);
-      window.removeEventListener("online", up);
-    };
-  }, [refetch]);
-  const scope = scopePrivateSearch(owner, { ...membership, isInvalidated: invalidated }, online);
-  const [lastVerified, setLastVerified] = useState<DateScope | null>(null);
-  useEffect(() => {
-    if (scope) setLastVerified(scope);
-    else if (!online || membership.isError || membership.fetchStatus !== "fetching")
-      setLastVerified(null);
-  }, [
-    scope?.owner,
-    scope?.coupleId,
-    scope?.partnerId,
-    online,
-    membership.isError,
-    membership.fetchStatus,
-  ]);
-  // A normal same-scope revalidation hides all private DOM and cancels the
-  // suggestion read, but need not destroy the user's privately typed draft.
-  // A changed identity, error, offline or idle invalidation discards the form.
-  const retained =
-    scope ??
-    (online &&
-    !membership.isError &&
-    membership.fetchStatus === "fetching" &&
-    lastVerified?.owner === owner
-      ? lastVerified
-      : null);
+  const guard = useDateScope(owner);
   return (
     <>
-      {!scope && (
+      {!guard.ready && (
         <div className="rounded-2xl border p-4 text-sm" role="status">
           <p>
-            {!online
+            {!guard.online
               ? "Conéctate para consultar las ideas de forma privada."
-              : membership.isError
+              : guard.error
                 ? "No podemos verificar el espacio compartido."
                 : "Comprobando el espacio antes de mostrar ideas..."}
           </p>
-          {membership.isError && online && (
-            <Button variant="outline" className="mt-2 min-h-11" onClick={() => void refetch()}>
+          {guard.error && guard.online && (
+            <Button variant="outline" className="mt-2 min-h-11" onClick={guard.revalidate}>
               Reintentar
             </Button>
           )}
         </div>
       )}
-      {retained && (
+      {guard.scope && (
         <PlannerForm
-          key={JSON.stringify([retained.owner, retained.coupleId, retained.partnerId])}
-          scope={retained}
-          ready={!!scope}
+          key={scopeKey(guard.scope) + ":" + guard.authGeneration}
+          scope={guard.scope}
+          ready={guard.ready}
+          pin={guard.pin}
+          revalidate={guard.revalidate}
           initialDate={initialDate}
           onSaved={onSaved}
           onBusy={onBusy}
+          onAttempt={onAttempt}
+          onLostAttempt={onLostAttempt}
         />
       )}
     </>
@@ -206,15 +196,23 @@ function ScopedDatePlanner({
 function PlannerForm({
   scope,
   ready,
+  pin,
+  revalidate,
   initialDate,
   onSaved,
   onBusy,
+  onAttempt,
+  onLostAttempt,
 }: {
   scope: DateScope;
   ready: boolean;
+  pin: (scope: DateScope) => () => boolean;
+  revalidate: () => void;
   initialDate: string;
   onSaved: () => void;
   onBusy: (v: boolean) => void;
+  onAttempt: (v: boolean) => void;
+  onLostAttempt: () => void;
 }) {
   const qc = useQueryClient();
   const [preference, setPreference] = useState<Preference>("any"),
@@ -226,6 +224,9 @@ function PlannerForm({
     [error, setError] = useState(""),
     [draft, setDraft] = useState<DateDraft | null>(null),
     [saving, setSaving] = useState(false);
+  const [ambiguous, setAmbiguous] = useState(false),
+    [calendarReviewed, setCalendarReviewed] = useState(false);
+  const attempt = useRef(createDateAttempt()).current;
   const request = useRef<AbortController | null>(null),
     alive = useRef(true),
     lock = useRef(false);
@@ -235,18 +236,24 @@ function PlannerForm({
       alive.current = false;
       request.current?.abort();
       onBusy(false);
+      if (attempt.pending()) {
+        attempt.clear();
+        onLostAttempt();
+        toast.warning("No se confirmó una propuesta. Revisa el calendario antes de crear otra.");
+      }
     };
-  }, [onBusy]);
+  }, [onBusy, onLostAttempt, attempt]);
   useEffect(() => {
     if (!ready) {
       request.current?.abort();
-      setResult(null);
-      setCriteria(null);
       setLoading(false);
     }
   }, [ready]);
-  const current = () =>
-    ready && alive.current && navigator.onLine && isSearchScopeCurrent(qc, scope);
+  const operation = () => {
+    const lease = pin(scope);
+    return () => alive.current && lease();
+  };
+  const current = () => ready && operation()();
   const owners = useMemo(
     () => [scope.owner, ...(scope.partnerId ? [scope.partnerId] : [])],
     [scope.owner, scope.partnerId],
@@ -270,17 +277,20 @@ function PlannerForm({
   async function find() {
     if (!valid || !current() || lock.current) return;
     reset();
+    const live = operation();
     const controller = new AbortController();
     request.current = controller;
     const c = { preference, minutes: Number(minutes), budget: amount };
     setCriteria(c);
     setLoading(true);
     try {
-      const data = await loadDateIdeas(scope, controller.signal, current);
-      if (current() && !controller.signal.aborted) setResult(data);
+      const data = await loadDateIdeas(scope, controller.signal, live);
+      if (live() && !controller.signal.aborted) setResult(data);
     } catch {
-      if (current() && !controller.signal.aborted)
+      if (live() && !controller.signal.aborted) {
         setError("No pudimos cargar tus ideas. Reintenta.");
+        revalidate();
+      }
     } finally {
       if (alive.current && !controller.signal.aborted) setLoading(false);
     }
@@ -292,36 +302,60 @@ function PlannerForm({
   }
   async function save() {
     if (!draft || lock.current || !current()) return;
+    const live = operation();
     lock.current = true;
     onBusy(true);
     setSaving(true);
     setError("");
     try {
-      const payload = proposalPayload(draft, scope.owner, localDateKey(new Date()));
+      const payload =
+        attempt.payload() ??
+        attempt.freeze(proposalPayload(draft, scope.owner, localDateKey(new Date())));
+      // Freeze exact reviewed payload before any attempt. No new UUID,
+      // editing or automatic retry until readback or explicit calendar review.
+      setAmbiguous(true);
+      onAttempt(true);
+      setCalendarReviewed(false);
       await verifyDateScope(scope);
-      if (!current()) throw Error("El espacio cambió. Revisa la cita.");
+      if (!live()) throw Error("El espacio cambió. Revisa la cita.");
       const store = dateProposalStore(payload);
       await saveDateProposal(payload, {
-        current,
-        read: store.read,
+        current: live,
+        read: async () => {
+          await verifyDateScope(scope);
+          if (!live()) throw Error("Espacio sin verificar");
+          const row = await store.read();
+          await verifyDateScope(scope);
+          if (!live()) throw Error("Espacio sin verificar");
+          return row;
+        },
         insert: async () => {
           await verifyDateScope(scope);
-          if (!current()) throw Error("Espacio sin verificar");
+          if (!live()) throw Error("Espacio sin verificar");
+          if (payload.date < localDateKey(new Date()))
+            throw Error("La fecha ya pasó. Revisa el calendario antes de descartar.");
           await store.insert();
+          await verifyDateScope(scope);
+          if (!live()) throw Error("Espacio sin verificar");
         },
       });
-      if (current()) {
+      if (live()) {
+        attempt.clear();
+        setAmbiguous(false);
+        onAttempt(false);
         void qc.invalidateQueries({ queryKey: ["events"] });
         toast.success("Cita propuesta. Está en el calendario.");
         onSaved();
       }
     } catch (e) {
-      if (alive.current)
+      if (alive.current) {
+        revalidate();
         setError(
           e instanceof Error
             ? e.message
             : "No se pudo confirmar; revisa el calendario antes de reintentar.",
         );
+      }
     } finally {
       lock.current = false;
       onBusy(false);
@@ -476,7 +510,7 @@ function PlannerForm({
               id="idea-title"
               maxLength={140}
               value={draft.title}
-              disabled={saving}
+              disabled={saving || ambiguous}
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             />
           </div>
@@ -488,7 +522,7 @@ function PlannerForm({
                 type="date"
                 min={localDateKey(new Date())}
                 value={draft.date}
-                disabled={saving}
+                disabled={saving || ambiguous}
                 onChange={(e) => setDraft({ ...draft, date: e.target.value })}
               />
             </div>
@@ -498,7 +532,7 @@ function PlannerForm({
                 id="idea-hour"
                 type="time"
                 value={draft.time}
-                disabled={saving}
+                disabled={saving || ambiguous}
                 onChange={(e) => setDraft({ ...draft, time: e.target.value })}
               />
             </div>
@@ -509,7 +543,7 @@ function PlannerForm({
               id="idea-place"
               maxLength={160}
               value={draft.location}
-              disabled={saving}
+              disabled={saving || ambiguous}
               onChange={(e) => setDraft({ ...draft, location: e.target.value })}
             />
           </div>
@@ -520,22 +554,66 @@ function PlannerForm({
               rows={3}
               maxLength={2000}
               value={draft.description}
-              disabled={saving}
+              disabled={saving || ambiguous}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
             />
           </div>
+          {ambiguous && !saving && (
+            <div className="rounded-xl border p-3 space-y-2" role="status">
+              <p>
+                La confirmación no es segura. Conservamos exactamente la misma propuesta; revisa el
+                calendario antes de descartarla.
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setCalendarReviewed(false);
+                  document.getElementById("ne-calendar-events")?.scrollIntoView({ block: "start" });
+                  void qc
+                    .refetchQueries(
+                      { queryKey: ["events"], type: "active" },
+                      { throwOnError: true },
+                    )
+                    .then(() => {
+                      if (alive.current) setCalendarReviewed(true);
+                    })
+                    .catch(() => toast.error("No se pudo actualizar el calendario. Reintenta."));
+                }}
+              >
+                Revisar calendario
+              </Button>
+              {calendarReviewed && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    attempt.clear();
+                    setAmbiguous(false);
+                    onAttempt(false);
+                    setDraft(null);
+                    setError("");
+                  }}
+                >
+                  Ya revisé; descartar propuesta
+                </Button>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               className="rounded-full min-h-11"
               disabled={saving || !draft.title.trim() || !draft.date}
               onClick={() => void save()}
             >
-              {saving ? "Confirmando…" : "Confirmar en el calendario"}
+              {saving
+                ? "Confirmando…"
+                : ambiguous
+                  ? "Reintentar la misma propuesta"
+                  : "Confirmar en el calendario"}
             </Button>
             <Button
               variant="ghost"
               className="rounded-full min-h-11"
-              disabled={saving}
+              disabled={saving || ambiguous}
               onClick={() => setDraft(null)}
             >
               Descartar borrador

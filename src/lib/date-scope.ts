@@ -1,0 +1,72 @@
+export type DateScope = {
+  owner: string;
+  coupleId: string | null;
+  partnerId: string | null;
+  memberId: string | null;
+  partnerMemberId: string | null;
+};
+type Member = { id: string; user_id: string; couple_id: string };
+const uuid = (v: unknown): v is string =>
+  typeof v === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v);
+export function dateScopeFromRows(owner: string, rows: readonly Member[]): DateScope {
+  if (
+    !uuid(owner) ||
+    rows.length > 2 ||
+    rows.some((r) => !uuid(r.id) || !uuid(r.user_id) || !uuid(r.couple_id))
+  )
+    throw Error("Espacio sin verificar");
+  const own = rows.find((r) => r.user_id === owner);
+  if (!rows.length)
+    return { owner, coupleId: null, partnerId: null, memberId: null, partnerMemberId: null };
+  if (
+    !own ||
+    rows.some((r) => r.couple_id !== own.couple_id) ||
+    new Set(rows.map((r) => r.user_id)).size !== rows.length ||
+    new Set(rows.map((r) => r.id)).size !== rows.length
+  )
+    throw Error("Espacio sin verificar");
+  const partner = rows.find((r) => r.user_id !== owner);
+  return {
+    owner,
+    coupleId: own.couple_id,
+    partnerId: partner?.user_id ?? null,
+    memberId: own.id,
+    partnerMemberId: partner?.id ?? null,
+  };
+}
+export const sameDateScope = (a: DateScope | null, b: DateScope | null) =>
+  !!a &&
+  !!b &&
+  a.owner === b.owner &&
+  a.coupleId === b.coupleId &&
+  a.partnerId === b.partnerId &&
+  a.memberId === b.memberId &&
+  a.partnerMemberId === b.partnerMemberId;
+export const scopeKey = (s: DateScope) =>
+  JSON.stringify([s.owner, s.coupleId, s.partnerId, s.memberId, s.partnerMemberId]);
+/** Bearer stays in memory, never included in state, cache keys, logs or storage. */
+export function createDateEpoch() {
+  let owner: string | null = null,
+    token: string | null = null,
+    epoch = 0;
+  return {
+    setBearer(nextOwner: string | null, nextToken: string | null) {
+      const changed = owner !== nextOwner || token !== nextToken;
+      if (changed) {
+        owner = nextOwner;
+        token = nextToken;
+        epoch++;
+      }
+      return changed;
+    },
+    invalidate() {
+      epoch++;
+    },
+    pin(expectedOwner: string) {
+      if (!token || owner !== expectedOwner) return null;
+      const version = epoch,
+        bearer = token;
+      return () => epoch === version && owner === expectedOwner && token === bearer;
+    },
+  };
+}

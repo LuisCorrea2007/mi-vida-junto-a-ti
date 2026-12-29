@@ -89,7 +89,11 @@ const records = {
 };
 let solo = false,
   failPlaces = false,
-  uncertain = true;
+  uncertain = true,
+  failReadback = false,
+  memberGeneration = 1,
+  heldRecipe = null,
+  holdRecipe = false;
 const requests = [],
   writes = [],
   errors = [],
@@ -171,6 +175,7 @@ const requests = [],
         });
         if (uncertain) {
           uncertain = false;
+          failReadback = true;
           return route.fulfill({
             status: 503,
             headers: h,
@@ -179,15 +184,27 @@ const requests = [],
         }
         return route.fulfill({ status: 201, headers: h, body: "" });
       }
+      if (failReadback && tab === "events" && u.searchParams.has("id"))
+        return route.fulfill({
+          status: 503,
+          headers: h,
+          json: { message: "synthetic readback unavailable" },
+        });
+      if (holdRecipe && tab === "recipes") {
+        holdRecipe = false;
+        await new Promise((resolve) => {
+          heldRecipe = resolve;
+        });
+      }
       if (failPlaces && tab === "places")
         return route.fulfill({ status: 503, headers: h, json: { message: "partial source" } });
       let rows = records[tab] || [];
       if (tab === "couple_members")
         rows = solo
-          ? [{ couple_id: couple, user_id: owner }]
+          ? [{ id: id(20), couple_id: couple, user_id: owner }]
           : [
-              { couple_id: couple, user_id: owner },
-              { couple_id: couple, user_id: partner },
+              { id: id(20), couple_id: couple, user_id: owner },
+              { id: id(21 + memberGeneration), couple_id: couple, user_id: partner },
             ];
       if (tab === "profiles")
         rows = [
@@ -263,7 +280,16 @@ const requests = [],
       assert.equal(writes.length, 0);
       await page.locator("#idea-title").fill("QA propuesta confirmada");
       await page.getByRole("button", { name: "Confirmar en el calendario" }).click();
+      await page.getByRole("button", { name: "Reintentar la misma propuesta" }).waitFor();
+      assert.ok(await page.locator("#idea-title").isDisabled());
+      assert.ok(await page.getByRole("button", { name: "Descartar borrador" }).isDisabled());
+      assert.ok(await page.getByRole("button", { name: "Cerrar ideas" }).isDisabled());
+      assert.equal(writes.length, 1);
+      const attemptedId = records.events[0].id;
+      failReadback = false;
+      await page.getByRole("button", { name: "Reintentar la misma propuesta" }).click();
       await page.getByText("Cita propuesta. Está en el calendario.", { exact: true }).waitFor();
+      assert.equal(records.events[0].id, attemptedId);
       assert.equal(records.events.length, 1);
       assert.equal(writes.length, 1);
       assert.equal(records.events[0].title, "QA propuesta confirmada");
@@ -271,6 +297,39 @@ const requests = [],
       assert.equal(records.events[0].user_id, owner);
       assert.equal(records.events[0].is_recurring, false);
       assert.equal(writes.filter((w) => w.tab === "notifications").length, 0);
+    });
+    await test("same-pair replacement clears old draft and delayed result, even identical owner/partner/couple UUIDs", async () => {
+      await page.getByRole("button", { name: "Encontrar plan" }).click();
+      await page.locator("#idea-pref").selectOption("home");
+      await page.getByRole("button", { name: "Buscar ideas guardadas" }).click();
+      await page.getByText("QA película compartida secreta", { exact: true }).waitFor();
+      await page
+        .locator("li")
+        .filter({ hasText: "QA película compartida secreta" })
+        .getByRole("button", { name: "Preparar cita" })
+        .click();
+      await page.locator("#idea-title").fill("QA OLD GENERATION PRIVATE DRAFT");
+      memberGeneration++;
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.getByRole("button", { name: "Buscar ideas guardadas" }).waitFor();
+      assert.equal(await page.locator("#idea-title").count(), 0);
+      holdRecipe = true;
+      await page.getByRole("button", { name: "Buscar ideas guardadas" }).click();
+      for (let i = 0; i < 50 && !heldRecipe; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.ok(heldRecipe, "delayed recipe query not started");
+      memberGeneration++;
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.getByRole("button", { name: "Buscar ideas guardadas" }).waitFor();
+      heldRecipe();
+      heldRecipe = null;
+      await page.waitForTimeout(300);
+      assert.equal(
+        await page.getByText("QA película compartida secreta", { exact: true }).count(),
+        0,
+      );
+      assert.equal(await page.getByText("QA pasta favorita", { exact: true }).count(), 0);
+      assert.equal(writes.length, 1);
+      await page.getByRole("button", { name: "Cerrar ideas" }).click();
     });
     await test("partial error, no invented cost and unlink hides previous partner suggestions", async () => {
       failPlaces = true;
