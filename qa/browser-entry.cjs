@@ -45,6 +45,11 @@ for(const [w,h] of [[320,640],[390,844],[768,1024],[1024,768],[1366,900],[1920,1
  await test("Landing "+w,async()=>{
  await page.setViewportSize({width:w,height:h});await page.goto(app+"/");await page.locator(".entry-hero h1").waitFor();
  assert(await page.getByRole("link",{name:"Crear nuestro espacio"}).isVisible(),"CTA ausente");
+ const visual=await page.getByRole("link",{name:"Crear nuestro espacio"}).evaluate(link=>{
+   const body=getComputedStyle(document.body),style=getComputedStyle(link),badge=document.getElementById("lovable-badge");
+   return{margin:body.margin,font:body.fontFamily,decoration:style.textDecorationLine,badgeVisible:!!badge&&getComputedStyle(badge).display!=="none"&&badge.getBoundingClientRect().width>0};
+ });
+ assert(visual.margin==="0px"&&visual.font.includes("Figtree")&&visual.decoration==="none"&&!visual.badgeVisible,"Landing CSS visual reset/CTA/badge regression "+JSON.stringify(visual));
  assert(await page.locator("[data-ne-brand=lazo]").first().evaluate(e=>e.complete&&e.naturalWidth>0),"logo no carga");
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"overflow landing");
  await page.waitForTimeout(650);await page.screenshot({path:path.join(out,"landing-"+w+".png"),fullPage:true});
