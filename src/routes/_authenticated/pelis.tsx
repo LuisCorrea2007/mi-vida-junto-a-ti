@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { normalizeSearch } from "@/lib/lumen";
+import { useCinemaScope, runCinema } from "@/lib/cinema-session";
+import type { CinemaScope } from "@/lib/cinema-night";
 
 export const Route = createFileRoute("/_authenticated/pelis")({
   head: () => ({
@@ -47,13 +49,52 @@ type Item = {
 
 function PelisPage() {
   const { user } = useAuth();
+  const membership = useCinemaScope(user?.id ?? "");
+  useRealtime("couple_members", "watchlist");
+  if (!membership.verified || !membership.data)
+    return (
+      <div className="space-y-4">
+        <header className="feature-header">
+          <p className="text-xs uppercase text-primary">Vida juntos</p>
+          <h1 className="font-display text-3xl font-semibold">Noche de pelis</h1>
+        </header>
+        <section className="surface p-5 space-y-3" role={membership.isError ? "alert" : "status"}>
+          {!membership.online
+            ? "Necesitas conexión para consultar la lista privada."
+            : membership.isError
+              ? "No se pudo comprobar su vínculo."
+              : "Verificando su espacio…"}
+          {membership.online && membership.isError && (
+            <Button onClick={() => void membership.refetch()}>Reintentar</Button>
+          )}
+        </section>
+      </div>
+    );
+  return (
+    <ScopedPelis
+      key={membership.generation + ":" + membership.data.signature}
+      scope={membership.data}
+    />
+  );
+}
+function ScopedPelis({ scope }: { scope: CinemaScope }) {
+  const user = { id: scope.actor };
+  const operation = useRef<AbortController | null>(null),
+    alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      operation.current?.abort();
+    };
+  }, []);
   const qc = useQueryClient();
   useRealtime("watchlist");
   const [title, setTitle] = useState("");
   const [platform, setPlatform] = useState("");
   const [kind, setKind] = useState("pelicula");
   const [tab, setTab] = useState<"pendientes" | "vistas">("pendientes");
-  const [pick, setPick] = useState<Item | null>(null);
+  const [pickId, setPickId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [busy, setBusy] = useState(false);
   const guard = useRef(false);
@@ -63,20 +104,34 @@ function PelisPage() {
   const {
     data: items = [],
     isPending,
+    isFetchedAfterMount,
+    isPaused,
     isError,
     refetch,
   } = useQuery({
-    queryKey: ["watchlist"],
+    queryKey: ["watchlist", "night", scope.actor, scope.signature],
     enabled: !!user,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("watchlist")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Item[];
-    },
+    gcTime: 0,
+    retry: 0,
+    refetchOnMount: "always",
+    queryFn: ({ signal }) =>
+      runCinema(
+        scope,
+        async (bearer, requestSignal) => {
+          const { data, error } = await supabase
+            .from("watchlist")
+            .select("id,user_id,title,kind,platform,watched,rating")
+            .in("user_id", scope.owners)
+            .order("created_at", { ascending: false })
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal);
+          if (error) throw error;
+          return (data ?? []).filter((item) => scope.owners.includes(item.user_id)) as Item[];
+        },
+        signal,
+      ),
   });
+  const pick = items.find((item) => item.id === pickId) ?? null;
   const refresh = () => qc.invalidateQueries({ queryKey: ["watchlist"] });
   const list = useMemo(
     () =>
@@ -97,18 +152,25 @@ function PelisPage() {
       }
     }
   }, [hash, items]);
-  async function action(fn: () => Promise<void>) {
+  async function action(fn: (bearer: string, signal: AbortSignal) => Promise<(() => void) | void>) {
     if (guard.current) return;
     guard.current = true;
     setBusy(true);
+    const ctrl = new AbortController();
+    operation.current = ctrl;
     try {
-      await fn();
-      await refresh();
+      const commitUi = await runCinema(scope, fn, ctrl.signal);
+      if (alive.current && !ctrl.signal.aborted) {
+        commitUi?.();
+        await refresh();
+      }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar el cambio");
+      if (alive.current && !ctrl.signal.aborted)
+        toast.error(e instanceof Error ? e.message : "No se pudo guardar el cambio");
     } finally {
       guard.current = false;
-      setBusy(false);
+      if (operation.current === ctrl) operation.current = null;
+      if (alive.current) setBusy(false);
     }
   }
   function clear() {
@@ -132,7 +194,7 @@ function PelisPage() {
       kind,
       platform: platform.trim().slice(0, 100) || null,
     };
-    await action(async () => {
+    await action(async (bearer, signal) => {
       if (editing) {
         const { data, error } = await supabase
           .from("watchlist")
@@ -140,50 +202,69 @@ function PelisPage() {
           .eq("id", editing.id)
           .eq("user_id", user.id)
           .select("id")
+          .setHeader("Authorization", bearer)
+          .abortSignal(signal)
           .maybeSingle();
         if (error || !data) throw Error("No se pudo editar");
-        toast.success("Título actualizado");
+        return () => {
+          toast.success("Título actualizado");
+          clear();
+        };
       } else {
-        const { error } = await supabase.from("watchlist").insert({ user_id: user.id, ...payload });
+        const { error } = await supabase
+          .from("watchlist")
+          .insert({ user_id: user.id, ...payload })
+          .setHeader("Authorization", bearer)
+          .abortSignal(signal);
         if (error) throw Error("No se pudo guardar");
-        toast.success("Agregado a la lista");
+        return () => {
+          toast.success("Agregado a la lista");
+          clear();
+        };
       }
-      clear();
     });
   }
   async function patch(id: string, v: Partial<Item>) {
-    await action(async () => {
+    await action(async (bearer, signal) => {
       const { data, error } = await supabase
         .from("watchlist")
         .update(v)
         .eq("id", id)
+        .in("user_id", scope.owners)
         .select("id")
+        .setHeader("Authorization", bearer)
+        .abortSignal(signal)
         .maybeSingle();
       if (error || !data) throw Error("No se pudo actualizar");
     });
   }
   async function remove(id: string) {
     if (!user) return;
-    await action(async () => {
+    await action(async (bearer, signal) => {
       const { data, error } = await supabase
         .from("watchlist")
         .delete()
         .eq("id", id)
         .eq("user_id", user.id)
         .select("id")
+        .setHeader("Authorization", bearer)
+        .abortSignal(signal)
         .maybeSingle();
       if (error || !data) throw Error("No se pudo borrar");
-      if (pick?.id === id) setPick(null);
-      toast.success("Título retirado");
+      return () => {
+        if (pickId === id) setPickId(null);
+        toast.success("Título retirado");
+      };
     });
   }
   function choose() {
+    if (!isFetchedAfterMount || isError || isPaused) return;
     const pending = items.filter((i) => !i.watched);
     if (!pending.length) {
       toast("Agreguen algo a la lista primero");
       return;
     }
-    setPick(pending[Math.floor(Math.random() * pending.length)]!);
+    setPickId(pending[Math.floor(Math.random() * pending.length)]!.id);
   }
 
   return (
@@ -197,22 +278,37 @@ function PelisPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={choose}>
+          <Button
+            variant="outline"
+            onClick={choose}
+            disabled={!isFetchedAfterMount || isError || isPaused}
+          >
             <Dices className="size-4" /> Elegir por nosotros
           </Button>
           <Button asChild>
-            <Link to="/cine"><Clapperboard className="size-4" /> Cine juntos</Link>
+            <Link to="/cine">
+              <Clapperboard className="size-4" /> Cine juntos
+            </Link>
           </Button>
         </div>
       </header>
 
-      {pick && (
-        <div className="surface warm-gradient animate-fade-up p-5 text-center">
-          <p className="text-xs uppercase tracking-[0.2em] text-primary">Esta noche vemos</p>
-          <p className="mt-2 font-display text-2xl font-semibold">{pick.title}</p>
-          {pick.platform && <p className="text-sm text-muted-foreground">en {pick.platform}</p>}
-        </div>
-      )}
+      {pick &&
+        !isError &&
+        !isPaused &&
+        isFetchedAfterMount &&
+        items.some((item) => item.id === pick.id) && (
+          <div className="surface warm-gradient animate-fade-up p-5 text-center">
+            <p className="text-xs uppercase tracking-[0.2em] text-primary">Esta noche vemos</p>
+            <p className="mt-2 font-display text-2xl font-semibold">{pick.title}</p>
+            {pick.platform && <p className="text-sm text-muted-foreground">en {pick.platform}</p>}
+            <Button asChild variant="outline" className="mt-3 min-h-11">
+              <Link to="/cine" search={{ watch: pick.id }}>
+                Buscar en Cine
+              </Link>
+            </Button>
+          </div>
+        )}
 
       <form
         className="surface flex flex-wrap gap-2 p-4"
@@ -223,7 +319,7 @@ function PelisPage() {
       >
         {editing && <p className="w-full text-sm font-semibold">Editar título</p>}
         <Input
-          className="min-w-48 flex-1"
+          className="w-full min-w-0 sm:min-w-48 sm:flex-1"
           aria-label="Título"
           maxLength={140}
           placeholder="Título"
@@ -231,7 +327,7 @@ function PelisPage() {
           onChange={(e) => setTitle(e.target.value)}
         />
         <Input
-          className="w-40"
+          className="w-full sm:w-40"
           aria-label="Plataforma"
           maxLength={100}
           placeholder="¿Dónde? (Netflix…)"
@@ -242,7 +338,7 @@ function PelisPage() {
           aria-label="Tipo de contenido"
           value={kind}
           onChange={(e) => setKind(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          className="min-h-11 max-w-full rounded-xl border border-input bg-background px-3 text-sm"
         >
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>
@@ -284,11 +380,11 @@ function PelisPage() {
         ))}
       </div>
 
-      {isPending ? (
+      {isPending || (!isFetchedAfterMount && !isError) ? (
         <p role="status" className="surface p-6">
           Cargando lista…
         </p>
-      ) : isError ? (
+      ) : isError || isPaused ? (
         <div role="alert" className="surface p-5">
           No se pudo cargar la lista.{" "}
           <Button variant="outline" onClick={() => refetch()}>
@@ -314,7 +410,7 @@ function PelisPage() {
             >
               <Clapperboard className="size-5 shrink-0 text-primary" />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{i.title}</p>
+                <p className="break-words font-medium">{i.title}</p>
                 <p className="text-xs text-muted-foreground">
                   {KINDS.find((k) => k.value === i.kind)?.label}
                   {i.platform ? ` · ${i.platform}` : ""}
@@ -340,6 +436,11 @@ function PelisPage() {
                   </div>
                 )}
               </div>
+              <Button asChild variant="outline" size="sm" className="min-h-11">
+                <Link to="/cine" search={{ watch: i.id }}>
+                  Buscar en Cine
+                </Link>
+              </Button>
               <Button
                 size="sm"
                 variant={i.watched ? "outline" : "default"}
