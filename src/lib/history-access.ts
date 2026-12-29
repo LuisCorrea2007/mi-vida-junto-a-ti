@@ -97,8 +97,8 @@ async function decodePreview(blob:Blob,_width:number,_height:number):Promise<Blo
  * Exact generation is rechecked before returning bytes to any preview. */
 export async function fetchHistoryPhoto(path:string,authorization:string,signal:AbortSignal):Promise<Blob|null>{
   if(!safeHistoryPhotoPath(path))return null;
-  const base=import.meta.env.VITE_SUPABASE_URL;
-  const key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const base=import.meta.env["VITE_SUPABASE_URL"];
+  const key=import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
   if(typeof base!=="string"||typeof key!=="string"||!key)return null;
   return photoLimit(async()=>{
     const response=await fetch(historyStorageUrl(base,path),{

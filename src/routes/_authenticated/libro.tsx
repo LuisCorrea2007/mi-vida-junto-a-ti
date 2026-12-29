@@ -179,7 +179,7 @@ function ScopedBook({scope,verified,membershipError,retryMembership}:{scope:Hist
 
   const stories: AlbumStory[] = data ? [
     {id:"cover",title:"Nuestro año",text:"Una historia de dos.",kind:"cover"},
-    ...data.photos.map(p=>({id:"photo-"+p.id,title:p.caption||"Un momento especial",text:p.caption||"Un recuerdo que merece una página.",kind:"photo" as const,date:photoDate(p)??undefined,path:p.file_path,favorite:p.is_favorite})),
+    ...data.photos.map(p=>({id:"photo-"+p.id,title:p.caption||"Un momento especial",text:p.caption||"Un recuerdo que merece una página.",kind:"photo" as const,date:photoDate(p)??"",path:p.file_path,favorite:p.is_favorite})),
     ...data.milestones.map(m=>({id:"milestone-"+m.id,title:m.title,text:m.description||"",kind:"milestone" as const,date:m.date})),
     ...data.events.map(e=>({id:"event-"+e.id,title:e.title,text:e.location||"Una cita para recordar",kind:"event" as const,date:e.date})),
     ...data.notes.map(n=>({id:"note-"+n.id,title:n.title,text:n.content,kind:"note" as const,date:n.created_at})),

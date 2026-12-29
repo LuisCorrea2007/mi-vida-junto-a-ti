@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/cine")({
     ],
   }),
   validateSearch: (search: Record<string, unknown>) => {
-    const watch = cinemaWatchId(search.watch);
+    const watch = cinemaWatchId(search["watch"]);
     return watch ? { watch } : {};
   },
   component: CinemaPage,
