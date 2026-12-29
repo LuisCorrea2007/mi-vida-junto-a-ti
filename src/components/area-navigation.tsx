@@ -32,6 +32,7 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { DetailCenter } from "@/components/detail-center";
 
 const icons = {
   Home,
@@ -234,6 +235,9 @@ export function AreaHub({ area }: { area: Area }) {
         data-area={area.to.slice(1)}
       >
         {area.groups.map((g, i) => {
+          if (area.to === "/nosotros" && g.label === "Detalles de amor") {
+            return <DetailCenter key={g.label} />;
+          }
           const G = icons[g.icon];
           const photo =
             area.to === "/juntos" && i === 1
