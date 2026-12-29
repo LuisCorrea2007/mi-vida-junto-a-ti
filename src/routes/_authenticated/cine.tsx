@@ -9,7 +9,20 @@ import { useRealtime } from "@/hooks/use-realtime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CinemaPlayer } from "@/components/cinema-player";
-import { decodeDuelMembership } from "@/lib/duel";
+import {
+  cinemaWatchId,
+  cinemaCandidates,
+  boundedCinemaRead,
+  cinemaFreshLease,
+  sameCinemaScope,
+  type CinemaScope,
+} from "@/lib/cinema-night";
+import {
+  runCinema,
+  useCinemaScope,
+  uploadCinemaSource,
+  readCinemaScope,
+} from "@/lib/cinema-session";
 import {
   availableLanguages,
   CINEMA_MAX_BYTES,
@@ -29,30 +42,44 @@ export const Route = createFileRoute("/_authenticated/cine")({
       { name: "robots", content: "noindex" },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>) => {
+    const watch = cinemaWatchId(search["watch"]);
+    return watch ? { watch } : {};
+  },
   component: CinemaPage,
 });
 function CinemaPage() {
   const { user, loading } = useAuth(),
     uid = user?.id ?? "";
   useRealtime("couple_members", "cinema_movies");
-  const membership = useQuery({
-    queryKey: ["couple_members", "cinema", uid],
-    enabled: !!uid,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
-        .from("couple_members")
-        .select("couple_id,user_id")
-        .abortSignal(signal);
-      if (error) throw error;
-      return decodeDuelMembership(data, uid);
-    },
-    refetchOnMount: "always",
-    refetchOnReconnect: true,
-    refetchOnWindowFocus: true,
-    refetchInterval: 5000,
-    retry: 1,
-    staleTime: 0,
-  });
+  const membership = useCinemaScope(uid);
+  const { watch } = Route.useSearch();
+  // Only a movie UUID for local reconnect, never source/title/private bytes.
+  const [selection, setSelection] = useState<{
+    actor: string;
+    signature: string;
+    session: number;
+    id: string;
+  } | null>(null);
+  const scope = membership.data;
+  const initialSelection =
+    selection &&
+    scope &&
+    selection.actor === uid &&
+    selection.signature === scope.signature &&
+    selection.session === membership.sessionEpoch
+      ? selection.id
+      : null;
+  useEffect(() => {
+    if (
+      selection &&
+      (!uid ||
+        selection.actor !== uid ||
+        selection.session !== membership.sessionEpoch ||
+        (membership.verified && scope && selection.signature !== scope.signature))
+    )
+      setSelection(null);
+  }, [uid, membership.sessionEpoch, membership.verified, scope, selection]);
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-10">
       <header className="feature-header surface warm-gradient space-y-4 p-5 sm:p-9">
@@ -70,31 +97,63 @@ function CinemaPage() {
           <Link to="/pelis">Ideas para ver</Link>
         </Button>
       </header>
-      {membership.isError || membership.isPaused ? (
+      {membership.isError || !membership.online ? (
         <section className="surface space-y-3 p-5">
           <p role="alert">No se pudo comprobar su vínculo. La biblioteca se mantiene cerrada.</p>
           <Button onClick={() => void membership.refetch()}>Reintentar</Button>
         </section>
-      ) : loading || !uid || !membership.isFetchedAfterMount ? (
+      ) : loading || !uid || !membership.verified || !membership.data ? (
         <p role="status" className="surface p-5">
           Preparando su cine…
         </p>
       ) : (
         <CinemaLibrary
-          key={JSON.stringify([uid, membership.data?.coupleId, membership.data?.partnerId])}
-          uid={uid}
-          cid={membership.data?.coupleId ?? ""}
-          partner={membership.data?.partnerId ?? ""}
+          key={JSON.stringify([uid, membership.generation, membership.data.signature])}
+          scope={membership.data}
+          watchId={watch ?? null}
+          initialSelection={initialSelection}
+          remember={(id) =>
+            setSelection(
+              id
+                ? {
+                    actor: uid,
+                    signature: membership.data!.signature,
+                    session: membership.sessionEpoch,
+                    id,
+                  }
+                : null,
+            )
+          }
         />
       )}
     </div>
   );
 }
-function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partner: string }) {
+function CinemaLibrary({
+  scope,
+  watchId,
+  initialSelection,
+  remember,
+}: {
+  scope: CinemaScope;
+  watchId: string | null;
+  initialSelection: string | null;
+  remember: (id: string | null) => void;
+}) {
+  const { actor: uid, cid, partner } = scope;
+  const operation = useRef<AbortController | null>(null);
   const qc = useQueryClient();
-  const key = useMemo(() => ["cinema_movies", uid, cid, partner] as const, [uid, cid, partner]);
-  const [selected, setSelected] = useState<string | null>(null),
-    [adding, setAdding] = useState(false);
+  const key = useMemo(
+    () => ["cinema_movies", uid, scope.signature] as const,
+    [uid, scope.signature],
+  );
+  const [selected, setSelectedState] = useState<string | null>(initialSelection);
+  const setSelected = (id: string | null) => {
+    setSelectedState(id);
+    remember(id);
+  };
+  const [adding, setAdding] = useState(false);
+  /* source form */
   const [title, setTitle] = useState(""),
     [es, setEs] = useState(""),
     [en, setEn] = useState("");
@@ -112,6 +171,7 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
     alive.current = true;
     return () => {
       alive.current = false;
+      operation.current?.abort();
     };
   }, []);
   const library = useQuery({
@@ -120,44 +180,152 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
     refetchInterval: 5000,
-    retry: 1,
+    retry: 0,
+    gcTime: 0,
     staleTime: 0,
-    queryFn: async ({ signal }) => {
-      let q = supabase
-        .from("cinema_movies")
-        .select("id,user_id,title,source_es,source_en,file_path,is_favorite,watched,created_at")
-        .in("user_id", partner ? [uid, partner] : [uid]);
-      if (search.trim()) q = q.ilike("title", `%${search.trim().replace(/[%_\\]/g, "\\$&")}%`);
-      if (filter === "favorite") q = q.eq("is_favorite", true);
-      if (filter === "pending" || filter === "watched") q = q.eq("watched", filter === "watched");
-      const { data, error } = await q
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(page * 30, page * 30 + 30)
-        .abortSignal(signal);
-      if (error) throw error;
-      return (data ?? []) as CinemaMovie[];
-    },
+    queryFn: ({ signal }) =>
+      runCinema(
+        scope,
+        async (bearer, requestSignal) => {
+          let q = supabase
+            .from("cinema_movies")
+            .select("id,user_id,title,source_es,source_en,file_path,is_favorite,watched,created_at")
+            .in("user_id", partner ? [uid, partner] : [uid]);
+          if (search.trim()) q = q.ilike("title", `%${search.trim().replace(/[%_\\]/g, "\\$&")}%`);
+          if (filter === "favorite") q = q.eq("is_favorite", true);
+          if (filter === "pending" || filter === "watched")
+            q = q.eq("watched", filter === "watched");
+          const { data, error } = await q
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(page * 30, page * 30 + 30)
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal);
+          if (error) throw error;
+          return (data ?? []).filter((row) => scope.owners.includes(row.user_id)) as CinemaMovie[];
+        },
+        signal,
+      ),
   });
+  const chosenKey = [...key, "selected", selected];
   const chosen = useQuery({
-    queryKey: [...key, "selected", selected],
+    queryKey: chosenKey,
     enabled: !!selected,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     refetchInterval: 5000,
-    retry: 1,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
-        .from("cinema_movies")
-        .select("*")
-        .eq("id", selected!)
-        .in("user_id", partner ? [uid, partner] : [uid])
-        .abortSignal(signal)
-        .maybeSingle();
-      if (error) throw error;
-      return data as CinemaMovie | null;
+    retry: 0,
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      boundedCinemaRead(signal, (boundedSignal) =>
+        runCinema(
+          scope,
+          async (bearer, requestSignal) => {
+            const { data, error } = await supabase
+              .from("cinema_movies")
+              .select("*")
+              .eq("id", selected!)
+              .in("user_id", partner ? [uid, partner] : [uid])
+              .setHeader("Authorization", bearer)
+              .abortSignal(requestSignal)
+              .maybeSingle();
+            if (error) throw error;
+            return data && data.id === selected && scope.owners.includes(data.user_id)
+              ? (data as CinemaMovie)
+              : null;
+          },
+          boundedSignal,
+        ),
+      ),
+  });
+  const chosenLease = useRef({ key: "", updated: 0, at: null as number | null });
+  const [, chosenTick] = useState(0);
+  const chosenKeyId = JSON.stringify(chosenKey);
+  if (chosenLease.current.key !== chosenKeyId)
+    chosenLease.current = { key: chosenKeyId, updated: 0, at: null };
+  if (
+    chosen.isSuccess &&
+    chosen.dataUpdatedAt &&
+    chosenLease.current.updated !== chosen.dataUpdatedAt
+  )
+    chosenLease.current = {
+      key: chosenKeyId,
+      updated: chosen.dataUpdatedAt,
+      at: performance.now(),
+    };
+  useEffect(() => {
+    const off = qc.getQueryCache().subscribe((e) => {
+      if (
+        e.type === "updated" &&
+        e.action.type === "invalidate" &&
+        JSON.stringify(e.query.queryKey) === chosenKeyId
+      )
+        chosenTick((n) => n + 1);
+    });
+    return off;
+  }, [qc, chosenKeyId]);
+  useEffect(() => {
+    if (chosenLease.current.at === null) return;
+    const timer = setTimeout(
+      () => chosenTick((n) => n + 1),
+      Math.max(0, 10000 - (performance.now() - chosenLease.current.at)) + 1,
+    );
+    return () => clearTimeout(timer);
+  }, [chosenKeyId, chosen.dataUpdatedAt]);
+  const chosenVerified = cinemaFreshLease(
+    {
+      verified: chosen.isSuccess && chosen.isFetchedAfterMount && !chosen.isPaused,
+      invalidated: !!qc.getQueryState(chosenKey)?.isInvalidated,
+      observedAt: chosenLease.current.at,
     },
+    performance.now(),
+  );
+  const ideas = useQuery({
+    queryKey: [...key, "watch-idea", watchId],
+    enabled: !!watchId,
+    gcTime: 0,
+    retry: 0,
+    refetchOnMount: "always",
+    refetchInterval: 5000,
+    queryFn: ({ signal }) =>
+      runCinema(
+        scope,
+        async (bearer, requestSignal) => {
+          const { data: idea, error } = await supabase
+            .from("watchlist")
+            .select("id,user_id,title")
+            .eq("id", watchId!)
+            .in("user_id", scope.owners)
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal)
+            .maybeSingle();
+          if (error) throw error;
+          if (!idea || idea.id !== watchId || !scope.owners.includes(idea.user_id)) return null;
+          const {
+            data,
+            count,
+            error: movieError,
+          } = await supabase
+            .from("cinema_movies")
+            .select(
+              "id,user_id,title,source_es,source_en,file_path,is_favorite,watched,created_at",
+              { count: "exact" },
+            )
+            .in("user_id", scope.owners)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(61)
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal);
+          if (movieError) throw movieError;
+          return {
+            title: idea.title,
+            ...cinemaCandidates(idea.title, (data ?? []) as CinemaMovie[], scope.owners, count),
+          };
+        },
+        signal,
+      ),
   });
   const refresh = () => qc.invalidateQueries({ queryKey: key });
   async function save(event: FormEvent) {
@@ -165,6 +333,8 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
     if (lock.current || !consent) return;
     lock.current = true;
     setBusy(true);
+    const ctrl = new AbortController();
+    operation.current = ctrl;
     let path: string | null = null;
     const movieId = crypto.randomUUID();
     let insertAttempted = false;
@@ -174,30 +344,42 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
       const source_es = es.trim() ? directCinemaUrl(es) : null,
         source_en = en.trim() ? directCinemaUrl(en) : null;
       if (!file && !source_es && !source_en) throw Error("Añade al menos una fuente autorizada.");
-      if (file) {
-        if (!file.size || file.size > CINEMA_MAX_BYTES)
-          throw Error("El video debe pesar hasta 50 MB.");
-        const mime = detectVideo(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
-        if (!mime) throw Error("El contenido no es un video compatible.");
-        if (!alive.current) throw Error("Vista cerrada");
-        path = `${uid}/${crypto.randomUUID()}.${mime.split("/")[1]}`;
-        const { error } = await supabase.storage
-          .from("cinema")
-          .upload(path, file, { contentType: mime, upsert: false });
-        if (error) throw error;
-      }
-      if (!alive.current) throw Error("Vista cerrada");
-      insertAttempted = true;
-      const { error } = await supabase.from("cinema_movies").insert({
-        id: movieId,
-        user_id: uid,
-        title: safeTitle,
-        source_es,
-        source_en,
-        file_path: path,
-      });
-      if (error) throw error;
-      if (alive.current) {
+      await runCinema(
+        scope,
+        async (bearer, requestSignal) => {
+          if (file) {
+            if (!file.size || file.size > CINEMA_MAX_BYTES)
+              throw Error("El video debe pesar hasta 50 MB.");
+            const mime = detectVideo(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+            if (!mime) throw Error("El contenido no es un video compatible.");
+            if (!alive.current) throw Error("Vista cerrada");
+            path = `${uid}/${crypto.randomUUID()}.${mime.split("/")[1]}`;
+            await uploadCinemaSource(uid, path, file, mime, bearer, requestSignal);
+          }
+          if (
+            !alive.current ||
+            requestSignal.aborted ||
+            !sameCinemaScope(scope, await readCinemaScope(uid, bearer, requestSignal))
+          )
+            throw Error("Espacio sin verificar.");
+          insertAttempted = true;
+          const { error } = await supabase
+            .from("cinema_movies")
+            .insert({
+              id: movieId,
+              user_id: uid,
+              title: safeTitle,
+              source_es,
+              source_en,
+              file_path: path,
+            })
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal);
+          if (error) throw error;
+        },
+        ctrl.signal,
+      );
+      if (alive.current && !ctrl.signal.aborted) {
         setAdding(false);
         setTitle("");
         setEs("");
@@ -212,14 +394,22 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
       // An interrupted insert's response is not proof of failure. Never remove
       // a file after an ambiguous response, because a late insert could
       // reference it. A fresh owner read can confirm the committed entry.
+      if (ctrl.signal.aborted || !alive.current) return;
       if (insertAttempted) {
         try {
-          const { data, error: checkError } = await supabase
-            .from("cinema_movies")
-            .select("id")
-            .eq("id", movieId)
-            .eq("user_id", uid)
-            .maybeSingle();
+          const { data, error: checkError } = await runCinema(
+            scope,
+            async (bearer, requestSignal) =>
+              await supabase
+                .from("cinema_movies")
+                .select("id")
+                .eq("id", movieId)
+                .eq("user_id", uid)
+                .setHeader("Authorization", bearer)
+                .abortSignal(requestSignal)
+                .maybeSingle(),
+            ctrl.signal,
+          );
           if (!checkError && data) {
             if (alive.current) {
               setAdding(false);
@@ -256,6 +446,7 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
       }
     } finally {
       lock.current = false;
+      if (operation.current === ctrl) operation.current = null;
       if (alive.current) setBusy(false);
     }
   }
@@ -263,20 +454,31 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
     if (lock.current || movie.user_id !== uid) return;
     lock.current = true;
     setBusy(true);
+    const ctrl = new AbortController();
+    operation.current = ctrl;
     try {
-      const { data, error } = await supabase
-        .from("cinema_movies")
-        .update(updates)
-        .eq("id", movie.id)
-        .eq("user_id", uid)
-        .select("id")
-        .maybeSingle();
+      const { data, error } = await runCinema(
+        scope,
+        async (bearer, requestSignal) =>
+          await supabase
+            .from("cinema_movies")
+            .update(updates)
+            .eq("id", movie.id)
+            .eq("user_id", uid)
+            .select("id")
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal)
+            .maybeSingle(),
+        ctrl.signal,
+      );
+      if (!alive.current || ctrl.signal.aborted) return;
       if (error || !data) throw Error("No se guardó el cambio.");
       void refresh();
     } catch {
-      toast.error("No se guardó el cambio.");
+      if (alive.current && !ctrl.signal.aborted) toast.error("No se guardó el cambio.");
     } finally {
       lock.current = false;
+      if (operation.current === ctrl) operation.current = null;
       if (alive.current) setBusy(false);
     }
   }
@@ -284,14 +486,24 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
     if (lock.current || movie.user_id !== uid || deleteId !== movie.id) return;
     lock.current = true;
     setBusy(true);
+    const ctrl = new AbortController();
+    operation.current = ctrl;
     try {
-      const { data, error } = await supabase
-        .from("cinema_movies")
-        .delete()
-        .eq("id", movie.id)
-        .eq("user_id", uid)
-        .select("id")
-        .maybeSingle();
+      const { data, error } = await runCinema(
+        scope,
+        async (bearer, requestSignal) =>
+          await supabase
+            .from("cinema_movies")
+            .delete()
+            .eq("id", movie.id)
+            .eq("user_id", uid)
+            .select("id")
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal)
+            .maybeSingle(),
+        ctrl.signal,
+      );
+      if (!alive.current || ctrl.signal.aborted) return;
       if (error || !data) throw Error("No se pudo eliminar.");
       // Removing a library row is distinct from deleting media bytes. A
       // historical or concurrent row may reference the same object. Retain
@@ -306,9 +518,10 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
           : "Entrada eliminada",
       );
     } catch {
-      toast.error("No se pudo eliminar.");
+      if (alive.current && !ctrl.signal.aborted) toast.error("No se pudo eliminar.");
     } finally {
       lock.current = false;
+      if (operation.current === ctrl) operation.current = null;
       if (alive.current) setBusy(false);
     }
   }
@@ -320,6 +533,66 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
           Puedes ver tus videos individualmente. Vincula a tu pareja para compartir una sala
           privada.
         </p>
+      )}
+      {watchId && (
+        <section className="surface space-y-3 p-4 sm:p-6" aria-label="Idea de la lista">
+          <p className="text-xs uppercase tracking-wider text-primary">De su lista por ver</p>
+          {!ideas.isFetchedAfterMount && !ideas.isError ? (
+            <p role="status">Comprobando idea privada…</p>
+          ) : ideas.isError || ideas.isPaused ? (
+            <p role="alert">
+              No se pudo comprobar la idea.{" "}
+              <Button variant="outline" onClick={() => void ideas.refetch()}>
+                Reintentar
+              </Button>
+            </p>
+          ) : !ideas.data ? (
+            <p>La idea no está disponible en este espacio.</p>
+          ) : (
+            <>
+              <h2 className="font-display text-xl break-words">{ideas.data.title}</h2>
+              <p className="text-sm text-muted-foreground">
+                Una idea no es un archivo. Elige un video autorizado de su propia biblioteca; no
+                conectamos la plataforma anotada ni marcamos la idea como vista.
+              </p>
+              {ideas.data.partial && (
+                <p role="status" className="text-xs">
+                  Muestra limitada a 60 videos. Puede haber más coincidencias en la biblioteca.
+                </p>
+              )}
+              {ideas.data.matches.length ? (
+                <ul className="space-y-2">
+                  {ideas.data.matches.map((movie) => (
+                    <li
+                      key={movie.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
+                    >
+                      <span className="min-w-0 break-words">
+                        {movie.title} · {movie.user_id === uid ? "Tu video" : "Compartido"} ·{" "}
+                        {availableLanguages(movie).join(" / ")}
+                      </span>
+                      <Button
+                        variant="outline"
+                        onClick={() => setSelected(movie.id)}
+                        className="min-h-11"
+                      >
+                        Abrir este video
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>
+                  No encontramos una coincidencia compatible en esta muestra. Busca manualmente o
+                  añade un archivo autorizado.
+                </p>
+              )}
+            </>
+          )}
+          <Button asChild variant="ghost">
+            <Link to="/pelis">Volver a ideas</Link>
+          </Button>
+        </section>
       )}
       {selected && (
         <section className="surface space-y-3 p-4 sm:p-6">
@@ -334,15 +607,25 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
               <X className="size-5" />
             </Button>
           </div>
-          {chosen.isError ? (
+          {chosen.isError || chosen.isPaused ? (
             <p role="alert">No se pudo verificar el acceso a esta película.</p>
-          ) : chosen.isFetching && !chosen.isFetched ? (
-            <p role="status">Abriendo película…</p>
+          ) : !chosenVerified ? (
+            <div role="status" className="space-y-2">
+              <p>Comprobando el acceso a esta película…</p>
+              <Button
+                variant="outline"
+                onClick={() => void chosen.refetch()}
+                disabled={chosen.isFetching}
+              >
+                Reintentar
+              </Button>
+            </div>
           ) : !chosen.data ? (
             <p role="status">La película ya no está disponible.</p>
           ) : (
             <CinemaPlayer
-              key={JSON.stringify([chosen.data.id, uid, cid, partner])}
+              key={JSON.stringify([chosen.data.id, scope.signature])}
+              scope={scope}
               movie={chosen.data}
               uid={uid}
               cid={cid}
@@ -469,7 +752,7 @@ function CinemaLibrary({ uid, cid, partner }: { uid: string; cid: string; partne
           </select>
         </div>
       </section>
-      {library.isError ? (
+      {library.isError || library.isPaused ? (
         <section className="surface p-5">
           <p role="alert">No se pudo cargar la biblioteca.</p>
           <Button variant="outline" onClick={() => void library.refetch()}>

@@ -1,9 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Expand, Play, Pause, RotateCcw, RotateCw, Users } from "lucide-react";
+import {
+  Expand,
+  Play,
+  Pause,
+  RotateCcw,
+  RotateCw,
+  Users,
+  Volume2,
+  VolumeX,
+  RefreshCw,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import {
+  cinemaClock,
+  cinemaSourceReady,
+  cinemaLease,
+  cinemaPrivateExpiry,
+  type CinemaScope,
+} from "@/lib/cinema-night";
+import { runCinema, signCinemaSource } from "@/lib/cinema-session";
 import {
   availableLanguages,
   decodeRoom,
@@ -34,18 +52,22 @@ export function CinemaPlayer({
   uid,
   cid,
   partner,
+  scope,
 }: {
   movie: CinemaMovie;
   uid: string;
   cid: string;
   partner: string;
+  scope: CinemaScope;
 }) {
   const qc = useQueryClient(),
     paired = !!(cid && partner);
   const langs = availableLanguages(movie);
   const [individual, setIndividual] = useState(!paired),
     [localLanguage, setLocalLanguage] = useState<CinemaLanguage>(langs[0] ?? "es");
-  const [source, setSource] = useState<{ key: string; url: string } | null>(null),
+  const [source, setSource] = useState<{ key: string; url: string; expiresAt: number } | null>(
+      null,
+    ),
     [sourceBusy, setSourceBusy] = useState(false);
   const [ready, setReady] = useState(false),
     [position, setPosition] = useState(0),
@@ -55,52 +77,104 @@ export function CinemaPlayer({
     [expanded, setExpanded] = useState(false),
     [live, setLive] = useState(false);
   const [pending, setPending] = useState<Request | null>(null);
+  const scrubbing = useRef(false);
+  const [volume, setVolume] = useState(0.8),
+    [muted, setMuted] = useState(false),
+    [buffering, setBuffering] = useState(false),
+    [finished, setFinished] = useState(false);
+  const [clock, setClock] = useState(() => performance.now());
+  const operation = useRef<AbortController | null>(null),
+    sourceOperation = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const id = setInterval(() => setClock(performance.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
   const video = useRef<HTMLVideoElement>(null),
     player = useRef<HTMLDivElement>(null),
     alive = useRef(true),
     commandLock = useRef(false),
-    sourceEpoch = useRef(0);
+    sourceEpoch = useRef(cinemaLease()).current;
+  const attachVideo = useCallback((node: HTMLVideoElement | null) => {
+    const previous = video.current;
+    if (previous && previous !== node) {
+      previous.pause();
+      previous.removeAttribute("src");
+      previous.load();
+    }
+    video.current = node;
+  }, []);
   const key = useMemo(
-    () => ["aurora_cinema_rooms", uid, cid, partner, movie.id] as const,
-    [uid, cid, partner, movie.id],
+    () => ["aurora_cinema_rooms", uid, scope.signature, movie.id] as const,
+    [uid, scope.signature, movie.id],
   );
   const query = useQuery({
     queryKey: key,
     enabled: paired && !individual,
-    retry: 1,
+    retry: 0,
+    gcTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     refetchInterval: 3000,
     staleTime: 0,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await api
-        .from("aurora_cinema_rooms")
-        .select("*")
-        .eq("couple_id", cid)
-        .eq("movie_id", movie.id)
-        .eq("member_a", [uid, partner].sort()[0])
-        .eq("member_b", [uid, partner].sort()[1])
-        .abortSignal(signal)
-        .maybeSingle();
-      if (error) throw error;
-      return decodeRoom(data, uid, cid, partner, movie.id);
-    },
+    queryFn: ({ signal }) =>
+      runCinema(
+        scope,
+        async (bearer, requestSignal) => {
+          const { data, error } = await api
+            .from("aurora_cinema_rooms")
+            .select("*")
+            .eq("couple_id", cid)
+            .eq("movie_id", movie.id)
+            .eq("member_a", [uid, partner].sort()[0])
+            .eq("member_b", [uid, partner].sort()[1])
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal)
+            .maybeSingle();
+          if (error) throw error;
+          return decodeRoom(data, uid, cid, partner, movie.id);
+        },
+        signal,
+      ),
     structuralSharing: (previous, next) =>
       newerRoom(previous as CinemaRoom | null | undefined, next as CinemaRoom | null),
   });
-  const room = !query.isError && !query.isPaused && query.isFetchedAfterMount ? query.data : null;
+  const roomLease = useRef({ updated: 0, at: 0 });
+  if (query.dataUpdatedAt && query.dataUpdatedAt !== roomLease.current.updated)
+    roomLease.current = { updated: query.dataUpdatedAt, at: performance.now() };
+  const room =
+    !query.isError &&
+    !query.isPaused &&
+    query.isFetchedAfterMount &&
+    !!roomLease.current.updated &&
+    performance.now() - roomLease.current.at < 10_000
+      ? query.data
+      : null;
   const language = individual ? localLanguage : (room?.language ?? langs[0] ?? "es");
   const raw =
     language === "es" ? movie.source_es : language === "en" ? movie.source_en : movie.file_path;
   const sourceKey = JSON.stringify([language, raw]);
   const playable =
-    source?.key === sourceKey && (!individual ? !!room : true) ? source.url : undefined;
+    source &&
+    cinemaSourceReady(
+      {
+        base: source.key === sourceKey,
+        online: typeof navigator !== "undefined" && navigator.onLine,
+        verified: individual || !!room,
+        expiresAt: source.expiresAt,
+      },
+      performance.now(),
+    )
+      ? source.url
+      : undefined;
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      sourceEpoch.current++;
+      sourceEpoch.invalidate();
+      operation.current?.abort();
+      sourceOperation.current?.abort();
+      video.current?.pause();
     };
   }, []);
   useEffect(() => {
@@ -134,58 +208,131 @@ export function CinemaPlayer({
   }, [paired, individual, movie.id, uid, qc, key]);
   // Invalidate outstanding source requests on language changes; media never auto-fetches.
   useEffect(() => {
-    sourceEpoch.current++;
+    sourceEpoch.invalidate();
+    sourceOperation.current?.abort();
     setSource(null);
     setReady(false);
     setPosition(0);
     setDuration(0);
+    setBuffering(false);
+    setFinished(false);
     setSourceBusy(false);
   }, [sourceKey, individual]);
   // When authorization fails or the room disappears, stop and unload the video.
   useEffect(() => {
     if (!individual && !room) {
-      sourceEpoch.current++;
+      sourceEpoch.invalidate();
+      sourceOperation.current?.abort();
       setSource(null);
       setReady(false);
+      setSourceBusy(false);
+      setBuffering(false);
     }
   }, [individual, room?.id, query.isError, query.isPaused]);
+  useEffect(() => {
+    if (source && source.expiresAt <= performance.now()) {
+      setSource(null);
+      setReady(false);
+      setIssue("El acceso temporal terminó. Carga de nuevo el video para continuar.");
+    }
+  }, [source, clock]);
+  useEffect(() => {
+    const el = video.current;
+    if (el) {
+      el.volume = volume;
+      el.muted = muted;
+    }
+  }, [volume, muted, playable]);
   async function authorizeSource() {
-    if (!raw || sourceBusy || !langs.includes(language)) return;
-    const epoch = ++sourceEpoch.current;
+    if (!raw || sourceBusy || !langs.includes(language) || (!individual && !room)) return;
+    sourceEpoch.invalidate();
+    const current = sourceEpoch.pin();
+    sourceOperation.current?.abort();
+    const ctrl = new AbortController();
+    sourceOperation.current = ctrl;
     setSourceBusy(true);
     setIssue("");
+    setBuffering(true);
+    setFinished(false);
     try {
-      let url: string;
-      if (language === "file") {
-        if (!validCinemaFolder(movie.user_id, raw)) throw Error("Ruta de archivo no válida.");
-        const { data, error } = await supabase.storage.from("cinema").createSignedUrl(raw, 600);
-        if (error || !data?.signedUrl) throw Error("No se pudo autorizar el archivo.");
-        url = data.signedUrl;
-      } else url = directCinemaUrl(raw);
-      if (alive.current && epoch === sourceEpoch.current) setSource({ key: sourceKey, url });
-    } catch (e) {
-      if (alive.current && epoch === sourceEpoch.current)
-        setIssue(e instanceof Error ? e.message : "Fuente no disponible.");
+      const result = await runCinema(
+        scope,
+        async (bearer, requestSignal) => {
+          const { data, error } = await supabase
+            .from("cinema_movies")
+            .select("id,user_id,source_es,source_en,file_path")
+            .eq("id", movie.id)
+            .in("user_id", scope.owners)
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal)
+            .maybeSingle();
+          const current =
+            language === "es"
+              ? data?.source_es
+              : language === "en"
+                ? data?.source_en
+                : data?.file_path;
+          if (
+            error ||
+            !data ||
+            data.id !== movie.id ||
+            data.user_id !== movie.user_id ||
+            current !== raw
+          )
+            throw Error("La fuente cambió.");
+          if (language === "file") {
+            if (!validCinemaFolder(movie.user_id, raw)) throw Error("Ruta de archivo no válida.");
+            const issuedAt = performance.now();
+            const url = await signCinemaSource(movie.user_id, raw, bearer, requestSignal);
+            const expiresAt = cinemaPrivateExpiry(issuedAt, performance.now());
+            if (expiresAt === null)
+              throw Error("La autorización tardó demasiado. Vuelve a cargar.");
+            return { url, expiresAt };
+          }
+          return { url: directCinemaUrl(raw), expiresAt: Infinity };
+        },
+        ctrl.signal,
+      );
+      if (result.expiresAt - performance.now() < 10_000)
+        throw Error("La autorización tardó demasiado. Vuelve a cargar.");
+      if (alive.current && !ctrl.signal.aborted && current())
+        setSource({ key: sourceKey, ...result });
+    } catch {
+      if (alive.current && !ctrl.signal.aborted && current()) {
+        setBuffering(false);
+        setIssue("No se pudo autorizar el video. Comprueba el vínculo y vuelve a cargarlo.");
+      }
     } finally {
-      if (alive.current && epoch === sourceEpoch.current) setSourceBusy(false);
+      if (sourceOperation.current === ctrl) sourceOperation.current = null;
+      if (alive.current && current()) setSourceBusy(false);
     }
   }
   async function start() {
-    if (commandLock.current || !paired) return;
+    if (commandLock.current || !paired || !navigator.onLine) return;
     commandLock.current = true;
+    const ctrl = new AbortController();
+    operation.current = ctrl;
     setBusy(true);
     setIssue("");
     try {
       await qc.cancelQueries({ queryKey: key });
-      const { data, error } = await api.rpc("ne_cinema_start", {
-        _cid: cid,
-        _partner: partner,
-        _movie: movie.id,
-      });
+      const { data, error } = await runCinema(
+        scope,
+        async (bearer, requestSignal) =>
+          await api
+            .rpc("ne_cinema_start", {
+              _cid: cid,
+              _partner: partner,
+              _movie: movie.id,
+            })
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal),
+        ctrl.signal,
+      );
       if (error) throw error;
       const result = decodeRoom(first(data), uid, cid, partner, movie.id);
       if (!result) throw Error("Sala no válida");
-      if (alive.current) {
+      if (alive.current && !ctrl.signal.aborted) {
         qc.setQueryData(key, (previous: CinemaRoom | null) => newerRoom(previous, result));
         void query.refetch();
       }
@@ -194,17 +341,36 @@ export function CinemaPlayer({
         setIssue("No se pudo abrir la sala. Comprueba el vínculo y vuelve a intentar.");
     } finally {
       commandLock.current = false;
+      if (operation.current === ctrl) operation.current = null;
       if (alive.current) setBusy(false);
     }
   }
   async function send(request: Request) {
-    if (commandLock.current || individual || !room || request._room !== room.id) return;
+    if (
+      commandLock.current ||
+      individual ||
+      !room ||
+      request._room !== room.id ||
+      !navigator.onLine
+    )
+      return;
     commandLock.current = true;
+    const ctrl = new AbortController();
+    operation.current = ctrl;
     setBusy(true);
     setIssue("");
     try {
       await qc.cancelQueries({ queryKey: key });
-      const { data, error } = await api.rpc("ne_cinema_change", request);
+      const { data, error } = await runCinema(
+        scope,
+        async (bearer, requestSignal) =>
+          await api
+            .rpc("ne_cinema_change", request)
+            .setHeader("Authorization", bearer)
+            .abortSignal(requestSignal),
+        ctrl.signal,
+      );
+      if (!alive.current || ctrl.signal.aborted) return;
       if (error) {
         if (error.code === "40001" || error.code === "42501" || error.code === "23514") {
           setPending(null);
@@ -219,17 +385,18 @@ export function CinemaPlayer({
       }
       const result = decodeRoom(first(data), uid, cid, partner, movie.id);
       if (!result) throw Error("Sala no válida");
-      if (alive.current) {
+      if (alive.current && !ctrl.signal.aborted) {
         qc.setQueryData(key, (prev: CinemaRoom | null) => newerRoom(prev, result));
         setPending(null);
       }
     } catch {
-      if (alive.current) {
+      if (alive.current && !ctrl.signal.aborted) {
         setPending(request);
         setIssue("No se confirmó el control. Puedes reintentar la misma solicitud sin duplicarla.");
       }
     } finally {
       commandLock.current = false;
+      if (operation.current === ctrl) operation.current = null;
       if (alive.current) {
         setBusy(false);
         void query.refetch();
@@ -237,7 +404,7 @@ export function CinemaPlayer({
     }
   }
   function command(action: Action, nextPosition?: number, nextLanguage?: CinemaLanguage) {
-    if (!room || pending || busy) return;
+    if (!room || pending || busy || !navigator.onLine) return;
     const now = video.current?.currentTime ?? targetPosition(room, Date.now(), duration || 86400);
     const request: Request = {
       _room: room.id,
@@ -312,6 +479,20 @@ export function CinemaPlayer({
   if (!langs.length)
     return <p role="alert">La fuente guardada no es compatible o necesita ser actualizada.</p>;
   const canControl = !!room && ready && !!playable && !busy && !pending;
+  async function syncLocal() {
+    const el = video.current;
+    if (!el || !room || !ready || !playable) return;
+    el.currentTime = targetPosition(room, Date.now(), el.duration);
+    setFinished(false);
+    try {
+      if (room.playing) await el.play();
+      else el.pause();
+      setIssue("");
+    } catch {
+      setIssue("No se pudo iniciar localmente. Pulsa de nuevo.");
+    }
+  }
+
   return (
     <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -335,7 +516,7 @@ export function CinemaPlayer({
           <p className="flex items-center gap-2 font-medium">
             <Users className="size-5 text-primary shrink-0" /> Sala privada
           </p>
-          {query.isError ? (
+          {query.isError || query.isPaused || (!!query.data && !room) ? (
             <p role="alert" className="text-sm">
               No se pudo comprobar el estado de la sala.
             </p>
@@ -345,10 +526,13 @@ export function CinemaPlayer({
               dispositivo reproduce su propia conexión al archivo.
             </p>
           )}
-          <Button disabled={busy || query.isFetching} onClick={() => void start()}>
+          <Button
+            disabled={busy || query.isFetching || query.isPaused}
+            onClick={() => void start()}
+          >
             {busy ? "Abriendo…" : "Abrir sala compartida"}
           </Button>
-          {query.isError && (
+          {(query.isError || query.isPaused || (!!query.data && !room)) && (
             <Button variant="outline" onClick={() => void query.refetch()}>
               Reintentar
             </Button>
@@ -383,6 +567,14 @@ export function CinemaPlayer({
                 : live
                   ? "Sala compartida · cambios en vivo"
                   : "Sala compartida · consulta periódica"}
+              {" · "}
+              {finished
+                ? "Fin local"
+                : buffering
+                  ? "Cargando video local"
+                  : ready
+                    ? "Tu video está listo"
+                    : "Video sin cargar"}
             </p>
           </div>
           <div
@@ -393,20 +585,42 @@ export function CinemaPlayer({
               {playable ? (
                 <video
                   key={sourceKey}
-                  ref={video}
+                  ref={attachVideo}
                   src={playable}
                   controls={individual}
                   playsInline
                   preload="metadata"
                   className="aspect-video w-full max-h-[65vh] object-contain"
                   onLoadedMetadata={(e) => {
-                    setDuration(e.currentTarget.duration);
+                    const d = e.currentTarget.duration;
+                    if (!Number.isFinite(d) || d <= 0) {
+                      setSource(null);
+                      setReady(false);
+                      setIssue("La duración no es compatible con esta sala.");
+                      return;
+                    }
+                    setDuration(d);
                     setReady(true);
+                    e.currentTarget.volume = volume;
+                    e.currentTarget.muted = muted;
                   }}
-                  onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
+                  onWaiting={() => setBuffering(true)}
+                  onCanPlay={() => setBuffering(false)}
+                  onPlaying={() => {
+                    setFinished(false);
+                    setBuffering(false);
+                  }}
+                  onEnded={() => setFinished(true)}
+                  onTimeUpdate={(e) => {
+                    if (!scrubbing.current) setPosition(e.currentTarget.currentTime);
+                  }}
                   onError={() => {
                     setReady(false);
-                    setIssue("No se pudo reproducir el video. Comprueba el enlace o el formato.");
+                    setSource(null);
+                    setBuffering(false);
+                    setIssue(
+                      "No se pudo reproducir el video. Comprueba el formato o vuelve a cargar para renovar el acceso.",
+                    );
                   }}
                 />
               ) : (
@@ -430,7 +644,7 @@ export function CinemaPlayer({
                 <label className="block text-sm">
                   Posición{" "}
                   <span className="tabular-nums text-muted-foreground">
-                    {Math.floor(position)} s
+                    {cinemaClock(position)} / {cinemaClock(duration)}
                   </span>
                   <input
                     type="range"
@@ -445,8 +659,25 @@ export function CinemaPlayer({
                     )}
                     disabled={!canControl}
                     onChange={(e) => setPosition(Number(e.target.value))}
-                    onPointerUp={(e) => command("seek", Number(e.currentTarget.value))}
+                    onPointerDown={() => {
+                      scrubbing.current = true;
+                    }}
+                    onPointerCancel={() => {
+                      scrubbing.current = false;
+                      setPosition(video.current?.currentTime ?? 0);
+                    }}
+                    onPointerUp={(e) => {
+                      scrubbing.current = false;
+                      command("seek", Number(e.currentTarget.value));
+                    }}
+                    onKeyDown={() => {
+                      scrubbing.current = true;
+                    }}
+                    onBlur={() => {
+                      scrubbing.current = false;
+                    }}
                     onKeyUp={(e) => {
+                      scrubbing.current = false;
                       if (
                         ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(
                           e.key,
@@ -489,19 +720,47 @@ export function CinemaPlayer({
                     <RotateCw className="size-5" />
                   </Button>
                   {room?.playing && ready && (
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        void video.current
-                          ?.play()
-                          .then(() => setIssue(""))
-                          .catch(() => setIssue("No se pudo iniciar localmente."))
-                      }
-                    >
+                    <Button variant="outline" onClick={() => void syncLocal()}>
                       Reproducir aquí
                     </Button>
                   )}
                 </div>
+              </div>
+            )}
+            {playable && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-11"
+                  aria-label={muted ? "Activar audio local" : "Silenciar audio local"}
+                  onClick={() => setMuted((v) => !v)}
+                >
+                  {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                </Button>
+                <label className="min-w-0 flex-1 text-sm">
+                  Volumen local
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    aria-label="Volumen local"
+                    value={volume}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    className="block w-full accent-primary"
+                  />
+                </label>
+                {!individual && room && ready && (
+                  <Button variant="outline" className="min-h-11" onClick={() => void syncLocal()}>
+                    <RefreshCw className="size-4" />
+                    Sincronizar aquí
+                  </Button>
+                )}
+                <p className="w-full text-xs text-muted-foreground">
+                  Volumen, carga y sincronización local solo afectan este dispositivo. No indican si
+                  tu pareja está reproduciendo.
+                </p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
@@ -533,8 +792,11 @@ export function CinemaPlayer({
                 <Button
                   variant="ghost"
                   onClick={() => {
+                    sourceEpoch.invalidate();
+                    sourceOperation.current?.abort();
                     setSource(null);
                     setReady(false);
+                    setBuffering(false);
                     setIssue("");
                   }}
                 >

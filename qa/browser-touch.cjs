@@ -181,8 +181,8 @@ const routes = [
         : profiles;
     if (tab === "couple_members")
       data = [
-        { couple_id: couple, user_id: user.id },
-        { couple_id: couple, user_id: partner },
+        { id: "44444444-4444-4444-8444-444444444441", couple_id: couple, user_id: user.id },
+        { id: "44444444-4444-4444-8444-444444444442", couple_id: couple, user_id: partner },
       ];
     if (tab === "couples") data = [{ id: couple, code: "synthetic", created_by: user.id }];
     if (tab === "private_messages")
@@ -253,6 +253,7 @@ const routes = [
           ? [{ id: "44444444-4444-4444-8444-444444444444", ...body }]
           : [];
     }
+    headers["content-range"]=data.length?`0-${data.length-1}/${data.length}`:"*/0";
     if (req.method() === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
     const single = (req.headers().accept || "").includes("vnd.pgrst.object");
     return route.fulfill({ status: 200, headers, json: single ? data[0] || null : data });

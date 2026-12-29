@@ -409,6 +409,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen glass-app lumen-app prisma-app">
+      <a
+        href="#contenido-principal"
+        className="shell-skip-link"
+        onClick={(event) => {
+          const main = document.getElementById("contenido-principal");
+          if (!main) return;
+          event.preventDefault();
+          main.focus({ preventScroll: true });
+          main.scrollIntoView({ block: "start", behavior: "auto" });
+        }}
+      >
+        Ir al contenido
+      </a>
       <header className="glass-header">
         <div className="lumen-header-inner mx-auto flex min-h-16 max-w-6xl min-w-0 items-center gap-2 px-4 py-2 sm:px-6">
           <Link
@@ -486,6 +499,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <main
+        id="contenido-principal"
+        tabIndex={-1}
         data-screen={design?.key ?? "unknown"}
         data-archetype={design?.archetype ?? "default"}
         data-chapter={design?.chapter ?? ""}

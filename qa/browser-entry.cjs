@@ -30,7 +30,7 @@ async function context(){
   if(u.pathname==="/auth/v1/logout")return route.fulfill({status:204,headers:h});
   let data=[];const table=u.pathname.split("/").pop();
   if(table==="profiles")data=[{id:user.id,name:"Persona QA A",email:user.email,avatar_url:null,anniversary_date:"2024-02-14"},{id:partner,name:"Persona QA B",avatar_url:null,anniversary_date:"2024-02-14"}];
-  if(table==="couple_members")data=[{couple_id:couple,user_id:user.id},{couple_id:couple,user_id:partner}];
+  if(table==="couple_members")data=[{id:"44444444-4444-4444-8444-444444444441",couple_id:couple,user_id:user.id},{id:"44444444-4444-4444-8444-444444444442",couple_id:couple,user_id:partner}];
   if(table==="couples")data=[{id:couple,code:"synthetic",created_by:user.id}];
   if(req.method()==="HEAD")return route.fulfill({status:200,headers:h,body:""});
   const single=(req.headers().accept||"").includes("vnd.pgrst.object");

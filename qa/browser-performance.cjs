@@ -64,7 +64,7 @@ function releaseMembership(next) {
   if(table==="couple_members"){
     if(membershipPhase==="hold")await new Promise(resolve=>pendingMembership.push(resolve));
     if(membershipPhase==="error")return route.fulfill({status:503,headers,json:{message:"Synthetic membership unavailable"}});
-    rows=membershipPhase==="paired"?[{couple_id:couple,user_id:user.id},{couple_id:couple,user_id:partner}]:[];
+    rows=membershipPhase==="paired"?[{ id: "44444444-4444-4444-8444-444444444441", couple_id: couple, user_id: user.id },{ id: "44444444-4444-4444-8444-444444444442", couple_id: couple, user_id: partner }]:[];
   }
   if(table==="couples")rows=[{id:couple,code:"synthetic",created_by:user.id}];
   const term=[...u.searchParams.values()].find(v=>v.startsWith("ilike."));

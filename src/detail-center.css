@@ -1,0 +1,101 @@
+/* Centro de detalles: a local chooser and grouped navigation rows. Content
+   remains solid/legible; the surrounding Nocturna surface owns elevation. */
+.prisma-app .detail-center {
+  grid-column:1/-1; min-width:0; display:grid; gap:clamp(12px,2vw,24px);
+  padding:clamp(15px,2.5vw,28px); container-type:inline-size;
+}
+.detail-center-header {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:12px;
+}
+.detail-center-header h2 {font-size:clamp(1.35rem,3.3vw,2rem);font-weight:750;margin-block:3px 5px;}
+.detail-center-kicker {font-size:.78rem;font-weight:700;color:var(--primary);letter-spacing:.035em;}
+.detail-center-mark,.detail-center-icon {
+  display:grid;place-items:center;inline-size:44px;block-size:44px;flex:none;
+  color:var(--primary);background:var(--ne-visual-secondary,var(--secondary));
+  border:1px solid var(--ne-divider,var(--border));border-radius:var(--prisma-control-radius);
+}
+.detail-center-body {display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(16px,3vw,28px);min-width:0;}
+.detail-center-chooser,.detail-center-results {display:grid;align-content:start;gap:10px;min-width:0;}
+.detail-center-intent-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;min-width:0;}
+.detail-center-intent-heading h3 {font-size:1rem;font-weight:750;min-width:0;}
+.detail-center :is(.detail-center-all,.detail-intent,.detail-center-clear) {
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:0;max-width:100%;
+  padding:9px 12px;white-space:normal;text-align:start;font-weight:650;line-height:1.3;
+  color:var(--foreground);background:var(--ne-visual-panel,var(--card));
+  border:1px solid var(--ne-visual-control-border,var(--border));border-radius:var(--prisma-control-radius);
+}
+.detail-center-all {font-size:.8rem;}
+.detail-center :is(.detail-center-all,.detail-intent)[aria-pressed=true] {
+  color:var(--primary);background:var(--ne-visual-secondary,var(--secondary));border-color:var(--primary);
+}
+.detail-center :is(.detail-center-all,.detail-intent) > span {min-width:0;overflow-wrap:normal;word-break:normal;}
+.detail-center :is(.detail-center-all,.detail-intent) > svg {flex:none;}
+.detail-intent-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;}
+.detail-intent {width:100%;justify-content:flex-start;font-size:.88rem;}
+.detail-intent-check {margin-inline-start:auto;}
+.detail-center-note,.detail-center-count {font-size:.8rem;color:var(--muted-foreground);}
+.detail-center-results > label {font-size:.9rem;font-weight:700;}
+.detail-center-search {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;min-width:0;
+  color:var(--muted-foreground);
+}
+.detail-center-search > svg {flex:none;}
+.detail-center-search .ne-field {width:100%;min-width:0;}
+.detail-center :is(.detail-center-clear) {width:44px;justify-content:center;padding:0;}
+.detail-center-list {
+  list-style:none;margin:0;padding:4px;min-width:0;display:grid;gap:0;
+  background:var(--ne-visual-panel,var(--card));border:1px solid var(--ne-divider,var(--border));border-radius:var(--prisma-radius);
+}
+.detail-center-list li {min-width:0;}
+.detail-center-list li + li {border-block-start:1px solid var(--ne-divider,var(--border));}
+.detail-center-link,.detail-center-scheduled {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;min-width:0;
+  min-height:64px;padding:10px;text-decoration:none;border-radius:var(--prisma-control-radius);color:var(--foreground);
+}
+.detail-center-link:hover,.detail-center-scheduled:hover {background:var(--ne-visual-secondary,var(--secondary));}
+.detail-center-copy {display:grid;gap:3px;min-width:0;}
+.detail-center-copy > span:not(.detail-center-link-title) {color:var(--muted-foreground);font-size:.8rem;line-height:1.38;overflow-wrap:anywhere;}
+.detail-center-link-title {font-weight:720;line-height:1.3;}
+.detail-center-suggestion {
+  display:flex;align-items:center;gap:4px;font-weight:650;color:var(--primary)!important;
+}
+.detail-center-suggestion > svg,.detail-center-arrow {flex:none;}
+.detail-center-arrow {color:var(--muted-foreground);}
+.detail-center-link[data-recommended=true] {background:var(--ne-visual-secondary,var(--secondary));}
+.detail-center-empty {
+  display:grid;justify-items:start;gap:8px;min-width:0;color:var(--foreground);
+  padding:18px;background:var(--ne-visual-panel,var(--card));border:1px dashed var(--ne-visual-control-border,var(--border));border-radius:var(--prisma-control-radius);
+}
+.detail-center-empty h3 {font-weight:700;}
+.detail-center-empty p {color:var(--muted-foreground);}
+.detail-center-scheduled {
+  background:var(--ne-visual-panel,var(--card));border:1px solid var(--ne-divider,var(--border));min-height:60px;
+}
+.detail-center-scheduled > svg:first-child {color:var(--primary);}
+.detail-center-scheduled span {min-width:0;display:grid;gap:3px;}
+.detail-center-scheduled small {font-size:.8rem;color:var(--muted-foreground);}
+.detail-center :is(button,a):focus-visible {outline:2px solid var(--primary);outline-offset:-2px;}
+@container (min-width:34rem) {
+  .detail-intent-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@container (min-width:48rem) {
+  .detail-center-body {grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);}
+}
+@container (max-width:240px) {
+  .detail-center-header {grid-template-columns:minmax(0,1fr);}
+  .detail-center-link,.detail-center-scheduled {grid-template-columns:minmax(0,1fr) auto;}
+  .detail-center-link .detail-center-icon,.detail-center-scheduled > svg:first-child {grid-column:1/-1;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .detail-center :is(button,a,input) {animation:none!important;transition:none!important;}
+}
+@media(forced-colors:active) {
+  .detail-center :is(.detail-intent,.detail-center-all,.detail-center-clear,.detail-center-link,.detail-center-scheduled,.detail-center-list,.detail-center-mark,.detail-center-icon,.detail-center-empty) {
+    background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;
+  }
+  .detail-center :is(.detail-intent,.detail-center-all)[aria-pressed=true],.detail-center-link[data-recommended=true] {
+    background:Highlight!important;color:HighlightText!important;
+  }
+  .detail-center-link[data-recommended=true] .detail-center-copy > span {color:HighlightText!important;}
+  .detail-center :is(button,a):focus-visible {outline:2px solid Highlight!important;}
+}

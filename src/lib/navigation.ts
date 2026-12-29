@@ -170,3 +170,21 @@ export const routeArea = (pathname: string): Area | undefined =>
   );
 export const familyOf = (pathname: string): Family | undefined =>
   routeArea(pathname)?.groups.find((g) => g.items.some((i) => isRouteActive(pathname, i.to)));
+
+/** Navigation context from the canonical catalog only. Never accept arbitrary URL
+ * input as a destination or expose private account modules as area sections. */
+export function featureNavigation(pathname: string) {
+  const area = routeArea(pathname);
+  const family = familyOf(pathname);
+  if (!area || !family || pathname === area.to) return undefined;
+  const groups = area.groups
+    .map((group) => ({
+      label: group.label,
+      icon: group.icon,
+      items: group.items
+        .filter((item) => item.to !== area.to)
+        .map((item) => ({ ...item, current: isRouteActive(pathname, item.to) })),
+    }))
+    .filter((group) => group.items.length > 0);
+  return { area, family, groups };
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AREAS, routeArea, familyOf, PRIVATE_ROUTE } from "./navigation";
+import { AREAS, routeArea, familyOf, PRIVATE_ROUTE, featureNavigation } from "./navigation";
 const old = [
   "/panel",
   "/mensajes",
@@ -64,4 +64,26 @@ test("location remains private and retired routes are not new sections", () => {
   expect(familyOf("/cine")?.label).toBe("Cine juntos");
   expect(routeArea("/consejero/foo")).toBeUndefined();
   expect(routeArea("/mundo")).toBeUndefined();
+});
+
+test("feature navigation context exposes each authorized area module once with one selected item", () => {
+  for (const area of AREAS) {
+    for (const group of area.groups) {
+      for (const item of group.items) {
+        if (item.to === area.to) continue;
+        const ctx = featureNavigation(item.to);
+        expect(ctx?.area.to).toBe(area.to);
+        expect(ctx?.family.label).toBe(group.label);
+        const links = ctx!.groups.flatMap(g => g.items);
+        expect(links.map(i => i.to)).toEqual(area.groups.flatMap(g => g.items.map(i => i.to)).filter(to => to !== area.to));
+        expect(links.filter(i => i.current).map(i => i.to)).toEqual([item.to]);
+      }
+    }
+  }
+});
+test("deep links resolve current section but hubs, account and retired routes expose no menu", () => {
+  expect(featureNavigation("/notas/abc")?.groups.flatMap(g => g.items).filter(i => i.current).map(i => i.to)).toEqual(["/notas"]);
+  for (const path of [...AREAS.map(a => a.to), "/ajustes", "/cerca", "/consejero", "/retro", "/notas-fake", "/"]) {
+    expect(featureNavigation(path)).toBeUndefined();
+  }
 });

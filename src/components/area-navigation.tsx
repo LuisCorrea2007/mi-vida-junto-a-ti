@@ -21,10 +21,18 @@ import {
   Clapperboard,
   ArrowUpRight,
   ChevronLeft,
+  ChevronDown,
+  LayoutGrid,
+  Check,
 } from "lucide-react";
-import { AREAS, familyOf, routeArea, isRouteActive, type Area } from "@/lib/navigation";
+import { AREAS, featureNavigation, routeArea, isRouteActive, type Area } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import arcade from "@/assets/arcade-room.webp";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
+  DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { DetailCenter } from "@/components/detail-center";
 
 const icons = {
   Home,
@@ -43,6 +51,7 @@ const icons = {
 };
 export function AreaNav({ pathname }: { pathname: string }) {
   const active = routeArea(pathname);
+  const activeIndex = sectionNavIndex(pathname);
   return (
     <nav aria-label="Navegación principal" className="area-nav">
       <div className="lumen-nav-kicker" aria-hidden="true">
@@ -55,8 +64,8 @@ export function AreaNav({ pathname }: { pathname: string }) {
         className="area-nav-list"
         style={
           {
-            "--active-index": Math.max(0, sectionNavIndex(pathname)),
-            "--active-opacity": sectionNavIndex(pathname) < 0 ? 0 : 1,
+            "--active-index": Math.max(0, activeIndex),
+            "--active-opacity": activeIndex < 0 ? 0 : 1,
           } as CSSProperties
         }
       >
@@ -82,18 +91,52 @@ export function AreaNav({ pathname }: { pathname: string }) {
   );
 }
 export function FamilyTabs({ pathname }: { pathname: string }) {
-  const a = routeArea(pathname),
-    group = familyOf(pathname);
-  if (!a || !group || pathname === a.to) return null;
+  const context = featureNavigation(pathname);
+  if (!context) return null;
+  const { area: a, family: group, groups } = context;
   return (
-    <div className="feature-navigation mb-4 space-y-2">
-      <Link
-        to={a.to}
-        className="feature-back inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-primary"
-      >
-        <ChevronLeft className="size-4" />
-        {a.label}
-      </Link>
+    <div className="feature-navigation mb-4">
+      <div className="feature-navigation-tools">
+        <Link
+          to={a.to}
+          className="feature-back inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary"
+        >
+          <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+          <span>{a.label}</span>
+        </Link>
+        {groups.some((g) => g.label !== group.label) && (
+          <DropdownMenu key={pathname}>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="feature-sections" aria-label={`Secciones de ${a.label}`}>
+                <LayoutGrid size={16} aria-hidden="true" />
+                <span>Secciones</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={8} collisionPadding={8} className="feature-sections-menu">
+              {groups.map((g, index) => {
+                const G = icons[g.icon];
+                return (
+                  <DropdownMenuGroup key={g.label}>
+                    {index > 0 && <DropdownMenuSeparator />}
+                    <DropdownMenuLabel className="feature-sections-label">
+                      <G size={16} aria-hidden="true" /> <span>{g.label}</span>
+                    </DropdownMenuLabel>
+                    {g.items.map((item) => (
+                      <DropdownMenuItem key={item.to} asChild>
+                        <Link to={item.to} aria-current={item.current ? "page" : undefined}>
+                          <span>{item.label}</span>
+                          {item.current && <Check className="feature-sections-check" aria-hidden="true" />}
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
       {group.items.length > 1 && (
         <nav aria-label={group.label} className="section-tabs">
           {group.items.map((i) => (
@@ -192,6 +235,9 @@ export function AreaHub({ area }: { area: Area }) {
         data-area={area.to.slice(1)}
       >
         {area.groups.map((g, i) => {
+          if (area.to === "/nosotros" && g.label === "Detalles de amor") {
+            return <DetailCenter key={g.label} />;
+          }
           const G = icons[g.icon];
           const photo =
             area.to === "/juntos" && i === 1

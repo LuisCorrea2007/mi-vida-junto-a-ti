@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, Heart, List, Palette } from "lucide-react";
-import { useAuth } from "@/hooks/use-auth";
-import { useSignedUrl } from "@/lib/media";
+import { useHistoryPhoto } from "@/lib/history-access";
+import type { HistoryScope } from "@/lib/history-scope";
 import { Button } from "@/components/ui/button";
 
 export type AlbumStory = {
   id:string; kind:"cover"|"photo"|"milestone"|"note"|"event"|"dedication"|"song";
   title:string; text:string; date?:string; path?:string; favorite?:boolean;
 };
-type Props = {stories:AlbumStory[]; names:string; year:number};
+type Props = {stories:AlbumStory[]; names:string; year:number;scope:HistoryScope};
 type Filter="todo"|"photo"|"note"|"milestone"|"dedication";
 const cats:{id:Filter;name:string}[]=[
   {id:"todo",name:"Todo"},{id:"photo",name:"Fotos"},
@@ -19,11 +19,11 @@ const textFor:Record<AlbumStory["kind"],string>={
   cover:"Portada",photo:"Fotografía",milestone:"Momento especial",note:"Una nota",
   event:"Plan juntos",dedication:"Dedicatoria",song:"Nuestra canción"
 };
-function PrivatePhoto({path,title}:{path:string;title:string}){
-  const {data:url,isLoading}=useSignedUrl(path);
+function PrivatePhoto({path,title,scope}:{path:string;title:string;scope:HistoryScope}){
+  const {url,unavailable}=useHistoryPhoto(scope,path,true);
   return <div className="mx-auto w-full max-w-lg rotate-[-1deg] rounded-[1.1rem] bg-white p-3 pb-8 shadow-2xl">
     {url?<img src={url} alt={title} className="max-h-[440px] w-full rounded-md object-contain" loading="lazy"/>:
-      <div role="status" className="flex aspect-[4/3] items-center justify-center bg-[#eedcdb] text-sm text-[#755968]">{isLoading?"Cargando fotografía privada…":"No se pudo cargar la fotografía"}</div>}
+      <div role="status" className="flex aspect-[4/3] items-center justify-center bg-[#eedcdb] text-sm text-[#755968]">{unavailable?"Fotografía no disponible en vista privada; el original permanece en la galería.":"Cargando fotografía privada…"}</div>}
   </div>;
 }
 type Theme = "rose"|"lavender"|"parchment";
@@ -32,9 +32,8 @@ const themes:{id:Theme;name:string;background:string}[]=[
   {id:"lavender",name:"Lavanda",background:"#f8f2ff"},
   {id:"parchment",name:"Clásico",background:"#fff5df"},
 ];
-export function AlbumFlipbook({stories,names,year}:Props){
-  const {user}=useAuth();
-  const storageKey="ne-album-cover-"+(user?.id??"guest")+"-"+year;
+export function AlbumFlipbook({stories,names,year,scope}:Props){
+  const storageKey="ne-album-cover-"+scope.actor+"-"+year;
   const [coverTitle,setCoverTitle]=useState("Nuestro álbum");
   const [coverSubtitle,setCoverSubtitle]=useState("Una historia escrita con pequeños momentos que queremos recordar.");
   const [theme,setTheme]=useState<Theme>("rose");
@@ -81,7 +80,7 @@ export function AlbumFlipbook({stories,names,year}:Props){
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar álbum">
         {cats.map(cat=><Button size="sm" key={cat.id} variant={filter===cat.id?"default":"outline"} onClick={()=>setFilter(cat.id)}>{cat.name}</Button>)}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={favorites?"default":"outline"} onClick={()=>setFavorites(v=>!v)}><Heart className="mr-1 size-4"/>Favoritas</Button>
         <Button size="sm" variant="outline" onClick={()=>setEditingCover(v=>!v)}><Palette className="mr-1 size-4"/>Portada</Button>
         <Button size="sm" variant="outline" onClick={()=>setIndexOpen(v=>!v)}><List className="mr-1 size-4"/>Índice</Button>
@@ -117,10 +116,10 @@ export function AlbumFlipbook({stories,names,year}:Props){
         {story.kind==="cover"?<>
           <BookOpen className="size-16 text-[#a15c78] sm:size-20"/>
           <p className="text-sm tracking-[.2em] text-[#997888]">{coverTitle || "NUESTRO ÁLBUM"}</p>
-          <h2 className="max-w-2xl font-display text-4xl font-semibold text-[#553c4c] sm:text-6xl">{names}</h2>
+          <h2 className="min-w-0 break-words max-w-2xl font-display text-4xl font-semibold text-[#553c4c] sm:text-6xl">{names}</h2>
           <p className="text-[#816976]">{coverSubtitle}</p>
         </>:<>
-          {story.path&&<PrivatePhoto path={story.path} title={story.title}/>}
+          {story.path&&<PrivatePhoto path={story.path} title={story.title} scope={scope}/>}
           {!story.path && <div className="flex size-16 items-center justify-center rounded-full bg-[#f3d8dd]"><Heart className="size-9 text-[#ad6d85]"/></div>}
           <h2 className="max-w-2xl font-display text-2xl font-semibold text-[#583d4b] sm:text-4xl">{story.title}</h2>
           <p className="max-h-72 max-w-xl overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-[#6c5461] sm:text-base">{story.text}</p>
@@ -131,12 +130,12 @@ export function AlbumFlipbook({stories,names,year}:Props){
     </div>
     <div className="surface flex flex-wrap items-center justify-between gap-3 p-4">
       <Button disabled={bounded===0} variant="outline" onClick={()=>setIndex(i=>Math.max(0,i-1))}><ChevronLeft className="mr-1 size-4"/>Anterior</Button>
-      <div className="min-w-[100px] flex-1 text-center">
+      <div className="min-w-0 flex-1 text-center">
         <p role="status" className="text-xs font-semibold">{bounded+1} de {filtered.length}</p>
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-primary/10"><div className="h-full rounded-full bg-primary transition-all" style={{width:(bounded+1)/filtered.length*100+"%"}}/></div>
       </div>
       <Button disabled={bounded>=filtered.length-1} variant="outline" onClick={()=>setIndex(i=>Math.min(filtered.length-1,i+1))}>Siguiente<ChevronRight className="ml-1 size-4"/></Button>
     </div>
-    <p className="text-center text-xs text-muted-foreground">Usa las flechas del teclado o los botones para pasar páginas. Las fotos son privadas y se cargan mediante enlaces temporales de tu cuenta.</p>
+    <p className="text-center text-xs text-muted-foreground">Usa las flechas del teclado o los botones para pasar páginas. Las fotos son privadas y se consultan solo al abrir su página.</p>
   </section>;
 }

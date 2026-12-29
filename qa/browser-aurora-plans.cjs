@@ -239,8 +239,8 @@ records.set("events", [
         : profiles;
     if (tab === "couple_members")
       data = [
-        { couple_id: couple, user_id: user.id },
-        { couple_id: couple, user_id: partner },
+        { id: "44444444-4444-4444-8444-444444444441", couple_id: couple, user_id: user.id },
+        { id: "44444444-4444-4444-8444-444444444442", couple_id: couple, user_id: partner },
       ];
     if (tab === "couples") data = [{ id: couple, code: "synthetic", created_by: user.id }];
     if (!["profiles", "couple_members", "couples"].includes(tab)) {

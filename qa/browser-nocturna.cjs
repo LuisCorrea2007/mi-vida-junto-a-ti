@@ -251,9 +251,9 @@ async function overflow(page, width) {
       tab === "profiles"
         ? profiles
         : tab === "couple_members"
-          ? ids.map((id) => ({ couple_id: "couple-fake", user_id: id }))
+          ? ids.map((id,index) => ({ id:index===0?"44444444-4444-4444-8444-444444444441":"44444444-4444-4444-8444-444444444442",couple_id:"33333333-3333-4333-8333-333333333333",user_id:id }))
           : tab === "couples"
-            ? [{ id: "couple-fake", code: "synthetic", created_by: ids[0] }]
+            ? [{ id: "33333333-3333-4333-8333-333333333333", code: "synthetic", created_by: ids[0] }]
             : [];
     if (tab === "notes")
       data = [
@@ -298,6 +298,7 @@ async function overflow(page, width) {
       ];
     if (tab === "profiles" && u.searchParams.has("id"))
       data = data.filter((p) => u.searchParams.get("id").includes(p.id));
+    if(req.headers().prefer?.includes("count=exact"))headers["content-range"]=data.length?`0-${data.length-1}/${data.length}`:"*/0";
     return route.fulfill({
       json: (req.headers().accept || "").includes("vnd.pgrst.object") ? (data[0] ?? null) : data,
       headers,

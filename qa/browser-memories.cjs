@@ -47,8 +47,8 @@ const records = {
     { id: partner, name: "Pareja QA", avatar_url: null, anniversary_date: "2024-02-14" },
   ],
   couple_members: [
-    { couple_id: couple, user_id: user.id },
-    { couple_id: couple, user_id: partner },
+    { id: "44444444-4444-4444-8444-444444444441", couple_id: couple, user_id: user.id },
+    { id: "44444444-4444-4444-8444-444444444442", couple_id: couple, user_id: partner },
   ],
   couples: [{ id: couple, code: "synthetic", created_by: user.id }],
   photos: [
@@ -130,7 +130,14 @@ let jpeg = Buffer.alloc(0),
   denyDirect = false,
   denyDownload = false,
   denyAfterDownload = false,
-  uploads = 0;
+  uploads = 0,
+  unlinkOnPrintPhoto = false;
+const pinnedHistory=[];
+let holdAnnual=false,holdReachedResolve,holdReleaseResolve,holdDoneResolve;
+let holdScope=false,scopeReachedResolve,scopeReleaseResolve,scopeReads=0;
+const bUser={...user,id:"55555555-5555-4555-8555-555555555555",email:"qa-other@example.invalid"};
+const bJwt=[{alg:"HS256",typ:"JWT"},{sub:bUser.id,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600}].map(x=>Buffer.from(JSON.stringify(x)).toString("base64url")).join(".")+".synthetic";
+const bSession={...session,user:bUser,access_token:bJwt,refresh_token:"synthetic-refresh-b"};
 (async () => {
   const browser = await chromium.launch({
     executablePath:
@@ -141,6 +148,7 @@ let jpeg = Buffer.alloc(0),
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 3,
+    timezoneId:"America/Guayaquil",
     hasTouch: true,
     isMobile: true,
     acceptDownloads: true,
@@ -184,6 +192,9 @@ let jpeg = Buffer.alloc(0),
         body: jpeg,
       });
     if (u.pathname.includes("/storage/v1/object/") && method === "GET") {
+      if(!u.pathname.includes("/sign/"))pinnedHistory.push(req.headers().authorization===`Bearer ${jwt}`);
+      if(unlinkOnPrintPhoto){unlinkOnPrintPhoto=false;records.couple_members=records.couple_members.filter(row=>row.user_id===user.id);}
+      if(u.pathname.endsWith("/hostile.jpg"))return route.fulfill({status:200,headers:{...headers,"content-type":"image/jpeg"},body:Buffer.from([255,216,255,192,0,11,8,255,255,255,255,1,1,17,0,255,217])});
       if (denyAfterDownload) denySelected = true;
       return denyDownload
         ? route.fulfill({ status: 403, headers, json: { message: "Forbidden QA" } })
@@ -200,8 +211,37 @@ let jpeg = Buffer.alloc(0),
     if (u.pathname.includes("/rpc/")) return route.fulfill({ status: 200, headers, json: null });
     const table = u.pathname.split("/").pop();
     let rows = records[table] ?? [];
+    if(table==="couple_members"&&u.searchParams.get("select")==="id,user_id,couple_id"){
+      scopeReads++;
+      if(holdScope){
+        holdScope=false;scopeReachedResolve();
+        await new Promise(resolve=>{scopeReleaseResolve=resolve;});
+      }
+    }
+    if(u.searchParams.get("select")?.includes("taken_at")&&u.searchParams.has("or")){
+      const bearer=req.headers().authorization;
+      pinnedHistory.push(bearer===`Bearer ${jwt}`||bearer===`Bearer ${bJwt}`);
+      if(holdAnnual&&bearer===`Bearer ${jwt}`){
+        holdAnnual=false;holdReachedResolve();
+        await new Promise(resolve=>{holdReleaseResolve=resolve;});
+        try{return await route.fulfill({status:200,headers:{...headers,"content-range":"0-0/1"},json:[{...rows[0],caption:"LATE OTHER ACCOUNT HISTORY CANARY"}]});}
+        catch{return;}
+        finally{holdDoneResolve();}
+      }
+    }
+    if(req.headers().authorization===`Bearer ${bJwt}`){
+      rows=table==="profiles"?[{id:bUser.id,name:"Otro usuario QA",anniversary_date:null}]:[];
+    }
     const filter = (row) =>
       [...u.searchParams.entries()].every(([key, value]) => {
+        if(key==="or"&&table==="photos"&&value.includes("taken_at.gte.")){
+          const year=value.match(/taken_at\.gte\.(\d{4})-01-01/)?.[1];assert(year,"Expected explicit bounded capture-date filter");
+          const capture=typeof row.taken_at==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(row.taken_at)&&row.taken_at>="0001-01-01"&&row.taken_at<="9999-12-31"?row.taken_at:row.created_at;
+          if(capture===row.taken_at)return capture.startsWith(year+"-");
+          const lower=value.match(/created_at\.gte\.([^,]+)/)?.[1],upper=value.match(/created_at\.lt\.([^,]+)/)?.[1];
+          assert(lower&&upper,"Local timestamp bounds required");
+          return new Date(capture).getTime()>=new Date(lower).getTime()&&new Date(capture).getTime()<new Date(upper).getTime();
+        }
         if (value.startsWith("eq."))
           return (
             String(row[key]) === value.slice(3) &&
@@ -213,6 +253,8 @@ let jpeg = Buffer.alloc(0),
             !(denySelected && row.id === uid(1)) &&
             !(denyMilestone && row.id === uid(9))
           );
+        if (value.startsWith("lt.")) return String(row[key]) < value.slice(3);
+        if (value.startsWith("gte.")) return String(row[key]) >= value.slice(4);
         if (value.startsWith("lte.")) return String(row[key]) <= value.slice(4);
         return true;
       });
@@ -234,13 +276,15 @@ let jpeg = Buffer.alloc(0),
       }));
       records[table] = [...(records[table] ?? []), ...rows];
       writes.push({ method, table, count: rows.length, body });
-    } else if (method === "GET") {
+    } else if (method === "GET" || method === "HEAD") {
       rows = rows.filter(filter);
+      const total=rows.length;
       if (u.searchParams.get("order")?.startsWith("created_at.desc"))
         rows = [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       const start = Number(u.searchParams.get("offset") || 0),
         limit = Number(u.searchParams.get("limit") || rows.length);
       rows = rows.slice(start, start + limit);
+      headers["content-range"]=rows.length?`${start}-${start+rows.length-1}/${total}`:`*/${total}`;
     }
     if (method === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
     const single = (req.headers().accept || "").includes("vnd.pgrst.object");
@@ -555,6 +599,174 @@ let jpeg = Buffer.alloc(0),
     await page.getByText(/La foto no está disponible o ya no tienes acceso/).waitFor();
     assert.equal(await page.getByRole("dialog").count(), 0);
     denyDirect = false;
+  });
+  await test("Nuestra historia: mes completo, navegación, foto exacta y año por captura", async()=>{
+    records.photos=[
+      {id:uid(800),user_id:user.id,file_path:`photos/${user.id}/captura.jpg`,caption:"CAPTURA 2020",created_at:"2021-01-10T12:00:00Z",taken_at:"2020-02-01",is_favorite:false},
+      {id:uid(801),user_id:partner,file_path:`photos/${partner}/carga.jpg`,caption:"CARGA 2020",created_at:"2020-02-02T12:00:00Z",taken_at:null,is_favorite:false},
+      {id:uid(802),user_id:user.id,file_path:`photos/${user.id}/otra.jpg`,caption:"OTRO 2021",created_at:"2021-02-02T12:00:00Z",taken_at:null,is_favorite:false},
+      {id:uid(803),user_id:user.id,file_path:`photos/${user.id}/frontera.jpg`,caption:"BORDE 2020",created_at:"2021-01-01T02:00:00Z",taken_at:null,is_favorite:false},
+    ];
+    records.notes=[];records.events=[];records.milestones=[];records.videos_diarios=[];
+    await page.goto(app+"/recuerdos");
+    const tl=page.getByRole("region",{name:"Línea de tiempo"});
+    const recap=page.locator('section[aria-labelledby="history-recap-title"]');
+    await recap.getByRole("heading",{name:/febrero de 2021/i}).waitFor();
+    await page.getByLabel("Elegir mes de recuerdos").fill("2020-02");
+    await recap.getByRole("heading",{name:/febrero de 2020/i}).waitFor();
+    await recap.getByText("2 recuerdos del mes · 2 días representados",{exact:true}).waitFor();
+    assert.equal(await recap.getByRole("link",{name:"CAPTURA 2020"}).getAttribute("href"),"/galeria?foto="+uid(800));
+    await recap.getByRole("button",{name:"Mes anterior"}).click();
+    await recap.getByText("Este mes aún no tiene recuerdos.",{exact:true}).waitFor();
+    await recap.getByRole("button",{name:"Mes siguiente"}).click();
+    await recap.getByRole("link",{name:"Libro 2020"}).click();
+    await page.waitForURL("**/libro?year=2020");
+    await page.getByText("CAPTURA 2020",{exact:true}).waitFor();
+    await page.getByText("CARGA 2020",{exact:true}).waitFor();
+    await page.getByText("BORDE 2020",{exact:true}).waitFor();
+    assert.equal(await page.getByText("OTRO 2021",{exact:true}).count(),0);
+    assert.equal(await page.getByLabel("Seleccionar año del álbum").inputValue(),"2020");
+    await page.screenshot({path:path.join(out,"history-book-mobile.png"),fullPage:true});
+  });
+  await test("Libro anual: impresión explícita completa, texto y retiro de acceso durante preparación",async()=>{
+    await page.evaluate(()=>{
+      window.__historyPrint=[];
+      window.print=()=>{
+        const images=[...document.querySelectorAll('img[data-history-print-photo="true"]')];
+        window.__historyPrint.push({count:images.length,all:images.every(img=>img.complete&&img.naturalWidth>0&&img.src.startsWith("blob:"))});
+      };
+    });
+    const print=page.getByRole("button",{name:"Imprimir / PDF"}),text=page.getByRole("button",{name:"Solo texto"});
+    await print.click();
+    await page.waitForFunction(()=>window.__historyPrint.length===1);
+    assert.deepEqual(await page.evaluate(()=>window.__historyPrint[0]),{count:3,all:true});
+    const annualPdf=await page.pdf({path:path.join(out,"annual-private-photo.pdf"),format:"A4",printBackground:true});
+    assert.equal(annualPdf.toString("ascii",0,4),"%PDF");assert(annualPdf.length>10000);
+    await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+    await text.click();
+    await page.waitForFunction(()=>window.__historyPrint.length===2);
+    assert.equal(await page.evaluate(()=>window.__historyPrint[1].count),0);
+    const textPdf=await page.pdf({path:path.join(out,"annual-private-text.pdf"),format:"A4",printBackground:true});
+    assert.equal(textPdf.toString("ascii",0,4),"%PDF");assert(textPdf.length>1000);
+    await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+    // Ensure the current preview is already loaded; only a new explicitly
+    // prepared image retrieval can synchronously simulate unlink.
+    await page.locator("figure").first().scrollIntoViewIfNeeded();
+    await page.locator('figure img[src^="blob:"]').first().waitFor();
+    unlinkOnPrintPhoto=true;
+    await print.click();
+    await page.getByText(/No se pudo verificar o preparar el libro/).waitFor();
+    assert.equal(await page.evaluate(()=>window.__historyPrint.length),2);
+    assert.equal(unlinkOnPrintPhoto,false);
+    records.couple_members=[{id:"44444444-4444-4444-8444-444444444441",couple_id:couple,user_id:user.id},{id:"44444444-4444-4444-8444-444444444443",couple_id:couple,user_id:partner}];
+  });
+  await test("Nuestra historia: una colección mayor al límite se anuncia parcial; texto no omite silenciosamente",async()=>{
+    // Isolate a known 121-row total, sorted with all records in a single month.
+    records.photos=Array.from({length:121},(_,i)=>({id:uid(900+i),user_id:user.id,file_path:`photos/${user.id}/large-${i}.jpg`,caption:`HISTORIA ${i}`,created_at:"2020-02-03T12:00:00Z",taken_at:null,is_favorite:false}));
+    await page.goto(app+"/recuerdos");
+    const recap=page.locator('section[aria-labelledby="history-recap-title"]');
+    await recap.getByText(/100 recuerdos cargados · resumen parcial/).waitFor();
+    await page.getByRole("button",{name:"Cargar recuerdos anteriores"}).click();
+    await recap.getByText("121 recuerdos del mes · 1 día representado",{exact:true}).waitFor();
+    await recap.getByRole("link",{name:"Libro 2020"}).click();
+    await page.getByRole("button",{name:"Imprimir / PDF"}).waitFor();
+    const first=page.locator("figure").first();
+    await first.scrollIntoViewIfNeeded();
+    await first.locator('img[src^="blob:"]').waitFor();
+    const firstUrl=await first.locator("img").getAttribute("src");
+    await page.locator("figure").last().scrollIntoViewIfNeeded();
+    await first.locator("img").waitFor({state:"detached"});
+    assert.equal(await page.evaluate(async url=>{try{await fetch(url);return true;}catch{return false;}},firstUrl),false,"Offscreen URL is revoked");
+    assert(await page.locator('figure img[src^="blob:"]').count()<=20,"Bounded near-viewport photo cache");
+    await first.scrollIntoViewIfNeeded();
+    await first.locator('img[src^="blob:"]').waitFor();
+    assert.notEqual(await first.locator("img").getAttribute("src"),firstUrl,"Return reloads a fresh private preview URL");
+    await page.evaluate(()=>{window.__historyPrint=0;window.print=()=>{window.__historyPrint++;window.dispatchEvent(new Event("afterprint"));};});
+    await page.getByRole("button",{name:"Imprimir / PDF"}).click();
+    await page.getByText(/No se pueden preparar todas las fotos de forma segura/).waitFor();
+    assert.equal(await page.evaluate(()=>window.__historyPrint),0);
+    await page.getByRole("button",{name:"Solo texto"}).click();
+    await page.waitForFunction(()=>window.__historyPrint===1);
+    assert(pinnedHistory.length>0&&pinnedHistory.every(Boolean),"History photos and annual reads must use the pinned JWT");
+  });
+  await test("Libro privado: verificación periódica estable y vencimiento sin evento Realtime",async()=>{
+    await page.goto(app+"/libro?year=2020");
+    const first=page.locator("figure").first();
+    await first.scrollIntoViewIfNeeded();
+    await first.locator('img[src^="blob:"]').waitFor();
+    await page.waitForTimeout(1500); // allow near-viewport downloads to settle
+    const old=await first.locator("img").getAttribute("src"),before=scopeReads;
+    // Ordinary matching-generation verification does not churn the photo.
+    await page.waitForFunction(()=>document.visibilityState==="visible");
+    await new Promise((resolve,reject)=>{
+      const start=Date.now(),timer=setInterval(()=>{
+        if(scopeReads>before){clearInterval(timer);resolve();}
+        else if(Date.now()-start>11000){clearInterval(timer);reject(Error("No periodic scope verification"));}
+      },100);
+    });
+    await page.waitForTimeout(250);
+    assert.equal(await first.locator("img").getAttribute("src"),old,"Same-generation poll does not churn URL");
+    const reached=new Promise(resolve=>{scopeReachedResolve=resolve;});
+    holdScope=true;
+    await Promise.race([reached,new Promise((_,reject)=>setTimeout(()=>reject(Error("Scope wire barrier timeout")),11000))]);
+    try{
+      // Mock does not publish realtime. Old bytes may be displayed briefly
+      // during ordinary poll, but lease must expire despite a stuck response.
+      await first.locator("img").waitFor({state:"detached",timeout:6500});
+      assert.equal(await page.evaluate(async url=>{try{await fetch(url);return true;}catch{return false;}},old),false);
+    }finally{scopeReleaseResolve();}
+    // Lease expiry removes the entire private book, collapsing scroll to top.
+    // Once scope returns, enter the near viewport again before decoding.
+    await first.scrollIntoViewIfNeeded({timeout:15000});
+    await first.locator('img[src^="blob:"]').waitFor({timeout:15000});
+    assert.notEqual(await first.locator("img").getAttribute("src"),old);
+  });
+  await test("Libro privado: respuesta tardía nunca cruza una transición de sesión ABA",async()=>{
+    const reached=new Promise(resolve=>{holdReachedResolve=resolve;});
+    const done=new Promise(resolve=>{holdDoneResolve=resolve;});
+    holdAnnual=true;
+    await page.goto(app+"/libro?year=2020",{waitUntil:"domcontentloaded"});
+    await Promise.race([reached,new Promise((_,reject)=>setTimeout(()=>reject(Error("Annual wire barrier timeout")),15000))]);
+    try{
+      await page.evaluate(async({a,b})=>{
+        window.__historyLateSeen=false;
+        const check=()=>{if(document.body.textContent.includes("LATE OTHER ACCOUNT HISTORY CANARY"))window.__historyLateSeen=true;};
+        new MutationObserver(check).observe(document.body,{subtree:true,childList:true,characterData:true});check();
+        const key=Object.keys(localStorage).find(k=>{try{return JSON.parse(localStorage.getItem(k)||"null")?.access_token===a.access_token;}catch{return false;}});
+        if(!key)throw Error("Synthetic auth key absent");
+        const channel=new BroadcastChannel(key),observer=new BroadcastChannel(key);
+        const observed=new Promise((resolve,reject)=>{let count=0;const t=setTimeout(()=>reject(Error("ABA barrier timeout")),3000);observer.onmessage=()=>{if(++count===2){clearTimeout(t);resolve();}};});
+        localStorage.setItem(key,JSON.stringify(b));channel.postMessage({event:"SIGNED_IN",session:b});
+        localStorage.setItem(key,JSON.stringify(a));channel.postMessage({event:"SIGNED_IN",session:a});
+        await observed;observer.close();channel.close();
+      },{a:session,b:bSession});
+    }finally{holdReleaseResolve();}
+    await done;
+    assert.equal(await page.evaluate(()=>window.__historyLateSeen),false);
+    assert.equal(await page.getByText("LATE OTHER ACCOUNT HISTORY CANARY",{exact:true}).count(),0);
+    await page.goto(app+"/libro?year=2020");
+    await page.getByText("HISTORIA 0",{exact:true}).waitFor();
+    assert.equal(await page.getByText("LATE OTHER ACCOUNT HISTORY CANARY",{exact:true}).count(),0);
+  });
+  await test("Libro privado: JPEG hostil diminuto no llega a decodificador ni objeto URL",async()=>{
+    records.photos=[{id:uid(1100),user_id:user.id,file_path:`photos/${user.id}/hostile.jpg`,caption:"FOTO DIMENSIONES HOSTILES",created_at:"2020-02-03T12:00:00Z",taken_at:null,is_favorite:false}];
+    await page.addInitScript(()=>{
+      window.__historyDecodes=0;
+      if(window.createImageBitmap){const original=window.createImageBitmap.bind(window);window.createImageBitmap=(...args)=>{window.__historyDecodes++;return original(...args);};}
+    });
+    await page.goto(app+"/libro?year=2020");
+    const photo=page.locator("figure").first();
+    await photo.scrollIntoViewIfNeeded();
+    await photo.getByText("Sin vista previa",{exact:true}).waitFor();
+    assert.equal(await photo.locator("img").count(),0);
+    assert.equal(await page.evaluate(()=>window.__historyDecodes),0);
+    await page.evaluate(()=>{window.__historyPrint=0;window.print=()=>{window.__historyPrint++;window.dispatchEvent(new Event("afterprint"));};});
+    await page.getByRole("button",{name:"Imprimir / PDF"}).click();
+    await page.getByText(/No se pueden preparar todas las fotos de forma segura/).waitFor();
+    assert.equal(await page.evaluate(()=>window.__historyPrint),0);
+    await page.getByRole("button",{name:"Solo texto"}).click();
+    await page.waitForFunction(()=>window.__historyPrint===1);
+    assert.equal(await page.evaluate(()=>window.__historyDecodes),0);
   });
   await test("Sin solicitudes externas nuevas ni errores JavaScript (fuentes externas preexistentes bloqueadas)", async () => {
     assert(

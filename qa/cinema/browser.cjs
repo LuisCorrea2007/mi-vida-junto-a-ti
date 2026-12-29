@@ -9,6 +9,25 @@ const a = "11111111-1111-4111-8111-111111111111",
   cid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   movie = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   rid = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const watchId = "11111111-1111-4111-8111-111111111112",
+  ma = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11",
+  mb = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa22";
+const watchRows = [
+  {
+    id: watchId,
+    user_id: b,
+    title: "Película sintética",
+    kind: "pelicula",
+    platform: "Synthetic platform – never contacted",
+    watched: false,
+    rating: null,
+  },
+];
+const pinned = [];
+let holdSelectedActor = null,
+  selectedReached,
+  selectedRelease;
+let memberReads = 0;
 const source = "https://films.example.com/silence.webm",
   sourceEn = "https://films.example.com/silence-en.webm";
 const films = [
@@ -93,7 +112,7 @@ const auth = (id) => {
       const finished = new Promise((resolve) => (recorder.onstop = resolve));
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.start();
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 120; i++) {
         ctx.fillStyle = i % 2 ? "#6d658c" : "#394c69";
         ctx.fillRect(0, 0, 128, 72);
         ctx.fillStyle = "#fff";
@@ -128,6 +147,11 @@ const auth = (id) => {
             ? route.continue()
             : route.fulfill({ status: 200, json: { sent: 0 } });
         if (u.href === source || u.href === sourceEn) {
+          assert.equal(
+            req.headers().authorization,
+            undefined,
+            "Do not send backend bearer to external media",
+          );
           mediaLoads.push({ id, url: u.href });
           return route.fulfill({
             status: 200,
@@ -150,6 +174,8 @@ const auth = (id) => {
         if (u.pathname === "/auth/v1/user") return send(session.user);
         if (u.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
         if (u.pathname.startsWith("/storage/v1/object/")) {
+          if (method === "POST")
+            pinned.push(req.headers().authorization === `Bearer ${session.access_token}`);
           if (method === "DELETE") {
             storageDeletes.push(req.postDataJSON());
             return send([]);
@@ -159,9 +185,30 @@ const auth = (id) => {
             return send({ error: "Upload failure", message: "Upload failure" }, 409);
           }
         }
+        if (u.pathname.startsWith("/storage/v1/object/") && method === "POST")
+          pinned.push(req.headers().authorization === `Bearer ${session.access_token}`);
         const pair = id !== outsider && !revoked,
           table = u.pathname.split("/").at(-1),
           one = (req.headers().accept || "").includes("vnd.pgrst.object");
+        if (
+          [
+            "couple_members",
+            "cinema_movies",
+            "watchlist",
+            "aurora_cinema_rooms",
+            "ne_cinema_start",
+            "ne_cinema_change",
+          ].includes(table) &&
+          (u.searchParams.get("select") === "id,user_id,couple_id" ||
+            [
+              "cinema_movies",
+              "watchlist",
+              "aurora_cinema_rooms",
+              "ne_cinema_start",
+              "ne_cinema_change",
+            ].includes(table))
+        )
+          pinned.push(req.headers().authorization === `Bearer ${session.access_token}`);
         if (u.pathname.includes("/rpc/")) {
           if (table === "ne_cinema_start") {
             const p = req.postDataJSON();
@@ -206,15 +253,41 @@ const auth = (id) => {
           data = u.searchParams.has("id")
             ? profiles.filter((x) => u.searchParams.get("id").includes(x.id))
             : profiles;
+        if (table === "couple_members" && u.searchParams.get("select") === "id,user_id,couple_id")
+          memberReads++;
         if (table === "couple_members")
           data = pair
             ? [
-                { couple_id: cid, user_id: a },
-                { couple_id: cid, user_id: b },
+                { id: ma, couple_id: cid, user_id: a },
+                { id: mb, couple_id: cid, user_id: b },
               ]
             : [];
         if (table === "couples" && pair) data = [{ id: cid, code: "synthetic", created_by: a }];
+        if (table === "watchlist")
+          data = watchRows.filter(
+            (x) =>
+              (x.user_id === id || pair) &&
+              (!u.searchParams.has("id") || u.searchParams.get("id").includes(x.id)),
+          );
         if (table === "cinema_movies") {
+          if (
+            method === "GET" &&
+            holdSelectedActor === id &&
+            u.searchParams.get("select") === "*" &&
+            u.searchParams.get("id")?.includes(movie)
+          ) {
+            holdSelectedActor = null;
+            selectedReached();
+            await new Promise((resolve) => {
+              selectedRelease = resolve;
+            });
+            // Request may already have been aborted by the bounded timeout.
+            try {
+              return await send(films.find((f) => f.id === movie) || null);
+            } catch {
+              return;
+            }
+          }
           data = films.filter((x) => x.user_id === id || pair);
           if (method === "POST") {
             let p = req.postDataJSON();
@@ -249,6 +322,9 @@ const auth = (id) => {
             data = data.filter((x) => u.searchParams.get("id").includes(x.id));
         }
         if (table === "aurora_cinema_rooms" && pair && room) data = [room];
+        if (u.searchParams.has("limit")) data = data.slice(0, Number(u.searchParams.get("limit")));
+        if (req.headers().prefer?.includes("count=exact"))
+          headers["content-range"] = `0-${Math.max(0, data.length - 1)}/${data.length}`;
         if (method === "HEAD") return route.fulfill({ status: 200, headers, body: "" });
         return send(one ? data[0] || null : data);
       });
@@ -288,6 +364,33 @@ const auth = (id) => {
     );
     await A.page.evaluate(() => (document.documentElement.style.fontSize = ""));
     console.log("PASS narrow 280 DPR4 and 200% text");
+    await A.page.goto(app + "/pelis");
+    const idea = A.page.locator("li").filter({ hasText: "Película sintética" });
+    await idea.getByRole("link", { name: "Buscar en Cine" }).click();
+    await A.page.waitForURL("**/cine?watch=" + watchId);
+    const ideaPanel = A.page.getByRole("region", { name: "Idea de la lista" });
+    await ideaPanel.getByRole("button", { name: "Abrir este video" }).waitFor();
+    assert.equal(mediaLoads.length, 0);
+    assert.equal(writes.length, 0);
+    assert.equal(await A.page.locator("video").count(), 0);
+    const dupe = { ...films[0], id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc", user_id: b };
+    films.push(dupe);
+    await A.page.reload();
+    await A.page.waitForFunction(
+      () => document.querySelectorAll('section[aria-label="Idea de la lista"] li').length === 2,
+    );
+    assert.equal(
+      await A.page.locator("video").count(),
+      0,
+      "duplicate candidate requires a deliberate choice",
+    );
+    films.pop();
+    await A.page.goto(app + "/cine");
+    await A.page.getByText("Película sintética").waitFor();
+    console.log(
+      "PASS watch idea UUID-only navigation, deliberate compatible candidates and no fetch/write",
+    );
+
     await A.page.getByRole("button", { name: "Ver juntos" }).click();
     await B.page.getByRole("button", { name: "Ver juntos" }).click();
     await A.page.getByRole("button", { name: "Abrir sala compartida" }).click();
@@ -314,23 +417,131 @@ const auth = (id) => {
     );
     assert.equal(room.playing, false);
     console.log("PASS silent real media, two independent peers: play and pause synchronized");
+    const commandsBeforeLocal = writes.length;
+    await A.page.getByRole("button", { name: "Silenciar audio local" }).click();
+    assert.equal(await A.page.locator("video").evaluate((v) => v.muted), true);
+    assert.equal(await B.page.locator("video").evaluate((v) => v.muted), false);
+    await A.page.getByRole("button", { name: "Sincronizar aquí" }).click();
+    assert.equal(
+      writes.length,
+      commandsBeforeLocal,
+      "local synchronization must not send shared command",
+    );
+    await A.page.evaluate(() => {
+      window.__oldCinemaVideo = document.querySelector("video");
+    });
+    await A.ctx.setOffline(true);
+    await A.page.locator("video").waitFor({ state: "detached" });
+    assert.equal(
+      await A.page.evaluate(
+        () =>
+          window.__oldCinemaVideo.paused && window.__oldCinemaVideo.getAttribute("src") === null,
+      ),
+      true,
+      "detached video must pause and release source",
+    );
+    await A.ctx.setOffline(false);
+    await A.page.getByRole("button", { name: "Cargar video" }).waitFor({ timeout: 20000 });
+    const beforeReload = mediaLoads.length;
+    await A.page.waitForTimeout(400);
+    assert.equal(mediaLoads.length, beforeReload, "reconnect must not fetch media automatically");
+    await A.page.getByRole("button", { name: "Cargar video" }).click();
+    await A.page.locator("video").waitFor();
+    console.log(
+      "PASS local mute/sync, offline unload, same-scope reconnect and explicit source reload",
+    );
+    const beforeMemberReads = memberReads;
+    await A.page.evaluate(() => {
+      window.__staleCinemaVideo = document.querySelector("video");
+    });
+    const selectedBlocked = new Promise((resolve) => {
+      selectedReached = resolve;
+    });
+    holdSelectedActor = a;
+    await Promise.race([
+      selectedBlocked,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(Error("Selected film barrier timeout")), 12000),
+      ),
+    ]);
+    try {
+      await A.page.locator("video").waitFor({ state: "detached", timeout: 12500 });
+      assert.equal(
+        await A.page.evaluate(
+          () =>
+            window.__staleCinemaVideo.paused &&
+            window.__staleCinemaVideo.getAttribute("src") === null,
+        ),
+        true,
+      );
+      assert(
+        memberReads > beforeMemberReads,
+        "Membership kept verifying while selected film read stalled",
+      );
+    } finally {
+      selectedRelease();
+    }
+    await A.page.getByRole("button", { name: "Cargar video" }).waitFor({ timeout: 20000 });
+    await A.page.getByRole("button", { name: "Cargar video" }).click();
+    await A.page.locator("video").waitFor();
+    console.log(
+      "PASS independent selected-film timeout/lease disables direct playback while membership remains healthy",
+    );
     await A.page.getByLabel("Idioma de la película").selectOption("en");
     await B.page.getByRole("button", { name: "Cargar video" }).waitFor({ timeout: 12000 });
     assert.equal(room.language, "en");
     assert(!mediaLoads.some((x) => x.url === sourceEn), "new source requires consent");
     await B.page.getByRole("button", { name: "Cargar video" }).click();
     await A.page.getByRole("button", { name: "Cargar video" }).click();
-    await B.page.getByRole("button", { name: "Adelantar 10 segundos" }).click();
-    await A.page.waitForFunction(() => {
-      const v = document.querySelector("video");
-      return v && v.currentTime >= 0;
-    });
-    assert(writes.some((x) => x.table === "ne_cinema_change" && x.p._action === "seek"));
+    // The authenticated RPC verifies scope asynchronously. Wait for the real
+    // intercepted B command and accepted revision; currentTime>=0 is not a
+    // synchronization barrier. First reset to zero so forward movement is
+    // observable on the twelve-second generated fixture.
+    const seekFromB=async(name)=>{
+      const revision=room.revision,before=writes.length;
+      await B.page.getByRole("button",{name}).click();
+      for(let i=0;i<200&&room.revision===revision;i++)await new Promise(r=>setTimeout(r,50));
+      const command=writes.slice(before).find(x=>x.id===b&&x.table==="ne_cinema_change"&&x.p._action==="seek");
+      assert(command,"Authenticated peer seek reached intercepted RPC");
+      assert.equal(command.p._revision,revision);
+      assert.equal(room.revision,revision+1,"Shared seek was accepted exactly once");
+      assert.equal(room.actor_id,b);
+      return command.p._position;
+    };
+    const resetPosition=await seekFromB("Retroceder 10 segundos");
+    assert.equal(resetPosition,0);
+    await A.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime<0.75;},{},{timeout:12000});
+    await B.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime<0.75;},{},{timeout:12000});
+    const advanced=await seekFromB("Adelantar 10 segundos");
+    assert(advanced>0.5&&advanced<=10.75,"Forward seek requested a positive bounded position");
+    await A.page.waitForFunction(target=>{const v=document.querySelector("video");return v&&Math.abs(v.currentTime-target)<0.85;},advanced,{timeout:12000});
     console.log("PASS language coordination and explicit seek");
+    await B.page.evaluate(() => {
+      window.__deletedCinemaVideo = document.querySelector("video");
+    });
+    const removedFilm = films.shift();
+    await B.page.locator("video").waitFor({ state: "detached", timeout: 12000 });
+    await B.page.getByText("La película ya no está disponible.").waitFor();
+    assert.equal(
+      await B.page.evaluate(
+        () =>
+          window.__deletedCinemaVideo.paused &&
+          window.__deletedCinemaVideo.getAttribute("src") === null,
+      ),
+      true,
+    );
+    films.unshift(removedFilm);
+    await B.page.getByRole("button", { name: "Cargar video" }).waitFor({ timeout: 20000 });
+    await B.page.getByRole("button", { name: "Cargar video" }).click();
+    await B.page.locator("video").waitFor();
+    console.log("PASS movie deletion shuts down direct playback independently of membership");
     const O = await create(outsider);
     await O.page.getByText("Aún no han añadido su primera película.").waitFor();
     assert.equal(await O.page.getByRole("button", { name: "Ver juntos" }).count(), 0);
-    console.log("PASS outsider cannot discover library or room");
+    await O.page.goto(app + "/cine?watch=" + watchId);
+    await O.page.getByText("La idea no está disponible en este espacio.").waitFor();
+    assert.equal(await O.page.getByRole("button", { name: "Abrir este video" }).count(), 0);
+    console.log("PASS outsider cannot discover library, idea or room");
     revoked = true;
     await B.page
       .getByText("Puedes ver tus videos individualmente.", { exact: false })
@@ -412,6 +623,10 @@ const auth = (id) => {
       "PASS historical duplicate survives entry deletion; failed upload retains private objects",
     );
     assert.equal(pageErrors.length, 0, JSON.stringify(pageErrors));
+    assert(
+      pinned.length > 0 && pinned.every(Boolean),
+      "Cinema protected metadata and RPC use actor-pinned Authorization",
+    );
     assert.equal(writes.filter((x) => x.table === "ne_cinema_start").length, 1);
     console.log(
       JSON.stringify({

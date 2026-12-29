@@ -28,7 +28,7 @@ await ctx.route('**/*',async route=>{
  if(u.pathname.includes('/storage/v1/object/sign/') && req.method()==='GET')return route.fulfill({status:200,headers:{...headers,'content-type':'image/jpeg'},body:fs.readFileSync(path.join(__dirname,'../src/assets/arcade-room.jpg'))});
  const tab=u.pathname.split('/').pop(); let data=[];
  if(tab==='profiles')data=u.searchParams.has('id')?profiles.filter(p=>u.searchParams.get('id').includes(p.id)):profiles;
- if(tab==='couple_members')data=[{couple_id:couple,user_id:user.id},{couple_id:couple,user_id:partner}];
+ if(tab==='couple_members')data=[{id:"44444444-4444-4444-8444-444444444441",couple_id:couple,user_id:user.id},{id:"44444444-4444-4444-8444-444444444442",couple_id:couple,user_id:partner}];
  if(tab==='couples')data=[{id:couple,code:'synthetic',created_by:user.id}];
  if(tab==='private_messages')data=[{id:'77777777-7777-4777-8777-777777777777',user_id:partner,content:'¿Ya tienes un plan para este fin de semana?',reply_to:null,read_at:'2026-12-27T20:00:00Z',created_at:'2026-12-27T19:58:00Z'},{id:'88888888-8888-4888-8888-888888888888',user_id:user.id,content:'Sí, tengo una idea para los dos.',reply_to:null,read_at:null,created_at:'2026-12-27T20:00:00Z'}];
  if(tab==='private_message_reactions')data=[];
@@ -36,6 +36,7 @@ await ctx.route('**/*',async route=>{
  if(tab==='notes' && !u.searchParams.has('id'))data=[{id:'44444444-4444-4444-8444-444444444444',user_id:user.id,title:'Una nota de laboratorio',content:'Texto ficticio para verificar el lector.',category:'general',created_at:'2026-12-27T19:00:00Z',is_archived:false}];
  if(tab==='notes' && u.searchParams.has('id'))data=[{id:'44444444-4444-4444-8444-444444444444',user_id:user.id,title:'Una nota de laboratorio',content:'Texto ficticio para verificar el lector.',category:'general',created_at:'2026-12-27T19:00:00Z',is_archived:false}];
  if(req.method()!=='GET' && req.method()!=='HEAD'){writes.push(req.method()+' '+tab);let body;try{body=req.postDataJSON()}catch{};data=Array.isArray(body)?body:body?[{id:'44444444-4444-4444-8444-444444444444',...body}]:[];}
+ headers['content-range']=data.length?`0-${data.length-1}/${data.length}`:'*/0';
  if(req.method()==='HEAD')return route.fulfill({status:200,headers,body:''});
  const single=(req.headers().accept||'').includes('vnd.pgrst.object'); return route.fulfill({status:200,headers,json:single?(data[0]||null):data});
 });
