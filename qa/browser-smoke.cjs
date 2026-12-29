@@ -23,7 +23,7 @@ await ctx.route('**/*',async route=>{
  if(u.pathname.includes('/rpc/'))return route.fulfill({status:200,headers,json:null});
  const tab=u.pathname.split('/').pop(); let data=[];
  if(tab==='profiles')data=u.searchParams.has('id')?profiles.filter(p=>u.searchParams.get('id').includes(p.id)):profiles;
- if(tab==='couple_members')data=[{couple_id:couple,user_id:user.id},{couple_id:couple,user_id:partner}];
+ if(tab==='couple_members')data=[{id:"44444444-4444-4444-8444-444444444441",couple_id:couple,user_id:user.id},{id:"44444444-4444-4444-8444-444444444442",couple_id:couple,user_id:partner}];
  if(tab==='couples')data=[{id:couple,code:'synthetic',created_by:user.id}];
  if(req.method()!=='GET' && req.method()!=='HEAD'){writes.push(req.method()+' '+tab);let body;try{body=req.postDataJSON()}catch{};data=Array.isArray(body)?body:body?[{id:'44444444-4444-4444-8444-444444444444',...body}]:[];}
  if(req.method()==='HEAD')return route.fulfill({status:200,headers,body:''});

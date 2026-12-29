@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarHeart, Download, Heart, Images, NotebookPen, Search, Video } from "lucide-react";
+import { HistoryMonthRecap } from "@/components/history-month-recap";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { useCouple } from "@/hooks/use-couple";
 import { useRealtime } from "@/hooks/use-realtime";
-import { useNearViewport } from "@/hooks/use-near-viewport";
-import { MEDIA_BUCKET, useSignedUrl } from "@/lib/media";
+import { useHistoryViewport } from "@/hooks/use-history-viewport";
+import { withHistorySession, readHistoryScope, useHistoryScope, useHistoryPhoto, fetchHistoryPhoto } from "@/lib/history-access";
+import { sameHistoryScope, type HistoryScope } from "@/lib/history-scope";
+import { historyCoverage, historyMonth, historyMonths, historyRecap, visibleHistoryRows } from "@/lib/history-recap";
 import {
   filterMemories,
   memoryHistory,
@@ -31,9 +33,9 @@ const types = {
 };
 const PAGE_SIZE = 100;
 const MAX_ROWS_PER_KIND = 1000;
-function TimelineThumb({ entry }: { entry: MemoryEntry }) {
-  const { ref, near } = useNearViewport<HTMLSpanElement>();
-  const { data: url } = useSignedUrl(near ? entry.path : null);
+function TimelineThumb({ entry, scope }: { entry: MemoryEntry; scope:HistoryScope }) {
+  const { ref, near } = useHistoryViewport<HTMLSpanElement>();
+  const {url,unavailable} = useHistoryPhoto(scope,entry.kind==="foto"?entry.path??null:null,near);
   const Icon = types[entry.kind].icon;
   return (
     <span
@@ -43,16 +45,16 @@ function TimelineThumb({ entry }: { entry: MemoryEntry }) {
       {url && entry.kind === "foto" ? (
         <img src={url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
       ) : (
-        <Icon aria-hidden="true" className="size-6" />
+        <><Icon aria-hidden="true" className="size-6" />{unavailable&&<span className="sr-only">Vista previa no disponible; abre la foto original.</span>}</>
       )}
     </span>
   );
 }
-function TimelineRow({ entry }: { entry: MemoryEntry }) {
+function TimelineRow({ entry, scope }: { entry: MemoryEntry;scope:HistoryScope }) {
   const label = types[entry.kind].label;
   const copy = (
     <>
-      <TimelineThumb entry={entry} />
+      <TimelineThumb entry={entry} scope={scope} />
       <span className="min-w-0 flex-1">
         <span className="block break-words font-medium">{entry.title}</span>
         <span className="mt-1 block text-xs text-muted-foreground">
@@ -101,39 +103,20 @@ function TimelineRow({ entry }: { entry: MemoryEntry }) {
 /** Existing RLS-protected tables, no duplicated memory rows or public URLs. */
 export function MemoryTimeline() {
   const { user } = useAuth();
-  const membership = useCouple(user?.id, true);
+  const membership = useHistoryScope(user?.id);
   useRealtime("couple_members");
   if (!user) return null;
-  const verified =
-    membership.isSuccess && membership.isFetchedAfterMount && membership.fetchStatus === "idle";
-  const partnerId = membership.data?.partnerId ?? null;
-  return (
-    <TimelineForUser
-      key={user.id + ":" + partnerId}
-      userId={user.id}
-      partnerId={partnerId}
-      verified={verified}
-      membershipError={membership.isError}
-      retryMembership={() => {
-        void membership.refetch();
-      }}
-    />
-  );
+  const verified=membership.historyVerified;
+  const scope=membership.data;
+  if(!membership.networkAvailable)return <section className="surface p-5" role="status">Necesitas conexión para consultar recuerdos privados.</section>;
+  if(!scope)return membership.isError?<section className="surface p-5" role="alert">No se pudo verificar el espacio. <Button onClick={()=>void membership.refetch()}>Reintentar</Button></section>:<section className="surface p-5" aria-busy="true">Comprobando espacio privado…</section>;
+  return <TimelineForUser key={scope.actor+":"+scope.signature} historyScope={scope} verified={verified}
+    membershipError={membership.isError} retryMembership={()=>void membership.refetch()}/>;
 }
-function TimelineForUser({
-  userId,
-  partnerId,
-  verified,
-  membershipError,
-  retryMembership,
-}: {
-  userId: string;
-  partnerId: string | null;
-  verified: boolean;
-  membershipError: boolean;
-  retryMembership: () => void;
+function TimelineForUser({historyScope,verified,membershipError,retryMembership}:{
+  historyScope:HistoryScope;verified:boolean;membershipError:boolean;retryMembership:()=>void;
 }) {
-  const scope = partnerId ? [userId, partnerId] : [userId];
+  const userId=historyScope.actor,partnerId=historyScope.partnerId,scope=historyScope.userIds;
   const today = localDateKey(new Date());
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [month, setMonth] = useState("todos");
@@ -149,107 +132,134 @@ function TimelineForUser({
   }, [verified]);
   useRealtime("photos", "notes", "videos_diarios", "events", "milestones");
   const photos = useQuery({
-    queryKey: ["photos", "timeline", userId, partnerId, limit],
-    enabled: verified,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+    queryKey: ["photos", "timeline", userId, partnerId, limit, historyScope.signature],
+    enabled: verified, gcTime:0, retry:0, refetchOnMount:"always",
+    queryFn: ({ signal }) => withHistorySession(userId,async(authorization,requestSignal)=>{
+      const { data, error, count } = await supabase
         .from("photos")
-        .select("id,caption,file_path,created_at,taken_at")
+        .select("id,caption,file_path,created_at,taken_at",{count:"exact"})
         .in("user_id", scope)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
-        .abortSignal(signal);
+        .setHeader("Authorization",authorization)
+        .abortSignal(requestSignal);
       if (error) throw error;
-      return data ?? [];
-    },
+      const current=await readHistoryScope(userId,authorization,requestSignal);
+      if(!sameHistoryScope(historyScope,current))throw Error("El vínculo cambió.");
+      return {rows:data??[],count};
+    },signal),
   });
   const notes = useQuery({
-    queryKey: ["notes", "timeline", userId, partnerId, limit],
-    enabled: verified,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+    queryKey: ["notes", "timeline", userId, partnerId, limit, historyScope.signature],
+    enabled: verified, gcTime:0, retry:0, refetchOnMount:"always",
+    queryFn: ({ signal }) => withHistorySession(userId,async(authorization,requestSignal)=>{
+      const { data, error, count } = await supabase
         .from("notes")
-        .select("id,title,created_at,is_archived,scheduled_date")
+        .select("id,title,created_at,is_archived,scheduled_date",{count:"exact"})
         .in("user_id", scope)
         .eq("is_archived", false)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
-        .abortSignal(signal);
+        .setHeader("Authorization",authorization)
+        .abortSignal(requestSignal);
       if (error) throw error;
-      return data ?? [];
-    },
+      const current=await readHistoryScope(userId,authorization,requestSignal);
+      if(!sameHistoryScope(historyScope,current))throw Error("El vínculo cambió.");
+      return {rows:data??[],count};
+    },signal),
   });
   const videos = useQuery({
-    queryKey: ["videos_diarios", "timeline", userId, partnerId, limit],
-    enabled: verified,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+    queryKey: ["videos_diarios", "timeline", userId, partnerId, limit, historyScope.signature],
+    enabled: verified, gcTime:0, retry:0, refetchOnMount:"always",
+    queryFn: ({ signal }) => withHistorySession(userId,async(authorization,requestSignal)=>{
+      const { data, error, count } = await supabase
         .from("videos_diarios")
-        .select("id,titulo,created_at")
+        .select("id,titulo,created_at",{count:"exact"})
         .in("user_id", scope)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
-        .abortSignal(signal);
+        .setHeader("Authorization",authorization)
+        .abortSignal(requestSignal);
       if (error) throw error;
-      return data ?? [];
-    },
+      const current=await readHistoryScope(userId,authorization,requestSignal);
+      if(!sameHistoryScope(historyScope,current))throw Error("El vínculo cambió.");
+      return {rows:data??[],count};
+    },signal),
   });
   const events = useQuery({
-    queryKey: ["events", "timeline", userId, partnerId, limit, today],
-    enabled: verified,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+    queryKey: ["events", "timeline", userId, partnerId, limit, today, historyScope.signature],
+    enabled: verified, gcTime:0, retry:0, refetchOnMount:"always",
+    queryFn: ({ signal }) => withHistorySession(userId,async(authorization,requestSignal)=>{
+      const { data, error, count } = await supabase
         .from("events")
-        .select("id,title,date")
+        .select("id,title,date",{count:"exact"})
         .in("user_id", scope)
         .lte("date", today)
         .order("date", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
-        .abortSignal(signal);
+        .setHeader("Authorization",authorization)
+        .abortSignal(requestSignal);
       if (error) throw error;
-      return data ?? [];
-    },
+      const current=await readHistoryScope(userId,authorization,requestSignal);
+      if(!sameHistoryScope(historyScope,current))throw Error("El vínculo cambió.");
+      return {rows:data??[],count};
+    },signal),
   });
   const milestones = useQuery({
-    queryKey: ["milestones", "timeline", userId, partnerId, limit, today],
-    enabled: verified,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+    queryKey: ["milestones", "timeline", userId, partnerId, limit, today, historyScope.signature],
+    enabled: verified, gcTime:0, retry:0, refetchOnMount:"always",
+    queryFn: ({ signal }) => withHistorySession(userId,async(authorization,requestSignal)=>{
+      const { data, error, count } = await supabase
         .from("milestones")
-        .select("id,title,date")
+        .select("id,title,date",{count:"exact"})
         .in("user_id", scope)
         .lte("date", today)
         .order("date", { ascending: false })
         .order("id", { ascending: false })
         .range(0, limit - 1)
-        .abortSignal(signal);
+        .setHeader("Authorization",authorization)
+        .abortSignal(requestSignal);
       if (error) throw error;
-      return data ?? [];
-    },
+      const current=await readHistoryScope(userId,authorization,requestSignal);
+      if(!sameHistoryScope(historyScope,current))throw Error("El vínculo cambió.");
+      return {rows:data??[],count};
+    },signal),
   });
   const queries = [photos, notes, videos, events, milestones];
-  const pending = queries.some((q) => q.isLoading);
+  const pending = queries.some((q) => q.fetchStatus!=="idle" || (!q.isFetchedAfterMount&&!q.isError));
   const error = queries.some((q) => q.isError);
-  const hasMore = queries.some((q) => (q.data?.length ?? 0) >= limit);
-  const rows = useMemo(
+  const ready=verified&&!pending&&!error;
+  const coverage=historyCoverage(
+    {foto:photos.data?.rows.length??-1,nota:notes.data?.rows.length??-1,video:videos.data?.rows.length??-1,cita:events.data?.rows.length??-1,hito:milestones.data?.rows.length??-1},limit,
+    {foto:photos.data?.count??-1,nota:notes.data?.count??-1,video:videos.data?.count??-1,cita:events.data?.count??-1,hito:milestones.data?.count??-1},
+  );
+  const hasMore=!coverage.complete;
+  const loadedRows = useMemo(
     () =>
       memoryHistory(
         {
-          photos: photos.data ?? [],
-          notes: notes.data ?? [],
-          videos: videos.data ?? [],
-          events: events.data ?? [],
-          milestones: milestones.data ?? [],
+          photos: photos.data?.rows ?? [],
+          notes: notes.data?.rows ?? [],
+          videos: videos.data?.rows ?? [],
+          events: events.data?.rows ?? [],
+          milestones: milestones.data?.rows ?? [],
         },
         today,
       ),
     [photos.data, notes.data, videos.data, events.data, milestones.data, today],
   );
-  const months = useMemo(() => [...new Set(rows.map((r) => r.date.slice(0, 7)))], [rows]);
+  const rows=useMemo(()=>visibleHistoryRows(loadedRows,{verified,pending,error}),[loadedRows,verified,pending,error]);
+  const months=useMemo(()=>historyMonths(rows,today),[rows,today]);
+  const recapMonth=historyMonth(month==="todos"?(months[0]??today.slice(0,7)):month,today)??today.slice(0,7);
+  const recap=useMemo(()=>historyRecap(rows,recapMonth,today,coverage),[rows,recapMonth,today,coverage.complete,coverage.partial.join(",")]);
+  const goMonth=(next:string)=>{
+    if(!historyMonth(next,today))return;
+    setMonth(next);setKind("todos");setTerm("");setVisibleCount(30);
+  };
   const filtered = useMemo(
     () => filterMemories(rows, { month, kind, term }),
     [rows, month, kind, term],
@@ -279,18 +289,10 @@ function TimelineForUser({
     operation.current = ctrl;
     setExporting(true);
     setProgress(0);
-    const checkSession = async () => {
-      if (ctrl.signal.aborted) throw new DOMException("Cancelada", "AbortError");
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.user.id !== userId) {
-        ctrl.abort();
-        throw new DOMException("Sesión cerrada", "AbortError");
-      }
-    };
     try {
-      await checkSession();
-      // Never export cached titles after a membership change or deletion. Re-read only the
-      // bounded selected records under current RLS, and abort rather than silently omit.
+      const output=await withHistorySession(userId,async(authorization,requestSignal)=>{
+        const before=await readHistoryScope(userId,authorization,requestSignal);
+        if(!sameHistoryScope(before,historyScope))throw Error("El vínculo cambió.");
       const ids = (k: MemoryKind) => filtered.filter((r) => r.kind === k).map((r) => r.id);
       const readSelection = async () => {
         const [p, n, v, e, h] = await Promise.all([
@@ -300,7 +302,8 @@ function TimelineForUser({
                 .select("id,caption,file_path,created_at,taken_at")
                 .in("user_id", scope)
                 .in("id", ids("foto"))
-                .abortSignal(ctrl.signal)
+                .setHeader("Authorization",authorization)
+                .abortSignal(requestSignal)
             : Promise.resolve({ data: [], error: null }),
           ids("nota").length
             ? supabase
@@ -308,7 +311,8 @@ function TimelineForUser({
                 .select("id,title,created_at,is_archived,scheduled_date")
                 .in("user_id", scope)
                 .in("id", ids("nota"))
-                .abortSignal(ctrl.signal)
+                .setHeader("Authorization",authorization)
+                .abortSignal(requestSignal)
             : Promise.resolve({ data: [], error: null }),
           ids("video").length
             ? supabase
@@ -316,7 +320,8 @@ function TimelineForUser({
                 .select("id,titulo,created_at")
                 .in("user_id", scope)
                 .in("id", ids("video"))
-                .abortSignal(ctrl.signal)
+                .setHeader("Authorization",authorization)
+                .abortSignal(requestSignal)
             : Promise.resolve({ data: [], error: null }),
           ids("cita").length
             ? supabase
@@ -324,7 +329,8 @@ function TimelineForUser({
                 .select("id,title,date")
                 .in("user_id", scope)
                 .in("id", ids("cita"))
-                .abortSignal(ctrl.signal)
+                .setHeader("Authorization",authorization)
+                .abortSignal(requestSignal)
             : Promise.resolve({ data: [], error: null }),
           ids("hito").length
             ? supabase
@@ -332,10 +338,10 @@ function TimelineForUser({
                 .select("id,title,date")
                 .in("user_id", scope)
                 .in("id", ids("hito"))
-                .abortSignal(ctrl.signal)
+                .setHeader("Authorization",authorization)
+                .abortSignal(requestSignal)
             : Promise.resolve({ data: [], error: null }),
         ]);
-        await checkSession();
         if (p.error || n.error || v.error || e.error || h.error)
           throw new Error("No se pudo verificar el acceso actual a los recuerdos.");
         const fresh = memoryHistory(
@@ -358,50 +364,24 @@ function TimelineForUser({
           );
         return current;
       };
-      const current = await readSelection();
-      // Lazy load local canvas/PDF code only on demand. The blob never leaves the browser.
-      const { buildMemoryPdf, downloadMemoryPdf } = await import("@/lib/memory-browser");
-      const result = await buildMemoryPdf(
-        current,
-        async (path) => {
-          await checkSession();
-          // A table-provided object path, authenticated storage download, not a public URL.
-          if (
-            !path.startsWith("photos/") ||
-            path.includes("..") ||
-            path.includes("\\") ||
-            path.includes("://")
-          )
-            return null;
-          const { data, error } = await supabase.storage
-            .from(MEDIA_BUCKET)
-            .download(path, {}, { cache: "no-store", signal: ctrl.signal });
-          await checkSession();
-          return error ? null : data;
-        },
-        ctrl.signal,
-        (done) => {
-          if (!ctrl.signal.aborted) setProgress(done);
-        },
-      );
-      // Revalidate before creating the download URL too, in case a member revoked access
-      // during rendering. A changed record invalidates this copy.
-      await checkSession();
-      const verified = await readSelection();
-      if (JSON.stringify(verified) !== JSON.stringify(current))
-        throw new Error("Los recuerdos cambiaron durante la exportación. Vuelve a intentarlo.");
-      downloadMemoryPdf(
-        result.bytes,
-        month === "todos" ? "nuestros-recuerdos.pdf" : `recuerdos-${month}.pdf`,
-      );
-      if (result.skippedPhotos)
-        toast.warning(
-          `PDF descargado. ${result.skippedPhotos} fotos no estaban disponibles; se conservaron sus títulos y fechas.`,
-        );
+        const current=await readSelection();
+        const {buildMemoryPdf,downloadMemoryPdf}=await import("@/lib/memory-browser");
+        const result=await buildMemoryPdf(current,
+          (path)=>fetchHistoryPhoto(path,authorization,requestSignal),
+          requestSignal,(done)=>{if(!requestSignal.aborted)setProgress(done);});
+        const fresh=await readSelection();
+        if(JSON.stringify(fresh)!==JSON.stringify(current))throw Error("Los recuerdos cambiaron durante la exportación.");
+        const after=await readHistoryScope(userId,authorization,requestSignal);
+        if(!sameHistoryScope(before,after))throw Error("El vínculo cambió durante la exportación.");
+        return {result,downloadMemoryPdf};
+      },ctrl.signal);
+      if(ctrl.signal.aborted)return;
+      output.downloadMemoryPdf(output.result.bytes,month==="todos"?"nuestros-recuerdos.pdf":`recuerdos-${month}.pdf`);
+      if(output.result.skippedPhotos)toast.warning(`PDF descargado. ${output.result.skippedPhotos} fotos no estaban disponibles; se conservaron sus títulos y fechas.`);
       else toast.success("PDF descargado de forma privada.");
     } catch (err) {
       if (!ctrl.signal.aborted)
-        toast.error(err instanceof Error ? err.message : "No se pudo generar el PDF.");
+        toast.error("Los recuerdos cambiaron o no se pudo verificar su acceso. Actualiza la línea de tiempo antes de exportar.");
     } finally {
       if (operation.current === ctrl) {
         operation.current = null;
@@ -448,6 +428,8 @@ function TimelineForUser({
           <Images className="size-4 text-primary" aria-hidden="true" /> Abrir álbumes
         </Link>
       </header>
+      {ready&&<HistoryMonthRecap scope={historyScope} recap={recap} today={today} selected={month!=="todos"} disabled={exporting}
+        onMonth={goMonth} onAll={()=>{setMonth("todos");setVisibleCount(30);}}/>}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="min-w-0 space-y-1">
           <Label htmlFor="memory-month">Mes</Label>
@@ -462,6 +444,7 @@ function TimelineForUser({
             className="min-h-11 w-full rounded-xl border bg-background px-3 text-sm"
           >
             <option value="todos">Todos los meses</option>
+            {month!=="todos"&&!months.includes(month)&&historyMonth(month,today)&&<option value={month}>{monthLabel(month)}</option>}
             {months.map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
@@ -518,7 +501,7 @@ function TimelineForUser({
       )}
       {error && (
         <div role="alert" className="space-y-2 rounded-2xl bg-muted/50 p-4 text-sm">
-          No se pudieron cargar todos los recuerdos. Los que aparecen podrían estar incompletos.{" "}
+          No se pudo comprobar el acceso a todos los recuerdos. Actualiza para volver a consultarlos.{" "}
           <Button
             variant="outline"
             onClick={() =>
@@ -531,19 +514,19 @@ function TimelineForUser({
           </Button>
         </div>
       )}
-      {!pending && !filtered.length && !error && (
+      {ready && !filtered.length && (
         <div className="rounded-2xl bg-muted/50 p-6 text-center">
           <Heart className="mx-auto size-6 text-primary" aria-hidden="true" />
-          <p className="mt-2 font-medium">Aún no hay recuerdos con estos filtros</p>
+          <p className="mt-2 font-medium">{hasMore?"No hay recuerdos cargados con estos filtros":"Aún no hay recuerdos con estos filtros"}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Suban una foto, creen una nota o prueben otro mes.
+            {hasMore?"La búsqueda es parcial; carga recuerdos anteriores para comprobar más resultados.":"Suban una foto, creen una nota o prueben otro mes."}
           </p>
         </div>
       )}
-      {!pending && !error && !!filtered.length && (
+      {ready && !!filtered.length && (
         <p className="text-sm text-muted-foreground" role="status">
           {filtered.length}{" "}
-          {filtered.length === 1 ? "recuerdo encontrado" : "recuerdos encontrados"}
+          {hasMore ? (filtered.length===1?"recuerdo cargado · búsqueda parcial":"recuerdos cargados · búsqueda parcial") : (filtered.length===1?"recuerdo encontrado":"recuerdos encontrados")}
         </p>
       )}
       {groups.map(([key, items]) => (
@@ -552,7 +535,7 @@ function TimelineForUser({
           <ul className="space-y-2">
             {items.map((entry) => (
               <li key={`${entry.kind}-${entry.id}`}>
-                <TimelineRow entry={entry} />
+                <TimelineRow entry={entry} scope={historyScope} />
               </li>
             ))}
           </ul>
@@ -588,7 +571,7 @@ function TimelineForUser({
           <div className="min-w-0">
             <p className="text-sm font-semibold">Guardar recuerdos en PDF</p>
             <p className="text-xs text-muted-foreground">
-              Copia privada de títulos, fechas y fotos de los resultados filtrados, hasta{" "}
+              Copia privada de títulos, fechas y fotos de los resultados cargados y filtrados, hasta{" "}
               {MAX_PDF_MEMORIES} recuerdos. Se genera en este dispositivo.
             </p>
           </div>

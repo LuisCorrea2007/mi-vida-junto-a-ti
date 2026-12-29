@@ -50,8 +50,8 @@ const records = {
     { id: partner, name: "Pareja QA", avatar_url: null, anniversary_date: null },
   ],
   couple_members: [
-    { couple_id: couple, user_id: me },
-    { couple_id: couple, user_id: partner },
+    { id: "44444444-4444-4444-8444-444444444441", couple_id: couple, user_id: me },
+    { id: "44444444-4444-4444-8444-444444444442", couple_id: couple, user_id: partner },
   ],
   couples: [{ id: couple, code: "synthetic", created_by: me }],
   milestones: [
@@ -202,6 +202,7 @@ let conflict = false,
         records.couple_members = records.couple_members.filter((r) => r.user_id === me);
       }
     }
+    headers["content-range"]=selected.length?`0-${selected.length-1}/${selected.length}`:"*/0";
     const single = (req.headers().accept || "").includes("vnd.pgrst.object");
     return route.fulfill({ status: 200, headers, json: single ? (selected[0] ?? null) : selected });
   });
@@ -417,7 +418,7 @@ let conflict = false,
       writes.filter((x) => x.table === "notifications" && x.method === "POST").length,
       1,
     );
-    records.couple_members.push({ couple_id: couple, user_id: partner });
+    records.couple_members.push({ id: "44444444-4444-4444-8444-444444444442", couple_id: couple, user_id: partner });
     await page.goto(app + "/notas");
     await page.getByText("Café de mi pareja", { exact: true }).waitFor();
   });

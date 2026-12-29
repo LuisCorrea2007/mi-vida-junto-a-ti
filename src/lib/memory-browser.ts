@@ -8,6 +8,8 @@ import {
   planExport,
 } from "./memory-tools";
 
+import {historyRasterDimensions} from "./history-raster";
+
 const PHOTO_LIMIT = 10 * 1024 * 1024;
 
 async function loadImage(blob: Blob): Promise<{ image: HTMLImageElement; dispose: () => void }> {
@@ -162,7 +164,8 @@ export async function buildMemoryPdf(
           if (
             blob &&
             blob.size <= PHOTO_LIMIT &&
-            /^image\/(jpeg|png|webp|gif|avif)$/i.test(blob.type)
+            historyRasterDimensions(new Uint8Array(await blob.arrayBuffer()),blob.type)&&
+            !signal.aborted
           ) {
             const { image, dispose } = await loadImage(blob);
             try {
@@ -189,7 +192,7 @@ export async function buildMemoryPdf(
         ctx.font = "26px system-ui, sans-serif";
         const message =
           entry.kind === "foto"
-            ? "Imagen no disponible en esta exportación"
+            ? "Imagen no disponible o formato/tamaño no seguro para esta exportación"
             : entry.kind === "video"
               ? "Video guardado · el PDF incluye su título y fecha"
               : "Un momento de nuestra historia";
