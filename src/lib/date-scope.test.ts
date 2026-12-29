@@ -84,3 +84,21 @@ test("ordinary exact-generation verification renews the bounded lease without in
  expect(sameDateScope(lease.current(),changed)).toBe(true);
  lease.clear();expect(lease.current()).toBeNull();
 });
+
+import {createDateReadIntent} from "./date-scope";
+test("explicit read may restart at most twice only in the same verified generation, never resume cancelled or changed intent",()=>{
+ const scope=dateScopeFromRows(a,rows),changed=dateScopeFromRows(a,[rows[0]!]);
+ const intent=createDateReadIntent<{preference:string}>();
+ expect(intent.resume(scope)).toBeNull();
+ intent.start(scope,{preference:"home"});expect(intent.interrupt()).toBe(true);
+ expect(intent.interrupt()).toBe(false);
+ expect(intent.resume(scope)).toEqual({kind:"retry",value:{preference:"home"}});
+ expect(intent.resume(scope)).toBeNull();
+ expect(intent.interrupt()).toBe(true);expect(intent.resume(scope)?.kind).toBe("retry");
+ expect(intent.interrupt()).toBe(true);expect(intent.resume(scope)?.kind).toBe("exhausted");
+ expect(intent.interrupt()).toBe(false);
+ intent.start(scope,{preference:"home"});intent.interrupt();
+ expect(intent.resume(changed)).toBeNull();expect(intent.resume(scope)).toBeNull();
+ intent.start(scope,{preference:"out"});intent.interrupt();intent.clear();
+ expect(intent.resume(scope)).toBeNull();
+});

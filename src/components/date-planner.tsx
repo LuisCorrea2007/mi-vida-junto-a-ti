@@ -4,7 +4,7 @@ import { CalendarHeart, Compass, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { useDateScope } from "@/hooks/use-date-scope";
 import { dateReviewRegistry } from "@/lib/date-review";
-import { scopeKey } from "@/lib/date-scope";
+import { scopeKey,createDateReadIntent } from "@/lib/date-scope";
 import { localDateKey } from "@/lib/flow";
 import {
   createDateDraft,
@@ -272,6 +272,8 @@ function PlannerForm({
     [calendarReviewed, setCalendarReviewed] = useState(false),
     [reviewBusy, setReviewBusy] = useState(false);
   const attempt = useRef(createDateAttempt()).current;
+  const readIntent=useRef(createDateReadIntent<DateCriteria>()).current;
+  const [retryTick,setRetryTick]=useState(0);
   const request = useRef<AbortController | null>(null),
     alive = useRef(true),
     lock = useRef(false);
@@ -280,6 +282,7 @@ function PlannerForm({
     return () => {
       alive.current = false;
       request.current?.abort();
+      readIntent.clear();
       onBusy(false);
       if (attempt.pending()) {
         attempt.clear();
@@ -287,14 +290,18 @@ function PlannerForm({
         toast.warning("No se confirmó una propuesta. Revisa el calendario antes de crear otra.");
       }
     };
-  }, [onBusy, onLostAttempt, attempt]);
+  }, [onBusy, onLostAttempt, attempt,readIntent]);
   useEffect(() => {
     if (!ready) {
+      // Never let a response from the invalidated operation become visible.
+      // The already explicit read can be restarted only after this exact
+      // generation returns, while the same form is still mounted.
+      if(request.current&&readIntent.interrupt())setRetryTick(n=>n+1);
       request.current?.abort();
       setLoading(false);
       setCalendarReviewed(false);
     }
-  }, [ready]);
+  }, [ready,readIntent]);
   const operation = () => {
     const lease = pin(scope);
     return () => alive.current && lease();
@@ -313,34 +320,54 @@ function PlannerForm({
     (amount === null || (Number.isFinite(amount) && amount >= 0 && amount <= 100000)) &&
     ["30", "60", "90", "120", "180"].includes(minutes);
   function reset() {
+    readIntent.clear();
     request.current?.abort();
+    request.current=null;
     setResult(null);
     setCriteria(null);
     setDraft(null);
     setError("");
     setLoading(false);
   }
-  async function find() {
-    if (!valid || !current() || lock.current) return;
+  function find() {
+    if(!valid||!current()||lock.current)return;
     reset();
-    const live = operation();
-    const controller = new AbortController();
-    request.current = controller;
-    const c = { preference, minutes: Number(minutes), budget: amount };
-    setCriteria(c);
-    setLoading(true);
-    try {
-      const data = await loadDateIdeas(scope, controller.signal, live);
-      if (live() && !controller.signal.aborted) setResult(data);
-    } catch {
-      if (live() && !controller.signal.aborted) {
-        setError("No pudimos cargar tus ideas. Reintenta.");
-        revalidate();
+    const c={preference,minutes:Number(minutes),budget:amount};
+    readIntent.start(scope,c);
+    void executeFind(c);
+  }
+  async function executeFind(c:DateCriteria){
+    if(!current()||lock.current)return;
+    const live=operation();
+    request.current?.abort();
+    const controller=new AbortController();request.current=controller;
+    setCriteria(c);setLoading(true);setError("");
+    try{
+      const data=await loadDateIdeas(scope,controller.signal,live);
+      if(live()&&!controller.signal.aborted&&request.current===controller){
+        readIntent.clear();setResult(data);
+      }else if(alive.current&&request.current===controller&&!live()&&readIntent.interrupt()){
+        setRetryTick(n=>n+1);
       }
-    } finally {
-      if (alive.current && !controller.signal.aborted) setLoading(false);
+    }catch{
+      if(!alive.current||request.current!==controller)return;
+      if(!live()){
+        if(readIntent.interrupt())setRetryTick(n=>n+1);
+      }else if(!controller.signal.aborted){
+        readIntent.clear();setError("No pudimos cargar tus ideas. Reintenta.");revalidate();
+      }
+    }finally{
+      if(alive.current&&request.current===controller){
+        request.current=null;setLoading(false);
+      }
     }
   }
+  useEffect(()=>{
+    if(!ready||!current())return;
+    const restart=readIntent.resume(scope);
+    if(restart?.kind==="retry")void executeFind(restart.value);
+    else if(restart?.kind==="exhausted")setError("La verificación interrumpió esta búsqueda. Pulsa Buscar ideas guardadas para reintentar.");
+  },[ready,retryTick,scope,readIntent]);
   function choose(idea: DateIdea) {
     if (!current() || !criteria || lock.current) return;
     setDraft(createDateDraft(idea, scope.owner, criteria, initialDate, crypto.randomUUID()));

@@ -87,3 +87,25 @@ export function createDateScopeLease(now=()=>performance.now()){
   clear(){active=null;at=0;},
  };
 }
+
+/** Retry only the previously requested read, never a calendar mutation or a
+ * result produced by the old operation. Scope changes permanently discard it. */
+export function createDateReadIntent<T>(){
+ let pending:{scope:DateScope;value:T;remaining:number;interrupted:boolean}|null=null;
+ const clear=()=>{pending=null;};
+ return{
+  start(scope:DateScope,value:T){pending={scope,value,remaining:2,interrupted:false};},
+  interrupt(){
+   if(!pending||pending.interrupted)return false;
+   pending.interrupted=true;return true;
+  },
+  resume(scope:DateScope):{kind:"retry";value:T}|{kind:"exhausted"}|null{
+   if(!pending)return null;
+   if(!sameDateScope(pending.scope,scope)){clear();return null;}
+   if(!pending.interrupted)return null;
+   if(!pending.remaining){clear();return {kind:"exhausted"};}
+   pending.remaining--;pending.interrupted=false;return {kind:"retry",value:pending.value};
+  },
+  clear,
+ };
+}
