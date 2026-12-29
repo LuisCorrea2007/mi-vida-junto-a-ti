@@ -112,7 +112,7 @@ const auth = (id) => {
       const finished = new Promise((resolve) => (recorder.onstop = resolve));
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.start();
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 120; i++) {
         ctx.fillStyle = i % 2 ? "#6d658c" : "#394c69";
         ctx.fillRect(0, 0, 128, 72);
         ctx.fillStyle = "#fff";
@@ -496,7 +496,7 @@ const auth = (id) => {
     // The authenticated RPC verifies scope asynchronously. Wait for the real
     // intercepted B command and accepted revision; currentTime>=0 is not a
     // synchronization barrier. First reset to zero so forward movement is
-    // observable even on this short (six-second) generated fixture.
+    // observable on the twelve-second generated fixture.
     const seekFromB=async(name)=>{
       const revision=room.revision,before=writes.length;
       await B.page.getByRole("button",{name}).click();
@@ -514,7 +514,7 @@ const auth = (id) => {
     await B.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime<0.75;},{},{timeout:12000});
     const advanced=await seekFromB("Adelantar 10 segundos");
     assert(advanced>0.5&&advanced<=10.75,"Forward seek requested a positive bounded position");
-    await A.page.waitForFunction(()=>{const v=document.querySelector("video");return v&&v.currentTime>0.5;},{},{timeout:12000});
+    await A.page.waitForFunction(target=>{const v=document.querySelector("video");return v&&Math.abs(v.currentTime-target)<0.85;},advanced,{timeout:12000});
     console.log("PASS language coordination and explicit seek");
     await B.page.evaluate(() => {
       window.__deletedCinemaVideo = document.querySelector("video");
