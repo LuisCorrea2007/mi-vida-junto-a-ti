@@ -1,0 +1,175 @@
+import { supabase } from "@/integrations/supabase/client";
+import { IDEA_LIMIT, type DateIdea, type IdeaSource, type DatePayload } from "./date-ideas";
+import type { scopePrivateSearch } from "./private-search";
+export type DateScope = NonNullable<ReturnType<typeof scopePrivateSearch>>;
+type Base = { id: string; user_id: string };
+function idea(
+  row: Base,
+  source: IdeaSource,
+  name: string,
+  preference: DateIdea["preference"],
+  extra: Partial<DateIdea> = {},
+): DateIdea {
+  return {
+    id: row.id,
+    owner: row.user_id,
+    source,
+    name,
+    preference,
+    minutes: null,
+    budget: null,
+    favorite: false,
+    visited: false,
+    votes: 0,
+    location: "",
+    ...extra,
+  };
+}
+export async function loadDateIdeas(scope: DateScope, signal: AbortSignal, current: () => boolean) {
+  const guard = () => {
+    if (signal.aborted || !current()) throw Error("Espacio sin verificar");
+  };
+  guard();
+  const owners = [scope.owner, ...(scope.partnerId ? [scope.partnerId] : [])];
+  const queries = [
+    supabase
+      .from("places")
+      .select("id,user_id,name,city,kind,visited,rating")
+      .in("user_id", owners)
+      .order("id")
+      .limit(IDEA_LIMIT + 1)
+      .abortSignal(signal)
+      .then((r) => {
+        if (r.error) throw r.error;
+        return (r.data ?? []).map((x) =>
+          idea(x, "places", x.name, "out", {
+            visited: x.visited,
+            favorite: (x.rating ?? 0) >= 4,
+            location: [x.name, x.city].filter(Boolean).join(", "),
+          }),
+        );
+      }),
+    supabase
+      .from("wishes")
+      .select("id,user_id,title,category,budget")
+      .in("user_id", owners)
+      .eq("is_completed", false)
+      .order("id")
+      .limit(IDEA_LIMIT + 1)
+      .abortSignal(signal)
+      .then((r) => {
+        if (r.error) throw r.error;
+        return (r.data ?? []).map((x) =>
+          idea(
+            x,
+            "wishes",
+            x.title,
+            ["viaje", "experiencia"].includes(x.category) ? "out" : "project",
+            { budget: x.budget },
+          ),
+        );
+      }),
+    supabase
+      .from("recipes")
+      .select("id,user_id,title,minutes,favorite")
+      .in("user_id", owners)
+      .order("id")
+      .limit(IDEA_LIMIT + 1)
+      .abortSignal(signal)
+      .then((r) => {
+        if (r.error) throw r.error;
+        return (r.data ?? []).map((x) =>
+          idea(x, "recipes", x.title, "home", { minutes: x.minutes, favorite: x.favorite }),
+        );
+      }),
+    supabase
+      .from("watchlist")
+      .select("id,user_id,title")
+      .in("user_id", owners)
+      .eq("watched", false)
+      .order("id")
+      .limit(IDEA_LIMIT + 1)
+      .abortSignal(signal)
+      .then((r) => {
+        if (r.error) throw r.error;
+        return (r.data ?? []).map((x) => idea(x, "watchlist", x.title, "home"));
+      }),
+    supabase
+      .from("couple_goals")
+      .select("id,user_id,title")
+      .in("user_id", owners)
+      .eq("is_completed", false)
+      .order("id")
+      .limit(IDEA_LIMIT + 1)
+      .abortSignal(signal)
+      .then((r) => {
+        if (r.error) throw r.error;
+        return (r.data ?? []).map((x) => idea(x, "couple_goals", x.title, "project"));
+      }),
+  ] as const;
+  const settled = await Promise.allSettled(queries);
+  guard();
+  const partial: string[] = [],
+    names = ["Lugares", "Deseos", "Recetas", "Pelis", "Metas"];
+  const rows = settled.flatMap((r, index) => {
+    if (r.status === "rejected") {
+      partial.push(names[index]! + " no disponible");
+      return [];
+    }
+    if (r.value.length > IDEA_LIMIT) partial.push(names[index]! + " (muestra limitada)");
+    return r.value.slice(0, IDEA_LIMIT).filter((i) => owners.includes(i.owner));
+  });
+  const wishes = rows.filter((i) => i.source === "wishes").map((i) => i.id);
+  if (wishes.length) {
+    const { data, error } = await supabase
+      .from("wish_votes")
+      .select("wish_id,user_id")
+      .in("wish_id", wishes)
+      .in("user_id", owners)
+      .limit(IDEA_LIMIT * 2 + 1)
+      .abortSignal(signal);
+    guard();
+    if (error) partial.push("Votos no disponibles");
+    else {
+      const counts = new Map<string, Set<string>>();
+      for (const vote of data ?? []) {
+        if (!wishes.includes(vote.wish_id) || !owners.includes(vote.user_id)) continue;
+        const voters = counts.get(vote.wish_id) ?? new Set();
+        voters.add(vote.user_id);
+        counts.set(vote.wish_id, voters);
+      }
+      for (const row of rows)
+        if (row.source === "wishes") row.votes = counts.get(row.id)?.size ?? 0;
+    }
+  }
+  return { rows, partial };
+}
+export async function verifyDateScope(scope: DateScope) {
+  const { data, error } = await supabase.from("couple_members").select("couple_id,user_id");
+  if (error) throw Error("No se pudo verificar el espacio. Reintenta.");
+  const mine = data?.find((r) => r.user_id === scope.owner);
+  const partner = data?.find((r) => r.couple_id === mine?.couple_id && r.user_id !== scope.owner);
+  if (
+    (mine?.couple_id ?? null) !== scope.coupleId ||
+    (partner?.user_id ?? null) !== scope.partnerId
+  )
+    throw Error("El espacio cambió. Revisa tu propuesta.");
+}
+export const dateProposalStore = (p: DatePayload) => ({
+  read: async () => {
+    const { data, error } = await supabase
+      .from("events")
+      .select(
+        "id,user_id,title,description,location,date,time,category,is_recurring,recurrence_rule,reminder_minutes",
+      )
+      .eq("id", p.id)
+      .eq("user_id", p.user_id)
+      .maybeSingle();
+    if (error) throw Error("No se pudo verificar la propuesta. Reintenta con este mismo borrador.");
+    return data;
+  },
+  insert: async () => {
+    const { error } = await supabase.from("events").insert(p);
+    if (error) throw Error("No se confirmó el guardado. Reintenta con el mismo borrador.");
+  },
+});

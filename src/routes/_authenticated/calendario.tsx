@@ -20,6 +20,7 @@ import { useRealtime } from "@/hooks/use-realtime";
 import { useCouple } from "@/hooks/use-couple";
 import { notifyPartner } from "@/lib/notify";
 import { EVENT_CATEGORIES, labelFor } from "@/lib/content";
+import { DatePlanner } from "@/components/date-planner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -580,6 +581,13 @@ function CalendarPage() {
         </Dialog>
       </header>
 
+      {user && (
+        <DatePlanner
+          owner={user.id}
+          initialDate={selected && selected >= todayStr ? selected : todayStr}
+          onSaved={() => void qc.invalidateQueries({ queryKey: ["events"] })}
+        />
+      )}
       {reminders.length > 0 && (
         <section className="surface p-4" role="status">
           <h2 className="flex items-center gap-2 font-semibold">
